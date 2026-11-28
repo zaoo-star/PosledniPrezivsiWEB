@@ -53341,7 +53341,12 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             const gap = 2.1; sc.gaps = [];
             const vx = Math.round(_fxR(W * 0.38, W * 0.62));
             const gy = _fxR(1.5, H - 1.5 - gap);
-            wall(vx, T, T, gy - T); wall(vx, gy + gap, T, H - T - gy - gap); sc.gaps.push({ x: vx + T / 2, y: gy + gap / 2 });
+            // [v7.70] Příčka u dveří ven (střed dole) nesmí dojít až k obvodové zdi — dřív zazdila dveře
+            // a z budovy nešlo vyjít (hlášení hráče Eman, Starý kostel)
+            const _nearDoor = Math.abs(vx + T / 2 - W / 2) < doorW / 2 + 1.0;
+            const _vBottom = _nearDoor ? H - 2.6 : H - T;
+            wall(vx, T, T, gy - T); if (_vBottom - gy - gap > 0.3) wall(vx, gy + gap, T, _vBottom - gy - gap); sc.gaps.push({ x: vx + T / 2, y: gy + gap / 2 });
+            if (_nearDoor) sc.gaps.push({ x: vx + T / 2, y: H - 1.5 });
             const hy1 = Math.round(_fxR(H * 0.35, H * 0.6)), gx1 = _fxR(1, Math.max(1.1, vx - gap - 0.4));
             if (vx > 5) { wall(T, hy1, gx1 - T, T); wall(gx1 + gap, hy1, vx - gx1 - gap, T); sc.gaps.push({ x: gx1 + gap / 2, y: hy1 + T / 2 }); }
             if (Math.random() < 0.7 && W - vx > 5) { const hy2 = Math.round(_fxR(H * 0.35, H * 0.6)), gx2 = _fxR(vx + 1.2, W - gap - 1); wall(vx + T, hy2, gx2 - vx - T, T); wall(gx2 + gap, hy2, W - T - gx2 - gap, T); sc.gaps.push({ x: gx2 + gap / 2, y: hy2 + T / 2 }); }
@@ -53449,11 +53454,19 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         function fxReachable(sc, x, y) {
             if (!sc.reach) return true; const n = fxNav(sc), c = fxNearestFree(sc, x, y); return !!(c && sc.reach[c.y * n.cw + c.x]);
         }
+        // [v7.70] Je v dosahu r od bodu nějaká DOSAŽITELNÁ buňka? (fxReachable bere nejbližší volnou i metr daleko)
+        function _fxReachNear(sc, x, y, r) {
+            if (!sc.reach) return true; const n = fxNav(sc);
+            const x0 = Math.max(0, Math.floor((x - r) / FX_NAV)), x1 = Math.min(n.cw - 1, Math.floor((x + r) / FX_NAV));
+            const y0 = Math.max(0, Math.floor((y - r) / FX_NAV)), y1 = Math.min(n.ch - 1, Math.floor((y + r) / FX_NAV));
+            for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (sc.reach[cy * n.cw + cx] && Math.hypot((cx + .5) * FX_NAV - x, (cy + .5) * FX_NAV - y) <= r) return true;
+            return false;
+        }
         // Zajisti, že se ze vstupu dá dojít ke každému portálu (případně odklidí nábytek/rekvizity)
         function fxEnsureReach(E, sc) {
             for (let it = 0; it < 40; it++) {
                 sc.nav = null; const entry = fxEntry(E, sc); sc.reach = fxFlood(sc, entry);
-                const bad = sc.portals.filter(p => !fxReachable(sc, p.x, p.y));
+                const bad = sc.portals.filter(p => !fxReachable(sc, p.x, p.y) || !_fxReachNear(sc, p.x, p.y, 1.2)); // [v7.70]
                 if (!bad.length) return true;
                 const tgt = bad[0];
                 // odklid nejbližší rekvizitu k nedosažitelnému cíli
@@ -53741,7 +53754,9 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             // portály
             for (const p of sc.portals) {
                 const d = Math.hypot(p.x - P.x, p.y - P.y);
-                if (d < 0.75 && now > (E.fx.portalCd || 0)) {
+                // [v7.70] Došel jsi k portálu co nejblíž to šlo (cesta skončila) → projdi, i když chybí pár cm
+                const _arrived = E.fx.target?.kind === 'portal' && E.fx.target.p === p && !(E.fx.path && E.fx.path.length) && d < 1.5;
+                if ((d < 0.75 || _arrived) && now > (E.fx.portalCd || 0)) {
                     const wanted = E.fx.target?.kind === 'portal' && E.fx.target.p === p;
                     if (!wanted && !(kx || ky)) continue;
                     E.fx.path = null; E.fx.target = null;
@@ -53813,6 +53828,12 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 if (back) { spot = { x: back.x, y: back.y - (back.kind === 'door' ? 1.2 : 0) }; if (back.kind !== 'door') { const n = fxNearestFree(target, back.x + 1.1, back.y); if (n) spot = { x: (n.x + 0.5) * FX_NAV, y: (n.y + 0.5) * FX_NAV }; } }
             }
             if (!spot || !fxCellFree(target, spot.x, spot.y)) { const n = fxNearestFree(target, spot?.x ?? target.w / 2, spot?.y ?? target.h / 2); spot = n ? { x: (n.x + 0.5) * FX_NAV, y: (n.y + 0.5) * FX_NAV } : { x: target.w / 2, y: target.h / 2 }; }
+            // [v7.70] Postav hráče jen tam, odkud se dá dojít ke dveřím/schodům (ne za příčku)
+            if (target.reach && !fxReachable(target, spot.x, spot.y) || (target.reach && !_fxReachNear(target, spot.x, spot.y, 0.4))) {
+                const n = fxNav(target); let best = null, bd = 1e9;
+                for (let k = 0; k < target.reach.length; k++) if (target.reach[k]) { const cx = ((k % n.cw) + .5) * FX_NAV, cy = (Math.floor(k / n.cw) + .5) * FX_NAV, dd = Math.hypot(cx - spot.x, cy - spot.y); if (dd < bd) { bd = dd; best = { x: cx, y: cy }; } }
+                if (best) spot = best;
+            }
             E.player.x = spot.x; E.player.y = spot.y; E.fx.path = null; E.fx.target = null; E.fx.camX = null;
             const a = document.getElementById('fxArea'); if (a) a.textContent = target.title;
             add3DLog(to === 'out' ? '🌤️ Vyšel jsi ven.' : p.kind === 'hatch' ? '🕳️ Slezl jsi do sklepa. Je tu tma…' : p.kind === 'stairs' ? `🪜 ${target.title}` : `🚪 Vstoupil jsi: ${target.title}`);
