@@ -277,6 +277,9 @@ async def explore(page):
             after = await fingerprint(page)
             record_errors(label, name)
             if before and after and before[:4] == after[:4]:
+                await page.wait_for_timeout(1500)   # pomalejší odezva ≠ chyba
+                after = await fingerprint(page) or after
+            if before and after and before[:4] == after[:4]:
                 finding(label, name, "nereaguje", "Po kliknutí se nic nezměnilo (žádné okno, hláška ani změna stavu).")
             if after and after[1]:
                 sub = await page.evaluate(LIST_JS, True)
@@ -312,6 +315,9 @@ async def explore(page):
                     await page.wait_for_timeout(600)
                     a2 = await fingerprint(page)
                     record_errors(f"{label} › {name}", sname)
+                    if b2 and a2 and b2[:4] == a2[:4]:
+                        await page.wait_for_timeout(1500)
+                        a2 = await fingerprint(page) or a2
                     if b2 and a2 and b2[:4] == a2[:4]:
                         finding(f"{label} › {name}", sname, "nereaguje", "Po kliknutí se nic nezměnilo.")
                 await close_modals(page)
