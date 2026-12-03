@@ -3,12 +3,16 @@ name: TestBot
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 5 * * *"   # každý den ráno (UTC)
+    - cron: "17 3 * * *"   # každý den v noci (UTC)
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   testbot:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +23,23 @@ jobs:
           pip install playwright==1.48.0
           python -m playwright install --with-deps chromium
       - name: Spustit TestBot
+        env:
+          TESTBOT_MAX_MIN: "45"
         run: python tools/testbot/testbot.py https://posledniprezivsi.cz
+      - name: Zapsat nálezy do Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="🤖 TestBot – nálezy"
+          [ -f testbot-out/report.md ] || echo "TestBot nedoběhl – report chybí. Viz běh ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > testbot-out/report.md
+          { head -c 60000 testbot-out/report.md; echo; echo; echo "Běh: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > body.md
+          NUM=$(gh issue list --state open --search "in:title TestBot – nálezy" --json number,title --jq '.[] | select(.title=="'"$TITLE"'") | .number' | head -1)
+          if [ -z "$NUM" ]; then
+            gh issue create --title "$TITLE" --body-file body.md
+          else
+            gh issue edit "$NUM" --body-file body.md
+          fi
       - name: Screenshoty a report
         if: always()
         uses: actions/upload-artifact@v4
