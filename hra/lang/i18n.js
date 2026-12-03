@@ -256,6 +256,7 @@
         if (!H && !C) return;
         dataDone = true;
         if (H) patchStrings(H, 0);
+        ['SETTLER_DIALOGS'].forEach(function (n) { var o = getG(n); if (o) patchStrings(o, 0); });
         if (C) for (var k in CH_EN) if (Array.isArray(C[k]) && C[k].length) { C[k].length = 0; Array.prototype.push.apply(C[k], CH_EN[k]); }
     }
     window.ppI18nPatchData = patchData;
