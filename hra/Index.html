@@ -29,6 +29,14 @@
     <script>
         (function () {
             var L = null; try { L = localStorage.getItem('pp_lang'); } catch (e) {}
+            // [v7.77] ?lang=cs|en z webu (anglická stránka) + appka z Google Play (?src=twa / android-app:// referrer)
+            try {
+                var Q = new URLSearchParams(location.search);
+                var ql = Q.get('lang'); if (ql === 'cs' || ql === 'en') { L = ql; localStorage.setItem('pp_lang', ql); }
+                if (Q.get('src') === 'twa' || /^android-app:\/\//.test(document.referrer || '')) localStorage.setItem('pp_twa', '1');
+                window.PP_TWA = localStorage.getItem('pp_twa') === '1';
+            } catch (e) { window.PP_TWA = false; }
+            if (window.PP_TWA) document.documentElement.classList.add('pp-twa');
             if (L !== 'cs' && L !== 'en') {
                 // Stávající hráč (má uloženou hru) zůstává v češtině; nový hráč podle jazyků prohlížeče (cs/sk kdekoli v seznamu → čeština)
                 var hasSave = false; try { hasSave = !!localStorage.getItem('survival_hero_save'); } catch (e) {}
@@ -49,10 +57,12 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=776"><\/script><script src="lang/i18n.js?v=776"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/i18n.js?v=777"><\/script>');
             }
         })();
     </script>
+    <!-- [v7.77] Appka z Google Play: žádné platby mimo Google Play (podpora autora převodem jen na webu) -->
+    <style>html.pp-twa [onclick*="showDonateStep"]{display:none!important}</style>
     <!-- 🔄 SERVICE WORKER KILLER - Vynutí aktualizaci PWA -->
     <script>
         // DŮLEŽITÉ: Hosté jsou povoleni - nastavit IHNED
@@ -117876,6 +117886,49 @@ body.pa-theme #paOverlay{display:block}
         }
         window.doResetPassword = doResetPassword;
         
+        // [v7.77] Smazání účtu a dat hráčem (požadavek Google Play)
+        function requestAccountDeletion() {
+            if (!currentUser || currentUser.isAnonymous) { notifyWarning('Nejsi přihlášen', 'Smazat se dá jen registrovaný účet.'); return; }
+            const nick = currentUser.displayName || state.char?.name || '';
+            showPostApoModal('🗑️ Smazat účet a data', `
+                <div style="font-size:0.85rem;color:#ccc;line-height:1.5;">
+                    <p style="color:#ff7043;font-weight:bold;">Tohle nejde vrátit zpět.</p>
+                    <p>Smaže se tvůj účet (e-mail a heslo), uložená hra v cloudu i v tomto zařízení, záznam v žebříčku, online stav, přátelé a avatar.</p>
+                    <p style="color:#999;font-size:0.78rem;">Zprávy, které jsi poslal do veřejného chatu, a další zbytky dohledá a smaže admin do 30 dnů.</p>
+                    <p>Pro potvrzení napiš své jméno: <strong style="color:#ffd700;">${escapeHtml(nick)}</strong></p>
+                    <input id="delAccConfirm" type="text" autocomplete="off" style="width:100%;padding:0.5rem;background:#111;border:1px solid #555;color:#fff;border-radius:4px;">
+                </div>
+            `, [
+                { text: '🗑️ Smazat natrvalo', color: '#8B0000', closeModal: false, callback: () => {
+                    const v = (document.getElementById('delAccConfirm')?.value || '').trim();
+                    if (!nick || v.toLowerCase() !== String(nick).toLowerCase()) { notifyWarning('Jméno nesedí', 'Účet nebyl smazán.'); return; }
+                    document.getElementById('postApoModalOverlay')?.remove();
+                    _doDeleteAccount(nick);
+                } },
+                { text: 'Zrušit', color: '#333' }
+            ]);
+        }
+        window.requestAccountDeletion = requestAccountDeletion;
+        async function _doDeleteAccount(nick) {
+            const uid = currentUser && currentUser.uid; const email = currentUser && currentUser.email;
+            if (!uid) return;
+            window._ppDeletingAccount = true;
+            notifyInfo('⏳ Mažu účet…', '');
+            const safeName = String(nick).replace(/[\\/.#$\[\]]/g, '_');
+            const rm = async (path) => { try { await firebaseDB.ref(path).remove(); } catch (e) { console.warn('delete', path, e); } };
+            try { await firebaseDB.ref('bugReports').push({ category: 'account_deletion', description: 'Hráč požádal o smazání účtu a dat (zbytky: zprávy v chatu apod.).', player: nick, uid: uid, email: email || '', timestamp: firebase.database.ServerValue.TIMESTAMP, status: 'new', resolved: false }); } catch (e) {}
+            await rm('cloudSaves/' + uid); await rm('cloudSaves/' + uid + '_history');
+            await rm('leaderboard/' + uid); await rm('online/' + uid);
+            if (safeName) { await rm('players/' + safeName); await rm('friends/' + safeName); await rm('playerAvatars/' + safeName); }
+            let authDeleted = false;
+            try { await currentUser.delete(); authDeleted = true; } catch (e) { console.warn('auth delete', e); }
+            try { ['survival_hero_save', 'survival_hero_save_v2', 'survival_hero_backup'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+            try { await firebase.auth().signOut(); } catch (e) {}
+            showPostApoModal('🗑️ Účet smazán', authDeleted
+                ? '<p style="color:#ccc;">Tvůj účet a data byly smazány. Díky, že jsi hrál.</p>'
+                : '<p style="color:#ccc;">Data hry byla smazána. Samotné přihlášení (e-mail) se nepodařilo smazat hned, protože Firebase vyžaduje čerstvé přihlášení – admin ho smaže do 30 dnů podle žádosti, která mu právě přišla.</p>',
+                [{ text: 'OK', color: '#333', callback: () => { location.href = '/'; } }]);
+        }
         function showAccountProfile() {
             if (!currentUser) {
                 showAuthModal();
@@ -117946,7 +117999,13 @@ body.pa-theme #paOverlay{display:block}
                     <button class="btn" onclick="confirmLogout()" style="width: 100%; background: #8B0000; padding: 0.8rem; margin-bottom: 0.5rem;">
                         🚪 Odhlásit se
                     </button>
+                    <button class="btn" onclick="requestAccountDeletion()" style="width: 100%; background: transparent; border: 1px solid #5a2a2a; color: #c07070; padding: 0.5rem; margin-bottom: 0.5rem; font-size: 0.8rem;">
+                        🗑️ Smazat účet a data
+                    </button>
                 `}
+                <div style="text-align:center;margin:0.2rem 0 0.6rem;font-size:0.72rem;">
+                    <a href="${window.PP_LANG === 'en' ? '/en/privacy/' : '/soukromi/'}" target="_blank" rel="noopener" style="color:#8a7a5a;">🔒 ${window.PP_LANG === 'en' ? 'Privacy policy' : 'Ochrana osobních údajů'}</a>
+                </div>
                 
                 <div style="border-top: 1px solid #333; padding-top: 1rem; margin-top: 0.5rem;">
                     <p style="color: #888; font-size: 0.8rem; margin-bottom: 0.5rem; text-align: center;">Správa hry:</p>
@@ -139507,7 +139566,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                             <div style="font-size:0.65rem;color:#666;margin-top:0.3rem;">Každá schopnost 1× denně — reset v půlnoc, navždy!</div>
                         </div>
                         
-                        <div style="background:#1a1505;border:2px solid #ffd700;border-radius:2px;padding:0.6rem;margin-bottom:0.5rem;">
+                        ${window.PP_TWA ? `<p style="color:#8a7a5a;font-size:0.7rem;">Plný balíček v aplikaci zatím není k dispozici – vyzkoušej ho zdarma.</p>` : `<div style="background:#1a1505;border:2px solid #ffd700;border-radius:2px;padding:0.6rem;margin-bottom:0.5rem;">
                             <div style="color:#ffd700;font-size:1.2rem;font-weight:bold;">💰 120 Kč</div>
                             <div style="color:#c0a060;font-size:0.8rem;margin:0.3rem 0;font-family:monospace;letter-spacing:1px;">3103143163/0800</div>
                             <div style="color:#c0a060;font-size:0.72rem;font-family:monospace;letter-spacing:0.5px;word-break:break-all;">IBAN: CZ63 0800 0000 0031 0314 3163</div>
@@ -139519,7 +139578,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                             </div>
                         </div>
                         
-                        <p style="color:#555;font-size:0.65rem;">Po přijetí platby ti admin aktivuje balíček do 24 hodin. Schopnosti používáš každý den, navždy!</p>
+                        <p style="color:#555;font-size:0.65rem;">Po přijetí platby ti admin aktivuje balíček do 24 hodin. Schopnosti používáš každý den, navždy!</p>`}
                     </div>
                 `, [{ text: '← Zpět', color: '#333', callback: () => closeModal() }]);
                 return;
@@ -147170,7 +147229,19 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         };
         
         // === HLAVNÍ NÁPOVĚDA - SEZNAM KATEGORIÍ ===
+        // [v7.77] Appka z Google Play: v nápovědě žádné platební údaje (platby mimo Google Play nejsou v appce povolené)
+        function _ppTwaHelpFilter() {
+            if (!window.PP_TWA || window._ppTwaHelpDone) return; window._ppTwaHelpDone = true;
+            try {
+                Object.values(GAME_HELP_DATA).forEach(cat => {
+                    if (!cat || !cat.topics) return;
+                    delete cat.topics['super-ability'];
+                    Object.values(cat.topics).forEach(t => { if (t && typeof t.content === 'string') t.content = t.content.split('\n').filter(l => !/120 Kč|IBAN|3103143163|real money/.test(l)).join('\n'); });
+                });
+            } catch (e) {}
+        }
         function showGameHelp() {
+            _ppTwaHelpFilter();
             // 🆕 [v6.3] Zobraz "Endgame v6.3" jako PRVNÍ kategorii (NEW badge)
             const allEntries = Object.entries(GAME_HELP_DATA);
             const v63Idx = allEntries.findIndex(([id]) => id === 'endgame_v63');
@@ -147312,6 +147383,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         
         // === DETAIL TÉMATU (LEGACY) ===
         function showGameHelpTopic(catId, topicId) {
+            _ppTwaHelpFilter();
             // Redirect to main accordion view
             showGameHelp();
         }
