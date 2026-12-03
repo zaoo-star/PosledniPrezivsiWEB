@@ -8,6 +8,8 @@
     var D = window.PP_EN || {};
     var EX = D.exact || {}, TPL = D.tpl || {}, NAMES = D.names || {}, FRAG = D.frag || [];
     var NUM_RE = /\d+(?:[.,]\d+)?/g;
+    // klíče s odřádkováním/více mezerami → i v normalizované podobě (tr() hledá podle sjednocených mezer)
+    Object.keys(EX).forEach(function (k) { if (/\s\s|[\n\t]/.test(k) || k !== k.trim()) { var n = k.replace(/\s+/g, ' ').trim(); if (EX[n] == null) EX[n] = EX[k]; } });
     var LETTER_RE = /[A-Za-zÀ-ž]/;
     var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
     var NAME_RE = null;
@@ -63,6 +65,22 @@
         var hit = cache.get(s);
         if (hit !== undefined) return hit === null ? s : hit;
         var lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0];
+        // víceřádkový text (pre-line odstavce, deníky): přelož po řádcích, ať zůstane členění
+        var lineOut = null;
+        if (s.indexOf('\n') !== -1) {
+            var lines = s.split('\n'), nonEmpty = 0, allOk = true, anyOk = false;
+            var mapped = lines.map(function (ln) {
+                if (!ln.trim()) return ln;
+                nonEmpty++;
+                var r = tr(ln);
+                if (r !== ln) anyOk = true; else if (/[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/.test(ln)) allOk = false;
+                return r;
+            });
+            if (nonEmpty > 1 && anyOk) {
+                lineOut = mapped.join('\n');
+                if (allOk) { if (cache.size > 20000) cache.clear(); cache.set(s, lineOut); return lineOut; }
+            }
+        }
         var k = s.replace(/\s+/g, ' ').trim();
         var out = translateCore(k);
         if (out == null) {
@@ -96,6 +114,7 @@
             for (var i = 0; i < FRAG.length; i++) if (f.indexOf(FRAG[i][0]) !== -1) f = f.split(FRAG[i][0]).join(FRAG[i][1]);
             if (f !== k) out = f;
         }
+        if (out == null && lineOut != null) { if (cache.size > 20000) cache.clear(); cache.set(s, lineOut); return lineOut; }
         if (out == null) {
             if ((window.PP_I18N_COLLECT_ALL || /[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]|\b(a|je|se|na|do|jsi|ti|tě|si|ze|ve|od|pro|nebo|už|není|máš)\b/.test(k)) && k.length < 400) MISSING.set(k, (MISSING.get(k) || 0) + 1);
             if (cache.size > 20000) cache.clear();
