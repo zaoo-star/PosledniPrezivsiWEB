@@ -2,7 +2,8 @@
 
 Projde web a hru jako host (bez účtu): vytvoří postavu, proklikne hlavní
 záložky, udělá screenshoty a sepíše chyby z konzole. Nic nekupuje, neprodává
-ani nemaže. Výsledek: testbot-out/report.md + screenshoty.
+ani nemaže. Firebase je při testu zablokovaný (hra běží offline), takže bot
+nic nezapíše do databáze – neobjeví se v online seznamu, žebříčku ani chatu. Výsledek: testbot-out/report.md + screenshoty.
 
 Spuštění:  python tools/testbot/testbot.py [BASE_URL]
 """
@@ -17,7 +18,9 @@ TABS = [("map", "Mapa"), ("inv", "Výbava"), ("char", "Postava"),
         ("craft", "Výroba"), ("base", "Osada"), ("multiplayer", "Online")]
 
 # Hlášky, které nejsou chyby hry (blokované reklamy/analytika apod.)
-IGNORE = ("favicon", "ERR_BLOCKED_BY_CLIENT", "google-analytics", "googletagmanager")
+IGNORE = ("favicon", "ERR_BLOCKED_BY_CLIENT", "google-analytics", "googletagmanager",
+          # očekávané kvůli zablokovanému Firebase
+          "firebase is not defined", "ERR_FAILED", "firebasejs", "firebasedatabase")
 
 results = []      # (krok, ok, poznámka)
 problems = []     # chyby z konzole / stránky
@@ -34,7 +37,10 @@ def attach(page, where):
         if msg.type == "error" and not any(i in msg.text for i in IGNORE):
             problems.append(f"[{where()}] console: {msg.text[:300]}")
     page.on("console", on_console)
-    page.on("pageerror", lambda e: problems.append(f"[{where()}] JS chyba: {str(e)[:300]}"))
+    def on_perr(e):
+        if not any(i in str(e) for i in IGNORE):
+            problems.append(f"[{where()}] JS chyba: {str(e)[:300]}")
+    page.on("pageerror", on_perr)
 
     def on_resp(r):
         try:
@@ -81,6 +87,12 @@ async def run():
         ctx = await browser.new_context(viewport={"width": 412, "height": 915}, locale="cs-CZ",
                                         user_agent="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
                                                    "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 PPTestBot")
+        # Zablokuj Firebase (SDK i databázi/přihlášení) – bot nesmí nic zapsat do hry
+        async def block(route):
+            await route.abort()
+        for pat in ["**/firebasejs/**", "**/*firebasedatabase.app/**", "**/*firebaseio.com/**",
+                    "**/identitytoolkit.googleapis.com/**", "**/securetoken.googleapis.com/**"]:
+            await ctx.route(pat, block)
         page = await ctx.new_page()
         where = {"v": "start"}
         attach(page, lambda: where["v"])
