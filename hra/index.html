@@ -118606,47 +118606,127 @@ body.pa-theme #paOverlay{display:block}
         }
         window.doResetPassword = doResetPassword;
         
-        // [v7.77] Smazání účtu a dat hráčem (požadavek Google Play)
+        // [v7.81] Smazání účtu a dat hráčem (požadavek Google Play) – plně automaticky
+        // Postup: 1) hráč potvrdí jménem + heslem/Google (čerstvé přihlášení), 2) smažou se data,
+        // 3) smaže se přihlašovací účet. Admin dostane záznam jen pro kontrolu (vyřešený),
+        // nebo „Nový", když něco nešlo smazat.
+        function _ppIsPasswordUser() {
+            try { return (currentUser.providerData || []).some(p => p && p.providerId === 'password'); } catch (e) { return false; }
+        }
         function requestAccountDeletion() {
             if (!currentUser || currentUser.isAnonymous) { notifyWarning('Nejsi přihlášen', 'Smazat se dá jen registrovaný účet.'); return; }
             const nick = currentUser.displayName || state.char?.name || '';
+            const pwUser = _ppIsPasswordUser();
             showPostApoModal('🗑️ Smazat účet a data', `
                 <div style="font-size:0.85rem;color:#ccc;line-height:1.5;">
                     <p style="color:#ff7043;font-weight:bold;">Tohle nejde vrátit zpět.</p>
-                    <p>Smaže se tvůj účet (e-mail a heslo), uložená hra v cloudu i v tomto zařízení, záznam v žebříčku, online stav, přátelé a avatar.</p>
-                    <p style="color:#999;font-size:0.78rem;">Zprávy, které jsi poslal do veřejného chatu, a další zbytky dohledá a smaže admin do 30 dnů.</p>
+                    <p>Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznam v žebříčku, online stav, přátelé, avatar, tvoje zprávy v chatu a soukromá schránka.</p>
                     <p>Pro potvrzení napiš své jméno: <strong style="color:#ffd700;">${escapeHtml(nick)}</strong></p>
                     <input id="delAccConfirm" type="text" autocomplete="off" style="width:100%;padding:0.5rem;background:#111;border:1px solid #555;color:#fff;border-radius:4px;">
+                    ${pwUser
+                        ? `<p style="margin-top:0.6rem;">A své heslo (kvůli bezpečnosti):</p>
+                           <input id="delAccPw" type="password" autocomplete="current-password" style="width:100%;padding:0.5rem;background:#111;border:1px solid #555;color:#fff;border-radius:4px;">`
+                        : `<p style="margin-top:0.6rem;color:#999;font-size:0.78rem;">Po potvrzení se otevře okno Google, kde smazání ověříš svým účtem.</p>`}
                 </div>
             `, [
                 { text: '🗑️ Smazat natrvalo', color: '#8B0000', closeModal: false, callback: () => {
                     const v = (document.getElementById('delAccConfirm')?.value || '').trim();
                     if (!nick || v.toLowerCase() !== String(nick).toLowerCase()) { notifyWarning('Jméno nesedí', 'Účet nebyl smazán.'); return; }
-                    document.getElementById('postApoModalOverlay')?.remove();
-                    _doDeleteAccount(nick);
+                    const pw = pwUser ? (document.getElementById('delAccPw')?.value || '') : null;
+                    if (pwUser && !pw) { notifyWarning('Chybí heslo', 'Napiš své heslo.'); return; }
+                    _doDeleteAccount(nick, pw);
                 } },
                 { text: 'Zrušit', color: '#333' }
             ]);
         }
         window.requestAccountDeletion = requestAccountDeletion;
-        async function _doDeleteAccount(nick) {
+
+        // Ověření, že účet mazat opravdu chce majitel (Firebase vyžaduje čerstvé přihlášení)
+        async function _ppReauthForDelete(password) {
+            const user = firebase.auth().currentUser;
+            if (!user) return { ok: false, msg: 'Nejsi přihlášen.' };
+            try {
+                if (password != null) {
+                    const cred = firebase.auth.EmailAuthProvider.credential(user.email, password);
+                    await user.reauthenticateWithCredential(cred);
+                } else {
+                    const provider = new firebase.auth.GoogleAuthProvider();
+                    provider.setCustomParameters({ prompt: 'select_account' });
+                    await user.reauthenticateWithPopup(provider);
+                }
+                return { ok: true };
+            } catch (e) {
+                const c = e && e.code;
+                if (c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials') return { ok: false, msg: 'Špatné heslo. Účet nebyl smazán.' };
+                if (c === 'auth/user-mismatch') return { ok: false, msg: 'Vybral jsi jiný Google účet, než kterým jsi přihlášený. Účet nebyl smazán.' };
+                if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return { ok: false, msg: 'Ověření jsi zavřel. Účet nebyl smazán.' };
+                if (c === 'auth/too-many-requests') return { ok: false, msg: 'Moc pokusů. Zkus to za chvíli.' };
+                if (c === 'auth/network-request-failed') return { ok: false, msg: 'Chyba připojení. Účet nebyl smazán.' };
+                // popup nejde otevřít (např. v aplikaci) → pokračujeme bez ověření, admin dokončí ručně
+                return { ok: false, soft: true, msg: c || String(e) };
+            }
+        }
+
+        async function _doDeleteAccount(nick, password) {
             const uid = currentUser && currentUser.uid; const email = currentUser && currentUser.email;
             if (!uid) return;
+            notifyInfo('⏳ Ověřuji…', '');
+            const re = await _ppReauthForDelete(password);
+            if (!re.ok && !re.soft) { notifyWarning('Smazání zrušeno', re.msg); return; }
+            document.getElementById('postApoModalOverlay')?.remove();
             window._ppDeletingAccount = true;
             notifyInfo('⏳ Mažu účet…', '');
             const safeName = String(nick).replace(/[\\/.#$\[\]]/g, '_');
-            const rm = async (path) => { try { await firebaseDB.ref(path).remove(); } catch (e) { console.warn('delete', path, e); } };
-            try { await firebaseDB.ref('bugReports').push({ category: 'account_deletion', description: 'Hráč požádal o smazání účtu a dat (zbytky: zprávy v chatu apod.).', player: nick, uid: uid, email: email || '', timestamp: firebase.database.ServerValue.TIMESTAMP, status: 'new', resolved: false }); } catch (e) {}
-            await rm('cloudSaves/' + uid); await rm('cloudSaves/' + uid + '_history');
-            await rm('leaderboard/' + uid); await rm('online/' + uid);
-            if (safeName) { await rm('players/' + safeName); await rm('friends/' + safeName); await rm('playerAvatars/' + safeName); }
+            const failed = [];
+            const rm = async (path, label) => { try { await firebaseDB.ref(path).remove(); } catch (e) { console.warn('delete', path, e); failed.push(label || path); } };
+            await rm('cloudSaves/' + uid, 'uložená hra'); await rm('cloudSaves/' + uid + '_history', 'historie uložení');
+            await rm('leaderboard/' + uid, 'žebříček'); await rm('online/' + uid, 'online stav');
+            await rm('users/' + uid, 'profil');
+            if (safeName) {
+                await rm('players/' + safeName, 'hráč'); await rm('friends/' + safeName, 'přátelé'); await rm('playerAvatars/' + safeName, 'avatar');
+                await rm('chat/private/' + safeName, 'soukromá schránka');
+                try {
+                    const nl = String(nick).toLowerCase();
+                    const rn = (await firebaseDB.ref('registeredNicks/' + nl).once('value')).val();
+                    if (rn && (rn.odid === uid || rn.uid === uid)) await rm('registeredNicks/' + nl, 'rezervace jména');
+                } catch (e) { console.warn('registeredNicks', e); }
+                // záznamy podle jména: chat, tržiště, hlášení chyb
+                const rmWhere = async (path, field, label) => {
+                    try {
+                        const snap = await firebaseDB.ref(path).orderByChild(field).equalTo(nick).once('value');
+                        const upd = {}; let n = 0;
+                        snap.forEach(ch => { upd[ch.key] = null; n++; });
+                        if (n) await firebaseDB.ref(path).update(upd);
+                    } catch (e) { console.warn('delete where', path, e); failed.push(label); }
+                };
+                await rmWhere('chat/messages', 'author', 'zprávy v chatu');
+                await rmWhere('marketplace/offers', 'seller', 'nabídky na tržišti');
+                await rmWhere('marketplace/wanted', 'buyer', 'poptávky na tržišti');
+                await rmWhere('bugReports', 'player', 'hlášení chyb');
+                await rm('marketplace/earnings/' + safeName, 'výdělky z tržiště');
+                await rm('marketplace/returns/' + safeName, 'vratky z tržiště');
+                await rm('marketplace/notifications/' + safeName, 'oznámení z tržiště');
+                await rm('tradeHistory/' + safeName, 'historie obchodů');
+            }
             let authDeleted = false;
-            try { await currentUser.delete(); authDeleted = true; } catch (e) { console.warn('auth delete', e); }
+            try { await currentUser.delete(); authDeleted = true; } catch (e) { console.warn('auth delete', e); failed.push('přihlašovací účet'); }
+            // záznam pro admina: vyřešený, nebo „nový" se seznamem toho, co zbývá
+            try {
+                await firebaseDB.ref('bugReports').push({
+                    category: 'account_deletion',
+                    description: failed.length
+                        ? 'Hráč smazal účet, ale tohle se nepodařilo smazat (dokonči ručně): ' + failed.join(', ') + '.'
+                        : 'Hráč smazal účet. Všechno se smazalo automaticky, není co dělat.',
+                    player: nick, uid: failed.length ? uid : '', email: failed.length ? (email || '') : '',
+                    timestamp: firebase.database.ServerValue.TIMESTAMP,
+                    status: failed.length ? 'new' : 'resolved', resolved: !failed.length
+                });
+            } catch (e) { console.warn('deletion report', e); }
             try { ['survival_hero_save', 'survival_hero_save_v2', 'survival_hero_backup'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
             try { await firebase.auth().signOut(); } catch (e) {}
-            showPostApoModal('🗑️ Účet smazán', authDeleted
-                ? '<p style="color:#ccc;">Tvůj účet a data byly smazány. Díky, že jsi hrál.</p>'
-                : '<p style="color:#ccc;">Data hry byla smazána. Samotné přihlášení (e-mail) se nepodařilo smazat hned, protože Firebase vyžaduje čerstvé přihlášení – admin ho smaže do 30 dnů podle žádosti, která mu právě přišla.</p>',
+            showPostApoModal('🗑️ Účet smazán', authDeleted && !failed.length
+                ? '<p style="color:#ccc;">Tvůj účet a všechna data byla smazána. Díky, že jsi hrál.</p>'
+                : '<p style="color:#ccc;">Data hry byla smazána. Zbytek (' + escapeHtml(failed.join(', ')) + ') smaže admin do 30 dnů podle žádosti.</p>',
                 [{ text: 'OK', color: '#333', callback: () => { location.href = '/'; } }]);
         }
         function showAccountProfile() {
