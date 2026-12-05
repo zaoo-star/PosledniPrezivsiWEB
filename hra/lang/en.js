@@ -51,3 +51,49 @@ window.PP_EN.exact["Sestra Anna"]="Sister Anna"; window.PP_EN.names["Sestra Anna
 Object.assign(window.PP_EN.names, {"Síla":"Strength","Výdrž":"Endurance","Obratnost":"Agility","Vnímání":"Perception","Inteligence":"Intelligence","Štěstí":"Luck"});
 Object.assign(window.PP_EN.exact, {"+1 pohlaví":"+1 gender","klepni na jiné pro změnu":"tap another to change"});
 Object.assign(window.PP_EN.tpl, {"Ještě chybí: povolání, rozdělit # b.":"Still missing: class, assign # points.","Ještě chybí: rozdělit # b.":"Still missing: assign # points.","Ještě chybí: povolání":"Still missing: class","🎲 schopnost hází na §":"🎲 ability rolls on §","schopnost hází na §":"ability rolls on §","častěji padne §":"§ comes up more often"});
+/* [v7.86c] z nočního EN bota (issue #2) */
+Object.assign(window.PP_EN.names, {"Opotřebovaná bunda":"Worn Jacket","Antidotum":"Antidote","Radiový stan":"Radio Tent","Technik Míla":"Míla the Technician"});
+Object.assign(window.PP_EN.exact, {
+"🍽️ Snědl jsi syrové maso":"🍽️ You ate raw meat",
+"Zobrazit vše":"Show all",
+"+30% stats v noci, -15% ve dne":"+30% stats at night, -15% during the day",
+"📦 Spotřební":"📦 Consumable",
+"⏰ Automatický spawn:":"⏰ Automatic spawn:",
+"šance každých 24 hodin":"chance every 24 hours",
+"📡 Vysílačka:":"📡 Radio:",
+"Přivolání na 10 minut (jednou za 3 hodiny)":"Summon for 10 minutes (once every 3 hours)",
+"💰 Zaplacení:":"💰 Payment:",
+"Přivolání na 1 hodinu":"Summon for 1 hour",
+"Bonusy k šanci:":"Chance bonuses:",
+"🏹 Zvěd lvl 4+: +10 % | 📡 Kom. věž s proudem: ×1,5 | 🐪🏛️ Karavanní centrum: ×2 | 🤝 Společník obchodník (Síť kontaktů): +8–30 %":"🏹 Scout lvl 4+: +10% | 📡 Comms tower with power: ×1.5 | 🐪🏛️ Caravan hub: ×2 | 🤝 Merchant companion (Network): +8–30%",
+"❌ Komunikační věž (chybí)":"❌ Communications tower (missing)",
+"✓ Vydej se na jinou lokaci":"✓ Travel to another location",
+"○ Najez se nebo napij":"○ Eat or drink",
+"○ Vstup do dungeonu":"○ Enter a dungeon",
+"○ Sestup do Propasti":"○ Descend into the Abyss",
+"📻 *šum* …tady Bunkr 7, den 0 po pádu. Kdo nás slyšíte, držte se.":"📻 *static* …this is Bunker 7, day 0 after the fall. Whoever can hear us, hang on.",
+"🔋 Úspora baterie: ZAPNUTO":"🔋 Battery saver: ON",
+"🔋 Úspora baterie: VYPNUTO":"🔋 Battery saver: OFF",
+"ÚSPORA BATERIE [ZAPNUTO]":"BATTERY SAVER [ON]",
+"ÚSPORA BATERIE [VYPNUTO]":"BATTERY SAVER [OFF]",
+"✅ +15 Společnost, +10 Nálada":"✅ +15 Company, +10 Mood"
+});
+Object.assign(window.PP_EN.tpl, {
+"\"Děkuju, §!\" (+# nálada)":"\"Thank you, §!\" (+# mood)",
+"🧠 Vzpomínky (#)":"🧠 Memories (#)",
+"§ je jako nový! (-# 💰)":"§ is as good as new! (-# 💰)",
+"Žádné předměty typu \"ammo\"":"No items of type \"ammo\"",
+"+# hlad (měl jsi štěstí!)":"+# hunger (you got lucky!)",
+"Neuneseš to! (#/#kg, předměty váží #kg). Vyhoď něco z inventáře.":"You can't carry that! (#/#kg, the items weigh #kg). Drop something from your inventory.",
+"§ (#x) byl vyroben! (úspora surovin -#%)":"§ (#x) was crafted! (material savings -#%)",
+"⭐ 🔨 +# XP za výrobu: §":"⭐ 🔨 +# XP for crafting: §",
+"📍 § – 📡 §":"📍 § – 📡 §",
+"💉 Medik léčí +# HP navíc":"💉 Medic heals +# extra HP",
+"\"Potřebuju chvíli klid... (🕐 #h #min)\"":"\"I need some peace for a while... (🕐 #h #min)\"",
+"↩️ Zpět na §":"↩️ Back to §",
+"✅ # peněz (máš #)":"✅ # money (you have #)",
+"🐪 Přivolat karavanu (# 💰)":"🐪 Summon a caravan (# 💰)",
+"🎁 Odměna: +# XP":"🎁 Reward: +# XP"
+});
+Object.assign(window.PP_EN.exact, {"Úspora baterie: ZAPNUTO":"Battery saver: ON","Úspora baterie: VYPNUTO":"Battery saver: OFF","Žádné předměty typu \"ammo\"":"No items of type \"ammo\""});
+window.PP_EN.frag = (window.PP_EN.frag || []).concat([["\"Děkuju, ","\"Thank you, "],[" nálada)"," mood)"],["↩️ Zpět na ","↩️ Back to "],["Žádné předměty typu ","No items of type "]]);
