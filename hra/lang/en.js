@@ -97,3 +97,5 @@ Object.assign(window.PP_EN.tpl, {
 });
 Object.assign(window.PP_EN.exact, {"Úspora baterie: ZAPNUTO":"Battery saver: ON","Úspora baterie: VYPNUTO":"Battery saver: OFF","Žádné předměty typu \"ammo\"":"No items of type \"ammo\""});
 window.PP_EN.frag = (window.PP_EN.frag || []).concat([["\"Děkuju, ","\"Thank you, "],[" nálada)"," mood)"],["↩️ Zpět na ","↩️ Back to "],["Žádné předměty typu ","No items of type "]]);
+Object.assign(window.PP_EN.exact,{"Dva páry: 0.5x, Trojice: 1.5x, Malá postupka (4 po sobě): 1.5x, Full House: 3x, Velká postupka (5 po sobě): 5x, Čtveřice: 8x, Pětice: 50x":"Two pairs: 0.5x, Three of a kind: 1.5x, Small straight (4 in a row): 1.5x, Full House: 3x, Large straight (5 in a row): 5x, Four of a kind: 8x, Five of a kind: 50x","🏠 Poplatek domu: 5 % z vyhraného banku (max 20 💰)":"🏠 House fee: 5% of the won pot (max 20 💰)"});
+window.PP_EN.frag = (window.PP_EN.frag || []).concat([[", poplatek ", ", fee "], [" (poplatek ", " (fee "]]);
