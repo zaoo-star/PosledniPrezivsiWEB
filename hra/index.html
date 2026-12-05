@@ -127904,7 +127904,7 @@ body.pa-theme #paOverlay{display:block}
                                     const uniqId = 'sysmsg_' + (msg._key || _msgIdx) + '_' + Math.floor(Math.random() * 100000);
                                     return `<div class="chat-msg-text" style="color: ${systemMsgColor};">
                                         <div id="${uniqId}_preview" style="display:block;">${formatChatMessage(preview, myName)}</div>
-                                        <div id="${uniqId}_full" style="display:none;">${formatChatMessage(rawText, myName)}</div>
+                                        <div id="${uniqId}_full" style="display:none;white-space:pre-line;">${formatChatMessage(rawText, myName)}</div>
                                         <button onclick="event.stopPropagation();toggleSystemMsgChat('${uniqId}', this)" style="margin-top:0.3rem;background:rgba(0,0,0,0.3);border:1px solid ${systemBorderColor};border-radius:3px;color:${systemMsgColor};padding:0.15rem 0.5rem;font-size:0.65rem;cursor:pointer;font-family:inherit;opacity:0.8;">
                                             ▼ Rozbalit (${rawText.length} znaků)
                                         </button>
@@ -187500,95 +187500,98 @@ setInterval(() => {
     }
 }, 120000); // Kontrola každé 2 min
 
-// 📊 DENNÍ STATISTIKY — jednou denně systémová zpráva do chatu
+// 📊 DENNÍ ZPRÁVY Z PUSTINY — jednou denně systémová zpráva do chatu
+// [v7.82] Porovnává žebříček se snímkem z minulého dne → kdo za den nejvíc zabíjel, rostl, vydělal, nováčci.
+function _ppDailyText(d) {
+    const fmt = n => Math.round(n).toLocaleString('cs-CZ');
+    const dny = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
+    const dt = new Date(d.now);
+    const lines = [`📰 Zprávy z Pustiny – ${dny[dt.getDay()]} ${dt.getDate()}. ${dt.getMonth() + 1}.`];
+    let pop = `👥 ${d.online} online · ${d.total} přeživších`;
+    if (d.newbies.length) pop += ` (+${d.newbies.length} ${d.newbies.length === 1 ? 'nováček' : d.newbies.length < 5 ? 'nováčci' : 'nováčků'}: ${d.newbies.slice(0, 5).join(', ')}${d.newbies.length > 5 ? '…' : ''})`;
+    lines.push(pop);
+    if (d.killer) lines.push(`⚔️ Řezník dne: ${d.killer.name} (+${fmt(d.killer.v)} zabití)`);
+    if (d.climber) lines.push(`⬆️ Raketa dne: ${d.climber.name} (level ${d.climber.from} → ${d.climber.to})`);
+    if (d.rich) lines.push(`💰 Zbohatlík dne: ${d.rich.name} (+${fmt(d.rich.v)} 💰)`);
+    if (d.deaths.length) lines.push(`💀 Pustina si vzala: ${d.deaths.slice(0, 3).map(x => x.name + (x.cause ? ' (' + x.cause + ')' : '')).join(', ')}${d.deaths.length > 3 ? ' a další' : ''}`);
+    else lines.push('🕊️ Nikdo dnes neumřel!');
+    if (d.boss) lines.push(`🐛 ${d.boss.name}: zbývá ${d.boss.pct} % HP${d.boss.loc ? ' (' + d.boss.loc + ')' : ''}`);
+    if (d.top) lines.push(`👑 Nejvyšší level: ${d.top.name} (${d.top.lvl})`);
+    if (d.msgs > 0) lines.push(`💬 ${d.msgs} ${d.msgs === 1 ? 'zpráva' : d.msgs < 5 ? 'zprávy' : 'zpráv'} v chatu`);
+    return lines.join('\n');
+}
 async function checkDailyStats() {
     if (!firebaseDB) return;
     try {
         const snap = await firebaseDB.ref('shared/dailyStats').once('value');
         const last = snap.val();
         if (last?.timestamp && Date.now() - last.timestamp < 82800000) return; // < 23h → skip
-        
+        // zámek, ať zprávu neodešlou dva hráči naráz
+        const lock = await firebaseDB.ref('shared/dailyStats/timestamp').transaction(t => (t && Date.now() - t < 82800000) ? undefined : Date.now());
+        if (!lock.committed) return;
+
         const now = Date.now();
         const dayStart = now - 86400000;
-        
-        // Aktuálně online hráči
-        let onlineCount = 0;
+        const prev = (last && last.snap && typeof last.snap === 'object') ? last.snap : null;
+
+        let online = 0;
+        try { online = Object.keys((await firebaseDB.ref('online').once('value')).val() || {}).length; } catch (e) {}
+
+        // Žebříček + porovnání se včerejškem
+        const snapNow = {}; let total = 0; const newbies = [];
+        let killer = null, climber = null, rich = null, top = null;
         try {
-            const onlineSnap = await firebaseDB.ref('online').once('value');
-            const onlineData = onlineSnap.val() || {};
-            onlineCount = Object.keys(onlineData).length;
-        } catch(e) {}
-        
-        // Leaderboard — top killer, celkové statistiky
-        let topKiller = '', topKills = 0, totalPlayers = 0, maxLevel = 0, topLevelPlayer = '';
-        try {
-            const lbSnap = await firebaseDB.ref('leaderboard').once('value');
-            const lb = lbSnap.val() || {};
+            const lb = (await firebaseDB.ref('leaderboard').once('value')).val() || {};
             for (const [k, p] of Object.entries(lb)) {
-                if (!p || typeof p !== 'object') continue;
-                totalPlayers++;
-                const kills = p.kills || 0;
-                if (kills > topKills) { topKills = kills; topKiller = p.name || 'Neznámý'; }
-                const lvl = p.level || 1;
-                if (lvl > maxLevel) { maxLevel = lvl; topLevelPlayer = p.name || 'Neznámý'; }
+                if (!p || typeof p !== 'object' || !p.name) continue;
+                total++;
+                const cur = { k: p.kills || 0, l: p.level || 1, m: Math.floor(p.money || 0) };
+                snapNow[k] = cur;
+                if (!top || cur.l > top.lvl) top = { name: p.name, lvl: cur.l };
+                if (!prev) continue;
+                const o = prev[k];
+                if (!o) { newbies.push(p.name); continue; }
+                const dk = cur.k - (o.k || 0), dl = cur.l - (o.l || 1), dm = cur.m - (o.m || 0);
+                if (dk > 0 && (!killer || dk > killer.v)) killer = { name: p.name, v: dk };
+                if (dl > 0 && (!climber || dl > climber.to - climber.from)) climber = { name: p.name, from: o.l || 1, to: cur.l };
+                if (dm > 0 && (!rich || dm > rich.v)) rich = { name: p.name, v: dm };
             }
-        } catch(e) {}
-        
-        // Smrti (hřbitov) — posledních 24h
-        let deathCount = 0;
-        const deathNames = [];
+        } catch (e) {}
+
+        const deaths = [];
         try {
-            const graveyardSnap = await firebaseDB.ref('graveyard').orderByChild('timestamp').startAt(dayStart).once('value');
-            graveyardSnap.forEach(s => {
-                const g = s.val();
-                if (g?.timestamp > dayStart) { deathCount++; if (g.name && deathNames.length < 3) deathNames.push(g.name); }
+            (await firebaseDB.ref('graveyard').orderByChild('timestamp').startAt(dayStart).once('value')).forEach(sn => {
+                const g = sn.val();
+                if (g?.timestamp > dayStart && g.name) deaths.push({ name: g.name, cause: String(g.cause || g.killedBy || '').replace(/<[^>]+>/g, '').slice(0, 40) });
             });
-        } catch(e) {}
-        
-        // Chat zprávy za 24h
-        let msgCount = 0;
+        } catch (e) {}
+
+        let msgs = 0;
         try {
-            const chatSnap = await firebaseDB.ref('chat/messages').orderByChild('timestamp').startAt(dayStart).limitToLast(200).once('value');
-            chatSnap.forEach(s => { const m = s.val(); if (m && !m.system) msgCount++; });
-        } catch(e) {}
-        
-        // Kasa + Šéf
-        let treasury = 0, mayor = '';
-        try { const kasaSnap = await firebaseDB.ref('politics/treasury').once('value'); treasury = Math.floor(kasaSnap.val() || 0); } catch(e) {}
-        try { const mayorSnap = await firebaseDB.ref('politics/mayor').once('value'); mayor = mayorSnap.val()?.name || ''; } catch(e) {}
-        
-        // Herní den — z leaderboardu nebo state
-        const gameDay = state.time?.days || last?.day || '?';
-        
-        // Sestav zprávu
-        let parts = [`📊 Den ${gameDay} v Pustině:`];
-        parts.push(`${onlineCount} online, ${totalPlayers} registrovaných.`);
-        if (msgCount > 0) parts.push(`${msgCount} zpráv v chatu.`);
-        if (deathCount > 0) {
-            parts.push(`${deathCount}× smrt${deathNames.length ? ' (RIP ' + deathNames.join(', ') + ')' : ''}.`);
-        } else {
-            parts.push('Nikdo neumřel!');
-        }
-        if (topKiller && topKills > 0) parts.push(`Top killer: ${topKiller} (${topKills}).`);
-        if (topLevelPlayer && maxLevel > 1) parts.push(`Nejvyšší level: ${topLevelPlayer} (${maxLevel}).`);
-        if (treasury > 0) parts.push(`Kasa: ${treasury}💰.`);
-        if (mayor) parts.push(`Šéf: ${mayor}.`);
-        
-        const statsMsg = parts.join(' ');
-        
+            (await firebaseDB.ref('chat/messages').orderByChild('timestamp').startAt(dayStart).limitToLast(500).once('value')).forEach(sn => { const m = sn.val(); if (m && !m.system) msgs++; });
+        } catch (e) {}
+
+        let boss = null;
+        try {
+            const r = (await firebaseDB.ref('worldBossRaid').once('value')).val();
+            if (r && r.active && !r.defeated && r.maxHp > 0) boss = { name: r.bossName || 'Světový boss', pct: Math.max(1, Math.round(100 * (r.currentHp || 0) / r.maxHp)), loc: r.locationName || '' };
+        } catch (e) {}
+
+        const text = _ppDailyText({ now, online, total, newbies, killer, climber, rich, deaths, boss, top, msgs });
+
         await firebaseDB.ref('chat/messages').push({
-            author: '📊 Pustina',
-            text: statsMsg,
+            author: '📰 Pustina',
+            text,
             timestamp: firebase.database.ServerValue.TIMESTAMP,
             system: true,
             level: 99,
             rankName: 'Systém',
             rankColor: '#64b5f6'
         });
-        
-        await firebaseDB.ref('shared/dailyStats').set({ timestamp: now, day: gameDay });
-        console.log('📊 Denní statistiky odeslány');
-    } catch(e) { console.error('Daily stats error:', e); }
+
+        await firebaseDB.ref('shared/dailyStats').set({ timestamp: now, snap: snapNow });
+        console.log('📰 Denní zprávy odeslány');
+    } catch (e) { console.error('Daily stats error:', e); }
 }
 // Spusť při startu + kontrola každou hodinu
 setTimeout(checkDailyStats, 15000);
