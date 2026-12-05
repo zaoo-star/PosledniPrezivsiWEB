@@ -20,6 +20,8 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "https://posledniprezivsi.cz").rst
 OUT = os.environ.get("TESTBOT_OUT", "testbot-out")
 MAX_CLICKS = int(os.environ.get("TESTBOT_MAX_CLICKS", "1500"))
 MAX_MIN = float(os.environ.get("TESTBOT_MAX_MIN", "45"))
+LANG = os.environ.get("TESTBOT_LANG", "cs")   # "en" = hra v angličtině + seznam nepřeložených textů
+I18N_MISSING = {}
 os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
 
@@ -337,9 +339,20 @@ async def run():
             for pat in ["**/firebasejs/**", "**/*firebasedatabase.app/**", "**/*firebaseio.com/**",
                         "**/identitytoolkit.googleapis.com/**", "**/securetoken.googleapis.com/**"]:
                 await ctx.route(pat, lambda r: asyncio.ensure_future(r.abort()))
+            if LANG == "en":
+                await ctx.add_init_script("try{localStorage.setItem('pp_lang','en')}catch(e){}")
             pg = await ctx.new_page()
             attach(pg)
             return ctx, pg
+
+        async def grab_missing(pg):
+            if LANG != "en":
+                return
+            try:
+                for k, v in await pg.evaluate("[...(window.PP_I18N_MISSING||new Map()).entries()]"):
+                    I18N_MISSING[k] = I18N_MISSING.get(k, 0) + (v or 1)
+            except Exception:
+                pass
 
         ctx, page = await new_ctx()
 
@@ -415,6 +428,7 @@ async def run():
             total += n
             if res != "freeze":
                 break
+            await grab_missing(page)
             try:
                 await ctx.close()
             except Exception:
@@ -426,6 +440,7 @@ async def run():
             except Exception:
                 break
         log("Průzkum celkem", True, f"{total} kliknutí, {len(findings)} záznamů, {time.time()-T0:.0f}s")
+        await grab_missing(page)
         return await finish(browser)
 
 
@@ -450,7 +465,7 @@ async def finish(browser):
     offline = [g for g in groups if g[0][0] == "offline"]
     label = {"zamrznutí": "🧊 Zamrznutí", "js": "💥 JS chyba", "console": "⚠️ Chyba v konzoli", "http": "🔗 Chybějící soubor",
              "dialog": "💬 Vyskakovací hláška", "nereaguje": "😶 Nereaguje", "offline": "📴 Offline"}
-    L = ["# 🤖 TestBot – Poslední Přeživší", "",
+    L = ["# 🤖 TestBot – Poslední Přeživší" + (" (🇬🇧 English)" if LANG == "en" else ""), "",
          f"Web: {BASE} · {time.strftime('%d.%m.%Y %H:%M UTC', time.gmtime())} · běh {time.time()-T0:.0f} s", "",
          f"**Chyby: {len(serious)} · Drobnosti: {len(minor)} · Jen offline: {len(offline)} · Neúspěšné kroky: {len(fails)}**", "",
          "## Kroky", "", "| Krok | Stav | Poznámka |", "|---|---|---|"]
@@ -470,6 +485,13 @@ async def finish(browser):
     L += block("Chyby (opravit)", serious, 60)
     L += block("Drobnosti (zkontrolovat)", minor, 80)
     L += block("Jen kvůli offline režimu bota (nízká priorita)", offline, 25)
+    if LANG == "en":
+        miss = sorted(I18N_MISSING.items(), key=lambda kv: -kv[1])
+        L += ["", f"## 🇬🇧 Nepřeložené texty ({len(miss)})", ""]
+        L += [f"- `{k[:160].replace('`', '')}`" for k, _ in miss[:200]] or ["- nic 🎉"]
+        if len(miss) > 200:
+            L.append(f"- … a dalších {len(miss)-200}")
+        json.dump(miss, open(f"{OUT}/i18n_missing.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     L += ["", f"Screenshoty: {len(shots)} (artefakt testbot-out)"]
     md = "\n".join(L)
     open(f"{OUT}/report.md", "w", encoding="utf-8").write(md)
