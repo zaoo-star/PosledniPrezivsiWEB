@@ -167901,11 +167901,9 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             safeSetInterval(async () => {
                 try {
                     const t = currentTombola || window.currentTombola;
-                    if (!t || t.status !== 'active' || !t.endsAt) return;
-                    if (Date.now() - t.endsAt > 2 * 60 * 1000) {
-                        // Tombola měla skončit před 2+ minutami — vyčisti zámek
-                        console.warn('🎰 STALE TOMBOLA detected, clearing lock...');
-                        await firebaseDB.ref('tombola/active/autoDrawClaimed').remove();
+                    if (!t || !t.endsAt || Date.now() < t.endsAt) return;
+                    // Zaseknuté losování (klient spadl uprostřed) → po 5 min to převezme jiný; zámek řeší _claimTombolaDraw
+                    if (t.status === 'active' || (t.status === 'drawing' && t.drawClaim && Date.now() - (t.drawClaim.at || 0) > TOMBOLA_DRAW_STALE_MS)) {
                         autoDrawTombola();
                     }
                 } catch(e) {}
@@ -169730,32 +169728,51 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         
         // Admin: Losovat výherce
         // [NEW] Automatické losování tomboly po vypršení času — může spustit jakýkoliv klient
+        // [v7.89] Losovat smí jen jeden klient: celá tombola se v jedné transakci přepne active → drawing.
+        // Dřív byl zámek zvlášť (autoDrawClaimed / manualDrawClaimed) a záložní kontrola ho mazala,
+        // takže dva hráči občas losovali zároveň → dva výherci, výhra vyplacená dvakrát.
+        const TOMBOLA_DRAW_STALE_MS = 5 * 60 * 1000;
+        async function _claimTombolaDraw(requireExpired) {
+            const claimId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            const res = await firebaseDB.ref('tombola/active').transaction(cur => {
+                if (!cur) return cur; // nic aktivního (Firebase to případně zkusí znovu se serverovou hodnotou)
+                const now = Date.now();
+                if (cur.status === 'drawing') {
+                    if (cur.drawClaim && now - (cur.drawClaim.at || 0) < TOMBOLA_DRAW_STALE_MS) return; // losuje někdo jiný
+                } else if (cur.status && cur.status !== 'active') return;
+                if (requireExpired && cur.endsAt && now < cur.endsAt) return;
+                cur.status = 'drawing';
+                cur.drawClaim = { id: claimId, by: getPlayerName() || '?', at: now };
+                delete cur.autoDrawClaimed; delete cur.manualDrawClaimed;
+                return cur;
+            });
+            if (!res.committed) return null;
+            const t = res.snapshot.val();
+            if (!t || t.status !== 'drawing' || !t.drawClaim || t.drawClaim.id !== claimId) return null;
+            return t;
+        }
+        async function _releaseTombolaDraw(t) {
+            // vrátí tombolu do stavu active (jen pokud ji pořád držím já)
+            try {
+                const myId = t && t.drawClaim && t.drawClaim.id;
+                await firebaseDB.ref('tombola/active').transaction(cur => {
+                    if (!cur) return cur;
+                    if (cur.status !== 'drawing' || !cur.drawClaim || cur.drawClaim.id !== myId) return;
+                    cur.status = 'active'; delete cur.drawClaim; return cur;
+                });
+            } catch (_) {}
+        }
         async function autoDrawTombola() {
             if (!multiplayerEnabled || !firebaseDB) return;
             if (window._autoDrawInProgress) return;
             window._autoDrawInProgress = true;
             
+            let tombola = null;
             try {
-                // Atomicky claimni roli losujícího — jen jeden klient smí losovat
-                // [FIX] Stale lock recovery: pokud claim je starší než 30s, považuj ho za mrtvý a přepiš
-                const STALE_LOCK_MS = 30000; // 30 sekund
-                const claimResult = await firebaseDB.ref('tombola/active/autoDrawClaimed').transaction(current => {
-                    if (current && (Date.now() - current) < STALE_LOCK_MS) return; // Čerstvý claim — abort
-                    return Date.now(); // Nový claim nebo přepis starého
-                });
-                
-                if (!claimResult.committed || !claimResult.snapshot.val()) {
-                    return; // Jiný klient to řeší
-                }
+                tombola = await _claimTombolaDraw(true);
+                if (!tombola) return; // jiný klient losuje / už vylosováno / ještě nevypršela
                 
                 console.log('🎰 AUTO-DRAW: Tombola expired, drawing winner...');
-                
-                const snap = await firebaseDB.ref('tombola/active').once('value');
-                const tombola = snap.val();
-                
-                if (!tombola || tombola.status !== 'active') {
-                    return;
-                }
                 
                 const tickets = tombola.tickets || {};
                 const participants = Object.keys(tickets).filter(p => {
@@ -169824,6 +169841,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     prizeName: typeof getPrizeDescription === 'function' ? getPrizeDescription(tombola.prize) : '???'
                 };
                 
+                tombola._drawn = true; // od teď už se nesmí vracet do hry (výherce je zapsaný)
                 await firebaseDB.ref('tombola/history').push(result);
                 await firebaseDB.ref('tombola/active').remove();
                 await firebaseDB.ref('tombola/reminders').remove();
@@ -169869,8 +169887,8 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 
             } catch (e) {
                 console.error('Auto-draw error:', e);
-                // [FIX] Při chybě uvolni zámek v Firebase, aby to mohl zkusit jiný klient
-                try { await firebaseDB.ref('tombola/active/autoDrawClaimed').remove(); } catch(_) {}
+                // Při chybě před vylosováním vrať tombolu do hry, ať to může zkusit jiný klient
+                if (tombola && !tombola._drawn) await _releaseTombolaDraw(tombola);
             } finally {
                 window._autoDrawInProgress = false;
             }
@@ -169887,23 +169905,12 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             }
             window._tombolaDrawInProgress = true;
             
+            let tombola = null;
             try {
-                // Také server-side claim aby paralelní admini neudělali duplicate
-                const claimResult = await firebaseDB.ref('tombola/active/manualDrawClaimed').transaction(current => {
-                    if (current && (Date.now() - current) < 30000) return; // 30s stale recovery
-                    return Date.now();
-                });
-                if (!claimResult.committed || !claimResult.snapshot.val()) {
-                    console.warn('⚠️ drawTombolaWinner: server-side claim failed (jiný admin?)');
-                    window._tombolaDrawInProgress = false;
-                    return;
-                }
-                
-                const snap = await firebaseDB.ref('tombola/active').once('value');
-                const tombola = snap.val();
-                
-                if (!tombola || tombola.status !== 'active') {
-                    notifyWarning('Chyba', 'Žádná aktivní tombola');
+                // Stejný zámek jako automatické losování → nikdy dva výherci
+                tombola = await _claimTombolaDraw(false);
+                if (!tombola) {
+                    notifyWarning('Chyba', 'Žádná aktivní tombola (nebo se právě losuje)');
                     return;
                 }
                 
@@ -169915,6 +169922,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 
                 if (participants.length === 0) {
                     notifyWarning('Chyba', 'Žádní účastníci v tombole');
+                    await _releaseTombolaDraw(tombola);
                     return;
                 }
                 
@@ -169940,6 +169948,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 
                 if (ticketPool.length === 0) {
                     notifyWarning('Chyba', 'Žádné lístky v tombole');
+                    await _releaseTombolaDraw(tombola);
                     return;
                 }
                 
@@ -169987,6 +169996,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 };
                 
                 // Přesun do historie
+                tombola._drawn = true; // od teď už se nesmí vracet do hry (výherce je zapsaný)
                 await firebaseDB.ref('tombola/history').push(result);
                 await firebaseDB.ref('tombola/active').remove();
                 await firebaseDB.ref('tombola/reminders').remove();
@@ -170042,8 +170052,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             } catch (e) {
                 console.error('Draw winner error:', e);
                 notifyWarning('Chyba', 'Nepodařilo se losovat: ' + e.message);
-                // 🆕 [v6.3.1] Při chybě uvolni server-side claim
-                try { await firebaseDB.ref('tombola/active/manualDrawClaimed').remove(); } catch(_) {}
+                if (tombola && !tombola._drawn) await _releaseTombolaDraw(tombola);
             } finally {
                 // 🆕 [v6.3.1] Vždy reset mutex
                 window._tombolaDrawInProgress = false;
