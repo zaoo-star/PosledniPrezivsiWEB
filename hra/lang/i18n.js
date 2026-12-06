@@ -25,7 +25,14 @@
             var st = (typeof state !== 'undefined') ? state : null;
             if (st && st.char && st.char.name && !NAMES[st.char.name]) add.push(st.char.name);
             (st && st.companions || []).forEach(function (c) { if (c && c.name && !NAMES[c.name]) add.push(c.name); });
-            if (add.length) { add.forEach(function (n) { NAMES[n] = n; }); buildNames(); cache.clear(); }
+            var named = false;
+            // [v7.88] názvy předmětů, které mají překlad, se můžou dosazovat do šablon („Steak (99x) byl vyroben!“)
+            if (!window.__ppItemNames && typeof ITEMS !== 'undefined' && Array.isArray(ITEMS)) {
+                window.__ppItemNames = true;
+                ITEMS.forEach(function (it) { var n = it && it.name; if (n && n.length > 2 && NAMES[n] == null && EX[n] != null) { NAMES[n] = EX[n]; named = true; } });
+            }
+            if (add.length) { add.forEach(function (n) { NAMES[n] = n; }); named = true; }
+            if (named) { buildNames(); cache.clear(); }
         } catch (e) {}
     }, 1500);
     var MISSING = window.PP_I18N_MISSING = new Map();
@@ -116,7 +123,9 @@
         }
         if (out == null && lineOut != null) { if (cache.size > 20000) cache.clear(); cache.set(s, lineOut); return lineOut; }
         if (out == null) {
-            if ((window.PP_I18N_COLLECT_ALL || /[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]|\b(a|je|se|na|do|jsi|ti|tě|si|ze|ve|od|pro|nebo|už|není|máš)\b/.test(k)) && k.length < 400) MISSING.set(k, (MISSING.get(k) || 0) + 1);
+            // [v7.88] anglická věta (bez diakritiky, s anglickými slovy) není nepřeložená čeština
+            var _enLike = !/[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/.test(k) && /\b(the|I|I'll|you|your|my|is|it|what|of|and|to|we|have|can|like|that|this)\b/.test(k);
+            if ((window.PP_I18N_COLLECT_ALL || (!_enLike && /[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]|\b(a|je|se|na|do|jsi|ti|tě|si|ze|ve|od|pro|nebo|už|není|máš)\b/.test(k))) && k.length < 400) MISSING.set(k, (MISSING.get(k) || 0) + 1);
             if (cache.size > 20000) cache.clear();
             cache.set(s, null);
             return s;

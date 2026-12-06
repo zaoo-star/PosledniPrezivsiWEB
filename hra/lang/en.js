@@ -99,3 +99,74 @@ Object.assign(window.PP_EN.exact, {"Úspora baterie: ZAPNUTO":"Battery saver: ON
 window.PP_EN.frag = (window.PP_EN.frag || []).concat([["\"Děkuju, ","\"Thank you, "],[" nálada)"," mood)"],["↩️ Zpět na ","↩️ Back to "],["Žádné předměty typu ","No items of type "]]);
 Object.assign(window.PP_EN.exact,{"Dva páry: 0.5x, Trojice: 1.5x, Malá postupka (4 po sobě): 1.5x, Full House: 3x, Velká postupka (5 po sobě): 5x, Čtveřice: 8x, Pětice: 50x":"Two pairs: 0.5x, Three of a kind: 1.5x, Small straight (4 in a row): 1.5x, Full House: 3x, Large straight (5 in a row): 5x, Four of a kind: 8x, Five of a kind: 50x","🏠 Poplatek domu: 5 % z vyhraného banku (max 20 💰)":"🏠 House fee: 5% of the won pot (max 20 💰)"});
 window.PP_EN.frag = (window.PP_EN.frag || []).concat([[", poplatek ", ", fee "], [" (poplatek ", " (fee "]]);
+/* [v7.88] Nálezy nočního TestBota (6. 12.) */
+Object.assign(window.PP_EN.exact, {
+"Kateřina":"Kateřina",
+"Tato akce je":"This action is",
+"Dát →":"Give →",
+"Váha ↓ ✓":"Weight ↓ ✓","Váha ↑ ✓":"Weight ↑ ✓","Jméno ✓":"Name ✓",
+"A pak je tu Marta.":"And then there's Marta.",
+"Trvale zahodit deník":"Permanently discard the diary",
+", vyjde to vždy,":", you always succeed,",
+"Sleva na craft suroviny":"Crafting material discount",
+"Strážce byl přidán do tvé osady!":"A Guard has joined your settlement!",
+"Sběrač byl přidán do tvé osady!":"A Gatherer has joined your settlement!",
+"Medik byl přidán do tvé osady!":"A Medic has joined your settlement!",
+"Stavitel byl přidán do tvé osady!":"A Builder has joined your settlement!",
+"Kovář byl přidán do tvé osady!":"A Blacksmith has joined your settlement!",
+"Kuchař byl přidán do tvé osady!":"A Cook has joined your settlement!",
+"Zvěd byl přidán do tvé osady!":"A Scout has joined your settlement!",
+"⚠️ Najmout přesto":"⚠️ Hire anyway",
+"🏋️ Střední ◀":"🏋️ Medium ◀","🏋️ Střední":"🏋️ Medium","Střední":"Medium",
+"📘 Průvodce přeživšího — otevřít":"📘 Survivor's guide — open",
+"Žádné rukavice":"No gloves","Žádné boty":"No boots",
+"✏️ Přejmenovat společníka":"✏️ Rename companion","Přejmenovat společníka":"Rename companion",
+"Nové jméno...":"New name...","Aktuální jméno:":"Current name:",
+"Pouto a quest progress":"Bond and quest progress",
+"chybí SP":"no SP",
+"Stopy minulosti":"Traces of the Past"
+});
+Object.assign(window.PP_EN.tpl, {
+"Společníci: #/# | Společníci získávají XP z bojů!":"Companions: #/# | Companions gain XP from fights!",
+"⚠️ Denní spotřeba: #x 🍖 jídlo + #x 💧 voda":"⚠️ Daily consumption: #x 🍖 food + #x 💧 water",
+"Dát (#)":"Give (#)",
+"⚔️ +# Útok":"⚔️ +# Attack",
+"📚 Díl # z #":"📚 Part # of #",
+"✅ +# Společnost, +# Nálada":"✅ +# Company, +# Mood",
+"✨ Aktivní týmové synergie (#)":"✨ Active team synergies (#)",
+"🥷 -#% přepadení":"🥷 -#% ambush",
+"💎 +#% vzácné":"💎 +#% rare",
+"#/# skillů":"#/# skills",
+"#/# ✨ přítel":"#/# ✨ friend",
+"🔒 Lv.#+ +":"🔒 Lv.#+ +",
+"🔒 Lv.#+":"🔒 Lv.#+",
+"Všechny dovednosti (level #)":"All skills (level #)",
+"📦 Tvůj inventář (# ks)":"📦 Your inventory (# pcs)"
+});
+Object.assign(window.PP_EN.names, {"Steak":"Steak","Kateřina":"Kateřina","Přeživší":"Survivor","Věrný pes":"Loyal dog","Stopy minulosti":"Traces of the Past","Zbraň":"Weapon"});
+Object.assign(window.PP_EN.tpl, {
+"⚔️ Nasazeno: §":"⚔️ Equipped: §",
+"Aktuální jméno: §":"Current name: §",
+"💭 Příští quest: §":"💭 Next quest: §",
+"§ — Strom dovedností":"§ — Skill tree",
+"🙏 § — Strom dovedností":"🙏 § — Skill tree"
+});
+window.PP_EN.frag = (window.PP_EN.frag || []).concat([
+["Ignorované bonusy: ","Ignored bonuses: "],["Aktivní bonusy: ","Active bonuses: "],
+["🐾 Společníci: -","🐾 Companions: -"],["🌳 Skilly: -","🌳 Skills: -"],["🛡️ Výbava: -","🛡️ Gear: -"],
+["⚠️ přepadení - ","⚠️ ambush - "],["🔍 skryté ","🔍 hidden "],["💎 vzácné ","💎 rare "],["⭐ XP ","⭐ XP "],
+["👤 úhyb ","👤 dodge "],["🏃 rychlost ","🏃 speed "],[" — Strom dovedností"," — Skill tree"],["Aktuální jméno: ","Current name: "]
+]);
+Object.assign(window.PP_EN.exact, {
+"Mudrc":"Sage","Intuice":"Intuition","Jasnovidec":"Clairvoyant","Tkadlec osudu":"Weaver of fate","Rychlost":"Speed","Hbitost":"Agility","Parkour":"Parkour","Blesk":"Lightning",
+"Legenda pustin":"Wasteland legend","Expert":"Expert","Podpora":"Support","Inspirace":"Inspiration","Ochrana":"Protection","Velitel":"Commander",
+"-8% radiace, +3 byliny":"-8% radiation, +3 herbs","Filosof":"Philosopher","Ostny":"Spikes","Rozseknout":"Cleave","Tank":"Tank",
+"+8 HP, +1 obrana":"+8 HP, +1 defense","Berserk":"Berserk","+2 DMG, +8% DMG pod 50% HP":"+2 DMG, +8% DMG below 50% HP",
+"Imunita na stun, +10% DMG pod 50% HP":"Stun immunity, +10% DMG below 50% HP","Druh":"Partner","Kat":"Executioner","Tandem":"Tandem",
+"Prodat draze":"Sell high","Monopol":"Monopoly","Kontakty":"Contacts","Diplomat":"Diplomat","Insider":"Insider","Odhad":"Appraisal",
+"Identifikace":"Identification","Smysl pro poklady":"Nose for treasure","Expert na hodnoty":"Value expert","-8% surovin na crafting":"-8% crafting materials",
+"Kvalita":"Quality","+8% stats, -10% surovin":"+8% stats, -10% materials","Inovace":"Innovation","+15% stats, -15% surovin":"+15% stats, -15% materials",
+"Gadgety":"Gadgets","Pomsta":"Revenge","Nositel smrti":"Death bringer","+3 obrana, +5 HP":"+3 defense, +5 HP","+15 loajalita":"+15 loyalty",
+"Bratrstvo":"Brotherhood","Symbióza":"Symbiosis","Jedna mysl":"One mind","Cit pro pasti":"Trap sense","Poklady":"Treasures",
+"+5% loot po boji":"+5% loot after battle","+2 HP regen po boji":"+2 HP regen after battle","+15 max HP, +2 obrana, +5 HP regen po boji":"+15 max HP, +2 defense, +5 HP regen after battle"
+});
