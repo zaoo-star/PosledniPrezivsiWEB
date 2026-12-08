@@ -30,6 +30,7 @@
             if (!window.__ppItemNames && typeof ITEMS !== 'undefined' && Array.isArray(ITEMS)) {
                 window.__ppItemNames = true;
                 ITEMS.forEach(function (it) { var n = it && it.name; if (n && n.length > 2 && NAMES[n] == null && EX[n] != null) { NAMES[n] = EX[n]; named = true; } });
+                if (typeof CRAFTING !== 'undefined' && Array.isArray(CRAFTING)) CRAFTING.forEach(function (r) { var n = r && (r.name || (r.result && r.result.name)); if (n && n.length > 2 && NAMES[n] == null && EX[n] != null) { NAMES[n] = EX[n]; named = true; } });
             }
             if (add.length) { add.forEach(function (n) { NAMES[n] = n; }); named = true; }
             if (named) { buildNames(); cache.clear(); }

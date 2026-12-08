@@ -172,3 +172,16 @@ Object.assign(window.PP_EN.exact, {
 });
 Object.assign(window.PP_EN.exact, {"🏠 Osada je plná":"🏠 Settlement is full","Na každý level osady připadají 3 obyvatelé. Level zvýšíš, když prosperita dosáhne 100.":"Each settlement level allows 3 residents. The level goes up when prosperity reaches 100.","🏠 Osada je plná – další osadník se nepřidal.":"🏠 Settlement is full – no more settlers could join.","Osada je plná, nelze přijmout dalšího obyvatele.":"The settlement is full, no room for another resident.","Osada je plná!":"The settlement is full!","Určuje max počet obyvatel (3 na level)":"Sets the max number of residents (3 per level)"});
 Object.assign(window.PP_EN.tpl, {"Máš #/# obyvatel.":"You have #/# residents.","(#/#)":"(#/#)","Plná kapacita (#/#)! Zvyš level osady (prosperita 100).":"Full capacity (#/#)! Raise the settlement level (prosperity 100)."});
+Object.assign(window.PP_EN.exact, {
+"✅ ⚡ Superschopnost aktivní!":"✅ ⚡ Superpower active!",
+"⚡ Aktivoval jsi superschopnost na zkoušku (2 dny).":"⚡ You activated the superpower as a trial (2 days).",
+"⚡ ⚡ Aktivoval jsi superschopnost na zkoušku (2 dny).":"⚡ ⚡ You activated the superpower as a trial (2 days).",
+"Máš ji na 2 dny zdarma. Vyzkoušej teleport, doplnění i léčení.":"You have it free for 2 days. Try the teleport, refill and healing.",
+"Filtr resetován":"Filter reset","✅ Filtr resetován":"✅ Filter reset","Auto-loot sbírá zase všechno.":"Auto-loot picks up everything again.",
+"Ondřej":"Ondřej"
+});
+Object.assign(window.PP_EN.tpl, {
+"Zkouška · # d # h":"Trial · # d # h","Zkouška · # h":"Trial · # h","Zkouška · # min":"Trial · # min",
+"Zbylé žetony si při odchodu vybereš zpátky na peníze. Máš: # 💰":"You cash out your remaining chips when you leave. You have: # 💰"
+});
+Object.assign(window.PP_EN.tpl, {"Zkouška · # h # min":"Trial · # h # min"});
