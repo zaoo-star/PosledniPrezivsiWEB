@@ -250,3 +250,25 @@ Object.assign(window.PP_EN.exact, {
 Object.assign(window.PP_EN.tpl, {"Vyhráno +#":"Won +#","Prohráno -#":"Lost -#","Bilance +#":"Balance +#","Bilance -#":"Balance -#","sázka #–#":"bet #–#","až #×":"up to #×","až #,#×":"up to #.#×","až":"up to",
 "👥 # u stolů":"👥 # at tables","Vyber až # čísel ze # · sázka #–#":"Pick up to # numbers of # · bet #–#","Hra skončila, sázka # 💰 vrácena.":"The game ended, bet of # 💰 refunded.","Poker + # her":"Poker + # games"});
 Object.assign(window.PP_EN.exact, {"Vyhráno":"Won","Prohráno":"Lost","až":"up to","Bilance":"Balance"});
+Object.assign(window.PP_EN.exact, {
+"⚔️ Remíza!":"⚔️ Tie!","⚔️ Do války":"⚔️ Go to war","🏳️ Vzdát":"🏳️ Surrender","🏳️ Vzdal ses":"🏳️ You surrendered","⏫ Zdvojit (jedna karta, dvojitá sázka)":"⏫ Double (one card, double bet)",
+"⬇️ Nižší (2-6)":"⬇️ Lower (2-6)","⬆️ Vyšší (8-12)":"⬆️ Higher (8-12)","2-6":"2-6","8-12":"8-12",
+"Tipni, jestli součet bude nižší (2–6), přesně 7, nebo vyšší (8–12)":"Guess whether the sum will be lower (2–6), exactly 7, or higher (8–12)",
+"Nižší/Vyšší: 2x (1:1), Přesně 7: 5x (4:1)":"Lower/Higher: 2x (1:1), Exactly 7: 5x (4:1)","Klasická kasinová hra „Under/Over 7“. Dům má výhodu 16,7 %.":"The classic casino game \"Under/Over 7\". The house edge is 16.7%.",
+"Tvá karta musí být vyšší než dealerova.":"Your card must be higher than the dealer's.","2x sázka (1:1).":"2x bet (1:1).",
+"buď":"either","jdeš do války":"you go to war","– přisadíš stejnou sázku, dostanete novou kartu a když nejsi nižší, vyhráváš přisazenou sázku 1:1 a původní se ti vrací; nebo":"– you add the same bet, you both get a new card and if yours isn't lower, you win the added bet 1:1 and get the original back; or","se vzdáš":"you surrender","a vrátí se ti polovina sázky.":"and get half of your bet back.",
+"Skutečná pravidla Casino War. Dům má výhodu asi 3 %.":"Real Casino War rules. The house edge is about 3%.",
+"Kolo má 12 sektorů:":"The wheel has 12 sectors:","7× 💀 (prohra), 1× 1.3x, 1× 1.5x, 1× 1.8x, 1× 2x, 1× 2.5x":"7× 💀 (loss), 1× 1.3x, 1× 1.5x, 1× 1.8x, 1× 2x, 1× 2.5x","⚠️ 58 % šance na prohru! Dlouhodobě vrací asi 76 % sázek.":"⚠️ 58% chance to lose! In the long run it returns about 76% of bets.",
+"Doufej, že šipka ukáže na výherní sektor!":"Hope the arrow lands on a winning sector!",
+"první hod 7/11 = výhra, 2/3/12 = prohra, jiné číslo = Point. Pak házíš dál: Point = výhra, 7 = prohra.":"first roll 7/11 = win, 2/3/12 = loss, any other number = Point. Then keep rolling: Point = win, 7 = loss.",
+"naopak – první hod 2/3 = výhra, 12 = remíza, 7/11 = prohra; po Pointu vyhrává 7 dřív než Point.":"the opposite – first roll 2/3 = win, 12 = push, 7/11 = loss; after the Point, a 7 before the Point wins.",
+"2x sázka (1:1)":"2x bet (1:1)","Skutečná pravidla kasinového craps. Dům má výhodu 1,4 %.":"Real casino craps rules. The house edge is 1.4%.",
+"=další karta,":"=another card,","=stát,":"=stay,","=na první dvě karty zdvojíš sázku a dostaneš už jen jednu kartu. Dealer bere do 17 (na 17 stojí).":"=on your first two cards you double the bet and get exactly one more card. The dealer draws to 17 (stands on 17).",
+"Pravidla jako v kasinu, jen bez dělení (split) a pojištění. Hraje se z boty 6 balíčků (jako v kasinu), míchá se každou hru. Dům má výhodu kolem 1 %.":"Casino rules, just without split and insurance. Played from a 6-deck shoe (like in a casino), shuffled every game. The house edge is about 1%.",
+"Výhra:":"Win:","Remíza:":"Tie:","Pass Line:":"Pass Line:","Don't Pass:":"Don't Pass:","Zdvojit":"Double"
+});
+Object.assign(window.PP_EN.tpl, {
+"Jdi do války (přisadíš # 💰 – stačí nebýt nižší) nebo se vzdej a dostaneš zpět # 💰.":"Go to war (add # 💰 – you just can't be lower) or surrender and get # 💰 back.",
+"Vráceno # 💰 (ztráta # 💰)":"Returned # 💰 (lost # 💰)","⚔️ Válku jsi vyhrál! +# 💰":"⚔️ You won the war! +# 💰","(čistý zisk # 💰)":"(net profit # 💰)","💀 Válka prohraná! -# 💰":"💀 War lost! -# 💰",
+"Do války potřebuješ # 💰":"You need # 💰 to go to war","Na zdvojení potřebuješ # 💰":"You need # 💰 to double"
+});
