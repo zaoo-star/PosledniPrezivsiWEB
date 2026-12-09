@@ -236,3 +236,5 @@ Object.assign(window.PP_EN.tpl, {
 });
 window.PP_EN.frag = (window.PP_EN.frag || []).concat([["Výplaty: ","Payouts: "],[" tref = "," hits = "]]);
 Object.assign(window.PP_EN.tpl, {"# her o peníze":"# games for money","🎉 Výhra! +# 💰 (#x)":"🎉 Win! +# 💰 (#x)","🎉 Výhra! +# 💰":"🎉 Win! +# 💰"});
+Object.assign(window.PP_EN.exact, {"POKER":"POKER","Texas Hold'em – proti hráčům i dealerovi":"Texas Hold'em – against players or the dealer","● Sedíš u stolu – vrátit se":"● You're at a table – go back","● U pokeru":"● At poker","Poker + 8 her":"Poker + 8 games","← Zpět do kasina":"← Back to the casino","Texas Hold'em u stolu s hráči nebo sólo proti dealerovi.":"Texas Hold'em at a table with players or solo against the dealer.","- Texas Hold'em u stolu s hráči nebo sólo proti dealerovi.":"- Texas Hold'em at a table with players or solo against the dealer."});
+Object.assign(window.PP_EN.tpl, {"Texas Hold'em – proti hráčům i dealerovi · # hraje":"Texas Hold'em – against players or the dealer · # playing","Poker + # her":"Poker + # games"});
