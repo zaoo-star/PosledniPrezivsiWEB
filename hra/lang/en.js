@@ -203,3 +203,36 @@ Object.assign(window.PP_EN.tpl, {
 "🎁 Zkouška zdarma – zbývá # h # min":"🎁 Free trial – # h # min left",
 "🎁 Zkouška zdarma – zbývá # min":"🎁 Free trial – # min left"
 });
+/* [v7.93] Kasino hraje o peníze: ke každému textu s 🎫 i varianta s 💰 */
+(function () {
+    var E = window.PP_EN, fix = function (v) { return String(v).replace(/🎫/g, '💰').replace(/casino chips/g, 'money').replace(/\bchips\b/g, 'money').replace(/\btokens\b/g, 'money').replace(/\bTokens\b/g, 'Money').replace(/\bChips\b/g, 'Money'); };
+    ['exact', 'tpl'].forEach(function (sec) {
+        Object.keys(E[sec]).forEach(function (k) { if (k.indexOf('🎫') >= 0) { var k2 = k.replace(/🎫/g, '💰'); if (E[sec][k2] == null) E[sec][k2] = fix(E[sec][k]); } });
+    });
+})();
+Object.assign(window.PP_EN.exact, {
+"hraje se o tvoje peníze":"you play for your money",
+"⚠️ Dům vždycky vyhrává – dlouhodobě vrací hry 75–98 % vsazeného.":"⚠️ The house always wins – in the long run the games return 75–98% of what you bet.",
+"Šmejd – rychlý výkup kdekoli (10 % ceny)":"Fence – quick buyout anywhere (10% of price)",
+"Výhry 💰":"Winnings 💰","Prohry 💰":"Losses 💰","Peníze:":"Money:","Peníze":"Money","Málo peněz!":"Not enough money!",
+"⚠️ Prodat VŠE?":"⚠️ Sell EVERYTHING?","Šmejd vykoupí":"The fence will buy","předmětů (kromě vybavených) a":"items (except equipped ones) and","všechny suroviny":"all resources",
+"Včetně jídla, vody a léků v surovinách! Nedá se to vrátit.":"Including food, water and meds in your resources! This can't be undone.","💸 Prodat vše":"💸 Sell everything",
+"⚠️ 6 a 8 = prohra (house edge)!":"⚠️ 6 and 8 = loss (house edge)!",
+"Dva páry: 0.5x, Trojice: 1x, Malá postupka (4 po sobě): 1x, Full House: 2.5x, Velká postupka (5 po sobě): 5x, Čtveřice: 5x, Pětice: 30x":"Two pairs: 0.5x, Three of a kind: 1x, Small straight (4 in a row): 1x, Full House: 2.5x, Large straight (5 in a row): 5x, Four of a kind: 5x, Five of a kind: 30x",
+"=stát. Dealer bere do 17.":"=stay. The dealer draws to 17.",
+"Výhra: 2x, Blackjack (A + 10 z prvních dvou karet): 2.5x. Když má blackjack dealer, prohráváš hned (oba blackjack = remíza).":"Win: 2x, Blackjack (A + 10 from the first two cards): 2.5x. If the dealer has blackjack, you lose right away (both blackjack = push).",
+"Vyber 1–10 čísel ze 40, losuje se 10.":"Pick 1–10 numbers out of 40, 10 are drawn.",
+"záleží na tom, kolik čísel vybereš – po výběru je uvidíš přímo nad mřížkou. Čím víc čísel, tím vyšší jackpot (10 z 10 = 15000x).":"depend on how many numbers you pick – once you pick, you'll see them right above the grid. More numbers, bigger jackpot (10 of 10 = 15000x).",
+"Trojice: ":"Three of a kind: ","Malá postupka: ":"Small straight: ","Velká postupka: ":"Large straight: ","Čtveřice: ":"Four of a kind: ","Pětice: ":"Five of a kind: ","Dva páry: ":"Two pairs: ",
+"🎰 Žetony převedeny":"🎰 Chips converted","Kasino":"Casino","Nic k prodeji":"Nothing to sell","Nemáš co prodat":"You have nothing to sell"
+});
+Object.assign(window.PP_EN.tpl, {
+"8 her o peníze":"8 games for money",
+"Peníze: # 💰":"Money: # 💰","Tvé peníze: # 💰":"Your money: # 💰","Aktuální sázka: # 💰":"Current bet: # 💰","Sázka: # 💰":"Bet: # 💰",
+"Součet: #":"Sum: #","Zbývající hody: #":"Rolls left: #","🎲 Hodit (# zbývá)":"🎲 Roll (# left)","🎲 Hodit znovu (# zbývá)":"🎲 Roll again (# left)",
+"🎉 VÝHRA! +# 💰":"🎉 WIN! +# 💰","🎉 Vyhráváš! +# 💰":"🎉 You win! +# 💰","💀 Prohra! -# 💰":"💀 You lose! -# 💰","PROHRA -# 💰":"LOSS -# 💰","VÝHRA! +# 💰":"WIN! +# 💰",
+"🎰 Kasino teď hraje o peníze – tvých # žetonů převedeno na # 💰.":"🎰 The casino now plays for money – your # chips were converted to # 💰.",
+"# 🎫 → # 💰":"# 🎫 → # 💰"
+});
+window.PP_EN.frag = (window.PP_EN.frag || []).concat([["Výplaty: ","Payouts: "],[" tref = "," hits = "]]);
+Object.assign(window.PP_EN.tpl, {"# her o peníze":"# games for money","🎉 Výhra! +# 💰 (#x)":"🎉 Win! +# 💰 (#x)","🎉 Výhra! +# 💰":"🎉 Win! +# 💰"});
