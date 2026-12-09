@@ -185,3 +185,21 @@ Object.assign(window.PP_EN.tpl, {
 "Zbylé žetony si při odchodu vybereš zpátky na peníze. Máš: # 💰":"You cash out your remaining chips when you leave. You have: # 💰"
 });
 Object.assign(window.PP_EN.tpl, {"Zkouška · # h # min":"Trial · # h # min"});
+/* [v7.92] noční TestBot 8. 12. */
+Object.assign(window.PP_EN.exact, {
+"🌀 Teleport na libovolnou lokaci":"🌀 Teleport to any location",
+"🍖 Doplnit stat na 100%":"🍖 Refill a stat to 100%",
+"🌟 Zlatý nick v chatu — po dobu zkoušky":"🌟 Golden nick in chat — during the trial",
+"🌟 Zlatý nick v chatu":"🌟 Golden nick in chat"
+});
+Object.assign(window.PP_EN.tpl, {
+"🎁 Odměna: # XP, # 💰":"🎁 Reward: # XP, # 💰",
+"Vyber vybavení k opravě (+# durability):":"Choose gear to repair (+# durability):",
+"☠️ #x použití":"☠️ #x uses","🔥 #x použití":"🔥 #x uses","#x použití":"#x uses",
+"SÍL # ✓":"STR # ✓","VNÍ # ✓":"PER # ✓","VÝD # ✓":"END # ✓","OBR # ✓":"AGI # ✓","ŠTĚ # ✓":"LCK # ✓","INT # ✓":"INT # ✓","CHA # ✓":"CHA # ✓",
+"SÍL # ✗":"STR # ✗","VNÍ # ✗":"PER # ✗","VÝD # ✗":"END # ✗","OBR # ✗":"AGI # ✗","ŠTĚ # ✗":"LCK # ✗",
+"❤️ Léčení +#%":"❤️ Healing +#%",
+"🎁 Zkouška zdarma – zbývá # d # h":"🎁 Free trial – # d # h left",
+"🎁 Zkouška zdarma – zbývá # h # min":"🎁 Free trial – # h # min left",
+"🎁 Zkouška zdarma – zbývá # min":"🎁 Free trial – # min left"
+});
