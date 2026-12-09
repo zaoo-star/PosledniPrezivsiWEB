@@ -5606,6 +5606,7 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
             if (widthThreshold || heightThreshold) {
                 if (!devToolsOpen) {
                     devToolsOpen = true;
+                    try { state._devToolsCount = (state._devToolsCount || 0) + 1; state._devToolsLast = Date.now(); } catch (e) {}
                     console.log('%c⚠️ VAROVÁNÍ', 'color: red; font-size: 30px; font-weight: bold;');
                     console.log('%cTato konzole je určena pro vývojáře.', 'font-size: 16px;');
                     console.log('%cPokud vás někdo požádal, abyste sem něco vložili, je to podvod.', 'color: orange; font-size: 14px;');
@@ -5636,6 +5637,7 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
         // Anti-cheat pak skok peněz nevrací zpět. Okno je krátké, ať to nejde zneužít natrvalo.
         function markLegitIncome(ms = 15000) {
             window._legitIncomeUntil = Date.now() + ms;
+            try { state._acLegitEvents = (state._acLegitEvents || 0) + 1; } catch (e) {}
         }
         window.markLegitIncome = markLegitIncome;
         
@@ -5881,7 +5883,111 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
                     verifyIntegrity();
                 }
             }, 5000);
+            
+            // [v7.95] Hlídač: každých 5 minut pošle adminům souhrn (jen staff ho vidí)
+            setTimeout(() => { try { _acReport(); } catch (e) {} }, 60000);
+            safeSetInterval(() => { try { _acReport(); } catch (e) {} }, 5 * 60 * 1000);
         }
+        
+        // === [v7.95] HLÍDAČ PODEZŘELÝCH HRÁČŮ ===
+        // Peníze, které nepřišly „vydělané“ (addMoney), ani z kasina/pokeru, jsou nevysvětlené.
+        // Část legitimních příjmů jde do peněz přímo (výplaty pokerových stolů ap.) – proto se počítají
+        // i události markLegitIncome a admin vidí detail a rozhodne sám. Hlídač nikoho sám netrestá.
+        const AC_ALERT_UNEXPLAINED = 50000;   // nevysvětlený přírůstek za jeden interval → upozornění do staff chatu
+        const AC_RICH = 5000000;              // hodně peněz celkem → výš v seznamu
+        function _acIn(amount) { try { const a = Math.floor(Number(amount) || 0); if (a > 0) state._acIn = (state._acIn || 0) + a; } catch (e) {} }
+        function _acKey(n) { return 'ac_' + String(n).replace(/[.#$\[\]\/]/g, '_'); }
+        async function _acReport() {
+            if (!state.confirmed || !multiplayerEnabled || !firebaseDB || typeof getPlayerName !== 'function') return;
+            const name = getPlayerName(); if (!name) return;
+            const now = Date.now();
+            const cur = {
+                t: now, money: Math.floor(state.money || 0), earned: Math.floor(state.stats?.totalMoneyEarned || 0),
+                casino: Math.floor(state.casinoStats?.totalWon || 0) - Math.floor(state.casinoStats?.totalLost || 0),
+                xp: Math.floor(state.char?.totalXP || 0), level: state.char?.level || 1,
+                legit: state._acLegitEvents || 0, inc: Math.floor(state._acIn || 0), dev: state._devToolsCount || 0, tamper: state._tamperCount || 0
+            };
+            const prev = state._acPrev;
+            state._acPrev = cur;
+            let unexplained = 0, dMoney = 0, dXp = 0, legitNow = false, newTamper = 0, newDev = 0;
+            if (prev && prev.t && now - prev.t < 6 * 3600 * 1000) {
+                dMoney = cur.money - prev.money;
+                const explained = Math.max(0, cur.earned - prev.earned) + (cur.casino - prev.casino) + Math.max(0, cur.inc - (prev.inc || 0));
+                legitNow = cur.legit > (prev.legit || 0);
+                unexplained = legitNow ? 0 : Math.max(0, dMoney - explained);
+                dXp = cur.xp - prev.xp;
+                newTamper = Math.max(0, cur.tamper - (prev.tamper || 0));
+                newDev = Math.max(0, cur.dev - (prev.dev || 0));
+            }
+            // 24h klouzavý součet nevysvětlených peněz
+            const day = state._acDay && now - state._acDay.start < 24 * 3600 * 1000 ? state._acDay : { start: now, unexplained: 0, tamper: 0, maxJump: 0 };
+            day.unexplained += unexplained; day.tamper += newTamper; day.maxJump = Math.max(day.maxJump || 0, unexplained);
+            state._acDay = day;
+            const flags = [];
+            if (day.unexplained >= AC_ALERT_UNEXPLAINED) flags.push('money');
+            if (day.tamper > 0) flags.push('tamper');
+            if (cur.dev > 0) flags.push('devtools');
+            if (cur.money >= AC_RICH) flags.push('rich');
+            const score = Math.round(day.unexplained / 1000 + day.tamper * 20 + Math.min(cur.dev, 5) * 3 + (cur.money >= AC_RICH ? 30 : 0));
+            const rec = { type: 'anticheat', name, ts: now, score, flags, cur, day: { unexplained: day.unexplained, tamper: day.tamper, maxJump: day.maxJump, since: day.start },
+                          last: { dMoney, unexplained, dXp, legit: legitNow }, app: !!window.PP_TWA };
+            // historie se drží u hráče (číst reporty smí jen staff); update() nechá adminovo „V pořádku“ (okUntil) být
+            state._acHist = (state._acHist || []).concat([{ t: now, m: cur.money, u: unexplained, x: cur.xp }]).slice(-24);
+            rec.hist = state._acHist;
+            try { await firebaseDB.ref('reports/' + _acKey(name)).update(rec); } catch (e) { return; }
+            // Velký nevysvětlený skok → hned zpráva adminům do staff chatu (max 1× za 6 h)
+            const big = unexplained >= AC_ALERT_UNEXPLAINED || newTamper > 0;
+            if (big && now - (state._acLastAlert || 0) > 6 * 3600 * 1000) {
+                state._acLastAlert = now;
+                const why = unexplained >= AC_ALERT_UNEXPLAINED ? `peníze +${unexplained.toLocaleString('cs-CZ')}💰 bez výdělku za ${Math.round((now - prev.t) / 60000)} min` : `hra zachytila úpravu hodnot (${newTamper}×)`;
+                try { await firebaseDB.ref('chat/staff/messages').push({ author: '🕵️ HLÍDAČ', text: `Podezřelý hráč ${name}: ${why}. Detail: Admin → Podezřelí hráči.`, timestamp: firebase.database.ServerValue.TIMESTAMP, role: 'system' }); } catch (e) {}
+            }
+        }
+        window._acReport = _acReport;
+        
+        async function showAdminSuspects() {
+            if (!isStaff() || !firebaseDB) return;
+            showModal('🕵️ Podezřelí hráči', '<div style="text-align:center;padding:1rem;color:#aaa;">⏳ Načítám...</div>');
+            try {
+                const snap = await firebaseDB.ref('reports').once('value');
+                const list = [];
+                snap.forEach(ch => { const v = ch.val(); if (v && v.type === 'anticheat') list.push({ id: ch.key, ...v }); });
+                const now = Date.now();
+                list.forEach(r => { r._ok = r.okUntil && r.okUntil > now; });
+                list.sort((a, b) => (a._ok - b._ok) || (b.score || 0) - (a.score || 0) || (b.ts || 0) - (a.ts || 0));
+                const fl = { money: '💸 peníze bez výdělku', tamper: '🧪 upravené hodnoty', devtools: '🛠️ otevřel konzoli', rich: '💰 přes 5 mil.' };
+                const fmt = n => Math.round(n || 0).toLocaleString('cs-CZ');
+                const ago = t => { const m = Math.round((now - (t || 0)) / 60000); return m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
+                const shown = list.filter(r => (r.score || 0) > 0 || (r.flags || []).length).slice(0, 60);
+                const html = shown.length ? shown.map(r => {
+                    const nm = String(r.name || '').replace(/'/g, "\\'");
+                    const col = r._ok ? '#4caf50' : (r.score >= 50 ? '#f44336' : r.score >= 10 ? '#ff9800' : '#888');
+                    return `<div style="background:#1a1a1a;border:1px solid ${col};border-radius:8px;padding:0.6rem;margin-bottom:0.45rem;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                            <b style="color:${col};">${escapeHtml(r.name || '?')}</b>
+                            <span style="color:#666;font-size:0.7rem;">skóre ${r.score || 0} · před ${ago(r.ts)}${r.app ? ' · 📱' : ''}</span>
+                        </div>
+                        <div style="color:#aaa;font-size:0.75rem;margin-top:0.2rem;">Lv ${r.cur?.level || '?'} · ${fmt(r.cur?.money)} 💰 · vydělal celkem ${fmt(r.cur?.earned)} 💰</div>
+                        <div style="color:#ccc;font-size:0.75rem;">Za 24 h bez výdělku: <b style="color:${(r.day?.unexplained || 0) > 0 ? '#ff9800' : '#888'};">+${fmt(r.day?.unexplained)} 💰</b> (největší skok +${fmt(r.day?.maxJump)})${r.cur?.dev ? ` · konzole ${r.cur.dev}×` : ''}${r.day?.tamper ? ` · úpravy ${r.day.tamper}×` : ''}</div>
+                        <div style="font-size:0.7rem;color:#888;margin-top:0.15rem;">${(r.flags || []).map(f => fl[f] || f).join(' · ') || '—'}${r._ok ? ' · <span style="color:#4caf50;">✓ prověřeno</span>' : ''}</div>
+                        <div style="display:flex;gap:0.35rem;margin-top:0.45rem;">
+                            <button class="btn" onclick="closeModal(); adminShowPlayerDetail('${nm}', '');" style="flex:1;background:#1565c0;padding:0.35rem;font-size:0.72rem;">👤 Profil / ban</button>
+                            <button class="btn" onclick="firebaseDB.ref('reports/${r.id}').update({okUntil: Date.now() + 7*24*3600*1000}).then(()=>showAdminSuspects());" style="flex:1;background:#2e7d32;padding:0.35rem;font-size:0.72rem;">✓ V pořádku</button>
+                            <button class="btn" onclick="firebaseDB.ref('reports/${r.id}').remove().then(()=>showAdminSuspects());" style="flex:0.6;background:#4a4a4a;padding:0.35rem;font-size:0.72rem;">🗑️</button>
+                        </div>
+                    </div>`;
+                }).join('') : '<div style="text-align:center;padding:1.5rem;color:#666;">Nikdo podezřelý 👍</div>';
+                showModal('🕵️ Podezřelí hráči (' + shown.length + ')', `
+                    <p style="color:#888;font-size:0.72rem;margin:0 0 0.5rem 0;">Hra každých 5 min posílá souhrn. „Bez výdělku“ = peníze, které nepřišly z práce, obchodu, odměn, kasina ani výplaty pokeru. Hlídač nikoho netrestá – rozhoduješ ty. „V pořádku“ hráče na 7 dní odsune dolů.</p>
+                    <div style="max-height:60vh;overflow-y:auto;">${html}</div>
+                    <p style="color:#666;font-size:0.68rem;margin:0.4rem 0 0 0;">Sledováno hráčů: ${list.length}</p>
+                    <button class="btn" onclick="showAdminPanel()" style="width:100%;margin-top:0.4rem;background:#333;">← Zpět</button>
+                `);
+            } catch (e) {
+                showModal('🕵️ Podezřelí hráči', `<p style="color:#f44336;">Chyba: ${escapeHtml(e.message)}</p><button class="btn" onclick="showAdminPanel()" style="width:100%;background:#333;">← Zpět</button>`);
+            }
+        }
+        window.showAdminSuspects = showAdminSuspects;
         
         // === VISUAL EFFECTS SYSTEM ===
         
@@ -22836,7 +22942,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             addCasinoTokens(-5000);
             
             // Přidej peníze PŘÍMO místo přes addMoney (která má ochranu proti <=0)
-            state.money = (state.money || 0) + 200;
+            state.money = (state.money || 0) + 200; _acIn(200);
             
             const tokensAfter = getCasinoTokens();
             const moneyAfter = state.money;
@@ -23005,7 +23111,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 if (item.id === 'money') {
                     // Převeď na skutečné peníze pokud existují
                     if (item.count) {
-                        state.money = (state.money || 0) + item.count;
+                        state.money = (state.money || 0) + item.count; _acIn(item.count);
                     }
                     return; // Nepřidávej do inventáře
                 }
@@ -23155,7 +23261,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             if (state.inv) {
                 state.inv = state.inv.filter(item => {
                     if (item.id === 'money' && item.count) {
-                        state.money = (state.money || 0) + item.count;
+                        state.money = (state.money || 0) + item.count; _acIn(item.count);
                         return false; // Odstraň z inventáře
                     }
                     return true;
@@ -27959,7 +28065,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             
             if (!item) {
                 notifyWarning('Chyba', 'Předmět nenalezen');
-                state.money += 50;
+                state.money += 50; _acIn(50);
                 return;
             }
             
@@ -51396,7 +51502,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                         const rescueXP = 100 + Math.floor(Math.random() * 100);
                         const rescueMoney = 50 + Math.floor(Math.random() * 100);
                         state.char.xp = (state.char.xp || 0) + rescueXP;
-                        state.money = (state.money || 0) + rescueMoney;
+                        state.money = (state.money || 0) + rescueMoney; _acIn(rescueMoney);
                         state.stats.rescues = (state.stats.rescues || 0) + 1;
                         showModal('🆘 Přeživší zachráněn!', `
                             <div style="text-align: center;">
@@ -51422,7 +51528,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 if (state.treasureLocation && state.treasureLocation.locationId === state.world.currentLocation) {
                     if (Date.now() < state.treasureLocation.expiresAt) {
                         const treasureMoney = 200 + Math.floor(Math.random() * 300);
-                        state.money = (state.money || 0) + treasureMoney;
+                        state.money = (state.money || 0) + treasureMoney; _acIn(treasureMoney);
                         // Bonus loot
                         const bonusResources = ['metal', 'electronics', 'chemicals', 'gunpowder'];
                         const bonusRes = bonusResources[Math.floor(Math.random() * bonusResources.length)];
@@ -51518,7 +51624,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                         const reward = treasureRewards[Math.floor(Math.random() * treasureRewards.length)];
                         
                         // Dej odměny
-                        if (reward.money) state.money = (state.money || 0) + reward.money;
+                        if (reward.money) state.money = (state.money || 0) + reward.money; _acIn(reward.money);
                         if (reward.xp) addXP(reward.xp);
                         if (reward.tokens) {} // Casino tokens disabled
                         if (reward.item) {
@@ -64445,7 +64551,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                     if (typeof addMoney === 'function') {
                         addMoney(earn);
                     } else {
-                        state.money = (state.money || 0) + earn;
+                        state.money = (state.money || 0) + earn; _acIn(earn);
                     }
                     state.stats = state.stats || {};
                     state.stats.itemsSold = (state.stats.itemsSold || 0) + processAmount;
@@ -64636,7 +64742,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                         ? calculateNpcSellPrice(itemData.price || item.price || 0) : Math.floor((itemData.price || item.price || 0) * 0.3);
                     const earn = npcPrice * count;
                     totalEarn += earn;
-                    state.money = (state.money || 0) + earn;
+                    state.money = (state.money || 0) + earn; _acIn(earn);
                     state.inv.splice(idx, 1);
                     processed++;
                 } else if (action === 'recycle') {
@@ -81768,7 +81874,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             function generateLoot() {
                 const amount = loot.min && loot.max ? Math.floor(Math.random() * (loot.max - loot.min + 1)) + loot.min : 1;
                 if (loot.type === 'money') {
-                    state.money = (state.money || 0) + amount;
+                    state.money = (state.money || 0) + amount; _acIn(amount);
                     return `${amount} peněz`;
                 } else if (loot.type === 'resource' && loot.res) {
                     state.resources = state.resources || {};
@@ -86156,7 +86262,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     console.error('Quest reward item not found:', quest.reward.item, 'pool was empty');
                     const refunded = [];
                     if (quest.request.money) {
-                        state.money += quest.request.money;
+                        state.money += quest.request.money; _acIn(quest.request.money);
                         refunded.push(`${quest.request.money} 💰`);
                     }
                     if (quest.request.wood) {
@@ -89409,7 +89515,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 // [v6.4.1] Když zápis selže (rules/síť), VRAŤ hráči peníze — dřív tiše zmizely
                 const _donOk = await addToPublicTreasury(amount, 'donation', `Dar od ${getPlayerName()}`);
                 if (_donOk === false) {
-                    state.money = (state.money || 0) + amount;
+                    state.money = (state.money || 0) + amount; _acIn(amount);
                     saveGame(true);
                     notifyWarning('💰 Dar se nepodařil', 'Peníze ti byly vráceny. Zkus to znovu.');
                     return;
@@ -89447,7 +89553,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 
             } catch(e) {
                 // Vrátit peníze pokud selhalo
-                state.money += amount;
+                state.money += amount; _acIn(amount);
                 console.error('Donation error:', e);
                 notifyError('Chyba', 'Přispění selhalo, peníze vráceny.');
             }
@@ -90198,7 +90304,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             
             // Add income first
             if (income > 0) {
-                state.money = (state.money || 0) + income;
+                state.money = (state.money || 0) + income; _acIn(income);
                 addLog(`💰 Příjem osady: +${income}`, '💰');
             }
             
@@ -107477,7 +107583,7 @@ body.pa-theme #paOverlay{display:block}
                         // Přidej bonus peněz přímo
                         const extraMoney = Math.floor((enemy.loot?.money || 10) * 1.0); // 100% navíc
                         if (extraMoney > 0) {
-                            state.money = (state.money || 0) + extraMoney;
+                            state.money = (state.money || 0) + extraMoney; _acIn(extraMoney);
                             log.innerHTML += `<div style="color: #ffd700;">💎 Double peníze: +${extraMoney} 💰 navíc!</div>`;
                         }
                     }
@@ -108007,7 +108113,7 @@ body.pa-theme #paOverlay{display:block}
                     let rewardText = '';
                     if (ach.reward) {
                         if (ach.reward.xp) { addXP(ach.reward.xp); rewardText += `+${ach.reward.xp} XP`; }
-                        if (ach.reward.money) { state.money = (state.money || 0) + ach.reward.money; rewardText += `${rewardText ? ', ' : ''}+${ach.reward.money} 💰`; }
+                        if (ach.reward.money) { state.money = (state.money || 0) + ach.reward.money; _acIn(ach.reward.money); rewardText += `${rewardText ? ', ' : ''}+${ach.reward.money} 💰`; }
                         // 🆕 [v6.3] Item reward (unique companions, settlement buildings, special items)
                         if (ach.reward.item) {
                             const itemDef = ITEMS.find(i => i.id === ach.reward.item.id);
@@ -122049,7 +122155,7 @@ body.pa-theme #paOverlay{display:block}
                 state.settlement.settlers = remainingSettlers;
                 
                 // Bonus: malá kompenzace
-                state.money = (state.money || 0) + 50 * amount;
+                state.money = (state.money || 0) + 50 * amount; _acIn(50 * amount);
                 
                 window._taxSelectedSettlers = new Set();
                 saveGame(true);
@@ -122204,7 +122310,7 @@ body.pa-theme #paOverlay{display:block}
                 
                 // Malá kompenzace (10% peněz dle suroviny)
                 const compensation = { wood: 30, metal: 50, stone: 20, food: 25, water: 15 }[resource] || 20;
-                state.money = (state.money || 0) + compensation;
+                state.money = (state.money || 0) + compensation; _acIn(compensation);
                 
                 saveGame(true);
                 closeModal();
@@ -131436,7 +131542,7 @@ body.pa-theme #paOverlay{display:block}
                     firebaseDB.ref('pvp/challenges/' + myOldPendingChallenge.id).update({ status: 'expired' }).then(() => {
                         // Vrať sázku pouze po úspěšném update
                         if (myOldPendingChallenge.bet > 0) {
-                            state.money = (state.money || 0) + myOldPendingChallenge.bet;
+                            state.money = (state.money || 0) + myOldPendingChallenge.bet; _acIn(myOldPendingChallenge.bet);
                             saveGame();
                         }
                         notifyWarning('⏰ Výzva vypršela', `${myOldPendingChallenge.target} nereagoval/a do 24 hodin.${myOldPendingChallenge.bet > 0 ? ` Sázka ${myOldPendingChallenge.bet} 💰 vrácena.` : ''}`);
@@ -131467,7 +131573,7 @@ body.pa-theme #paOverlay{display:block}
                     _processingIds.add('refund_' + myDeclinedChallenge.id);
                     firebaseDB.ref('pvp/challenges/' + myDeclinedChallenge.id).update({ refunded: true }).then(() => {
                         if (myDeclinedChallenge.bet > 0) {
-                            state.money = (state.money || 0) + myDeclinedChallenge.bet;
+                            state.money = (state.money || 0) + myDeclinedChallenge.bet; _acIn(myDeclinedChallenge.bet);
                             saveGame();
                         }
                         notifyWarning('❌ Výzva odmítnuta', `${myDeclinedChallenge.target} odmítl souboj.${myDeclinedChallenge.bet > 0 ? ` Sázka ${myDeclinedChallenge.bet} 💰 vrácena.` : ''}`);
@@ -132171,7 +132277,7 @@ body.pa-theme #paOverlay{display:block}
             } catch (err) {
                 console.error('❌ createPvPChallenge error:', err);
                 // Vrať peníze pokud challenge selhal
-                if (bet > 0) state.money = (state.money || 0) + bet;
+                if (bet > 0) state.money = (state.money || 0) + bet; _acIn(bet);
                 saveGame();
                 notifyWarning('Chyba', 'Nepodařilo se odeslat výzvu: ' + (err.message || 'Neznámá chyba'));
             }
@@ -132496,13 +132602,13 @@ body.pa-theme #paOverlay{display:block}
                 
                 if (!txResult.committed || txResult.snapshot.val() !== 'accepted') {
                     // Výzva byla mezitím změněna (expired/declined/accepted)
-                    if (challenge.bet > 0) state.money = (state.money || 0) + challenge.bet;
+                    if (challenge.bet > 0) state.money = (state.money || 0) + challenge.bet; _acIn(challenge.bet);
                     notifyWarning('Chyba', 'Výzva již není aktivní (byla zrušena nebo přijata jiným hráčem).');
                     return;
                 }
             } catch(e) {
                 // Vrať escrow pokud se nepodařilo zamknout
-                if (challenge.bet > 0) state.money = (state.money || 0) + challenge.bet;
+                if (challenge.bet > 0) state.money = (state.money || 0) + challenge.bet; _acIn(challenge.bet);
                 notifyWarning('Chyba', 'Nepodařilo se přijmout výzvu');
                 return;
             }
@@ -132526,7 +132632,7 @@ body.pa-theme #paOverlay{display:block}
                 // Validace soupeřových stats z Firebase
                 if (!enemyStats || !enemyStats.hp || !enemyStats.damage) {
                     if (challenge.bet > 0) {
-                        state.money = (state.money || 0) + challenge.bet;
+                        state.money = (state.money || 0) + challenge.bet; _acIn(challenge.bet);
                         saveGame();
                     }
                     closeModal();
@@ -132695,7 +132801,7 @@ body.pa-theme #paOverlay{display:block}
                 console.error('PvP Error:', error);
                 // Vrať escrow sázku targeta při chybě
                 if (challenge.bet > 0) {
-                    state.money = (state.money || 0) + challenge.bet;
+                    state.money = (state.money || 0) + challenge.bet; _acIn(challenge.bet);
                     saveGame();
                 }
                 closeModal();
@@ -137617,7 +137723,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 }
                 
                 await firebaseDB.ref('landOwnership/' + locationId).remove();
-                state.money += sellPrice;
+                state.money += sellPrice; _acIn(sellPrice);
                 
                 window.landOwnershipCacheTime = 0;
                 loadLandOwnership();
@@ -138762,7 +138868,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 const netAmount = Math.max(0, pending - tax);
                 
                 // Přičti hráči
-                state.money = (state.money || 0) + netAmount;
+                state.money = (state.money || 0) + netAmount; _acIn(netAmount);
                 
                 // Daň do pokladny
                 if (tax > 0 && typeof addToPublicTreasury === 'function') {
@@ -139865,7 +139971,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 
             } catch (e) {
                 console.error('Chyba při přijímání nabídky:', e);
-                state.money += price; // Vrať peníze
+                state.money += price; _acIn(price); // Vrať peníze
                 notifyError('Chyba', 'Nepodařilo se přijmout nabídku');
             }
         }
@@ -140145,7 +140251,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             try {
                 const snap = await firebaseDB.ref('reports').orderByChild('timestamp').limitToLast(50).once('value');
                 const reports = [];
-                snap.forEach(child => { reports.unshift({ id: child.key, ...child.val() }); });
+                snap.forEach(child => { const v = child.val(); if (v && v.type !== 'anticheat') reports.unshift({ id: child.key, ...v }); });
                 
                 if (reports.length === 0) {
                     showModal('🚨 Reporty hráčů', `
@@ -148642,6 +148748,13 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                             <div style="font-size: 0.75rem; opacity: 0.8;">Nahlášené chyby od hráčů</div>
                         </div>
                     </button>
+                    <button class="btn" onclick="showAdminSuspects()" style="background: linear-gradient(135deg, #4a148c 0%, #1a0033 100%); padding: 1rem; text-align: left; display: flex; align-items: center; gap: 0.8rem;">
+                        <span style="font-size: 1.5rem;">🕵️</span>
+                        <div>
+                            <div style="font-weight: bold;">Podezřelí hráči</div>
+                            <div style="font-size: 0.75rem; opacity: 0.8;">Peníze bez výdělku, upravené hodnoty, konzole</div>
+                        </div>
+                    </button>
                     <button class="btn" onclick="showAdminPlayerReports()" style="background: linear-gradient(135deg, #b71c1c 0%, #7f0000 100%); padding: 1rem; text-align: left; display: flex; align-items: center; gap: 1rem;">
                         <span style="font-size: 1.5rem;">🚨</span>
                         <div>
@@ -153477,7 +153590,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 if (totalMoney > 0 || totalXP > 0 || receivedItems.length > 0 || Object.keys(totalAmmo).length > 0) {
                     // Přidej peníze
                     if (totalMoney > 0) {
-                        state.money = (state.money || 0) + totalMoney;
+                        state.money = (state.money || 0) + totalMoney; _acIn(totalMoney);
                     }
                     
                     // Přidej XP
@@ -155124,7 +155237,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             // Recovery: pokud po reloadu zůstaly žetony z přerušené hry, vrať je na peníze
             try {
                 if (!window._soloPoker && typeof state === 'object' && state._soloPokerStack > 0) {
-                    _casinoCredit(state._soloPokerStack);
+                    _casinoCredit(state._soloPokerStack); _acIn(state._soloPokerStack);
                     state._soloPokerStack = 0;
                     if (typeof saveGame === 'function') saveGame();
                 }
@@ -155473,7 +155586,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         function soloPokerLeave() {
             const S = window._soloPoker; if (!S) return;
             const net = S.playerStack - S.sessionStart;
-            _casinoCredit(S.playerStack);
+            _casinoCredit(S.playerStack); _acIn(S.playerStack);
             if (net > 0) {
                 try {
                     if (multiplayerEnabled && firebaseDB && typeof getPlayerName === 'function' && getPlayerName())
@@ -155783,7 +155896,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 const _meName = (typeof getPlayerName === 'function') ? getPlayerName() : null;
                 if (_meName && String(playerName).trim().toLowerCase() === String(_meName).trim().toLowerCase()) {
                     if (typeof markLegitIncome === 'function') markLegitIncome();
-                    state.money = (state.money || 0) + Math.floor(amount);
+                    state.money = (state.money || 0) + Math.floor(amount); _acIn(Math.floor(amount));
                     if (typeof saveGame === 'function') saveGame(true);
                     if (typeof notifySuccess === 'function') notifySuccess('🃏 Poker — vráceno', `${Math.floor(amount).toLocaleString('cs-CZ')}💰 ze zrušeného stolu.`);
                     return true;
@@ -155817,7 +155930,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 Object.values(payouts).forEach(p => { if (p && p.amount > 0) total += Math.floor(p.amount); });
                 if (total > 0) {
                     if (typeof markLegitIncome === 'function') markLegitIncome(); // [v6.4.1] legit příjem z trezoru
-                    state.money = (state.money || 0) + total;
+                    state.money = (state.money || 0) + total; _acIn(total);
                     if (typeof saveGame === 'function') saveGame();
                     if (typeof notifySuccess === 'function') notifySuccess('🃏 Poker — vráceno', `${total.toLocaleString('cs-CZ')}💰 ze zrušeného stolu se ti vrátilo.`);
                 }
@@ -156591,7 +156704,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     if (otherHumans.length === 0) {
                         if (player) {
                             if (typeof markLegitIncome === 'function') markLegitIncome(); // [v6.4.1] legit výplata pokeru
-                            state.money = (state.money || 0) + (player.chips || 0);
+                            state.money = (state.money || 0) + (player.chips || 0); _acIn((player.chips || 0));
                             if (player.initialBuyIn && player.chips === player.initialBuyIn) {
                                 state._pokerDailyBuyIn = Math.max(0, (state._pokerDailyBuyIn || 0) - player.initialBuyIn);
                             }
@@ -156620,7 +156733,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 if (player) {
                     // Vrať hráčovi jeho nevsazené chips do peněz
                     if (typeof markLegitIncome === 'function') markLegitIncome(); // [v6.4.1] legit výplata pokeru
-                    state.money = (state.money || 0) + (player.chips || 0);
+                    state.money = (state.money || 0) + (player.chips || 0); _acIn((player.chips || 0));
                     
                     // [FIX] Pokud hráč nehrál ani jednu ruku (chips === buyIn), vrátit daily limit
                     if (player.initialBuyIn && player.chips === player.initialBuyIn) {
@@ -158018,7 +158131,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     }
                 }
                 if (orphanRefund > 0) {
-                    state.money = (state.money || 0) + orphanRefund;
+                    state.money = (state.money || 0) + orphanRefund; _acIn(orphanRefund);
                     if (orphanRefundDaily > 0) {
                         state._pokerDailyBuyIn = Math.max(0, (state._pokerDailyBuyIn || 0) - orphanRefundDaily);
                     }
@@ -164997,7 +165110,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             if (!state.bossStash || !state.bossStash[idx]) return;
             const item = state.bossStash[idx];
             const sellPrice = Math.floor((item.price || 0) * 0.5);
-            state.money = Math.min((state.money || 0) + sellPrice, GAME_CONSTANTS?.MAX_MONEY || 9999999);
+            state.money = Math.min((state.money || 0) + sellPrice, GAME_CONSTANTS?.MAX_MONEY || 9999999); _acIn(sellPrice);
             state.bossStash.splice(idx, 1);
             notifySuccess('💰 Prodáno', `${item.icon} ${item.name} +${sellPrice} 💰`);
             addLog(`💰 Prodáno ze schránky: ${item.icon} ${item.name} (+${sellPrice} 💰)`);
@@ -170577,7 +170690,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             // Přidej peníze
             const money = Math.min(parseInt(reward.money) || 0, 10000000); // [v6.4.1] 999999 → 10M (admin kompenzace)
             if (money > 0) {
-                state.money = (state.money || 0) + money;
+                state.money = (state.money || 0) + money; _acIn(money);
                 console.log('🎁 Přidáno peněz:', money);
             }
             
@@ -176517,12 +176630,12 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     } catch (e) {
                         console.error('Raider clan vault update failed:', e);
                         // Fallback do osobní kasy
-                        state.money = (state.money || 0) + taken;
+                        state.money = (state.money || 0) + taken; _acIn(taken);
                         rewardMessage = `${taken} 💰 do osobní kasy (chyba klanové kasy)`;
                     }
                 } else {
                     // Bez klanu — peníze do osobní kasy
-                    state.money = (state.money || 0) + taken;
+                    state.money = (state.money || 0) + taken; _acIn(taken);
                     rewardMessage = `${taken} 💰 do tvé osobní kasy`;
                 }
                 
@@ -180939,7 +181052,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 closeModal();
                 setTimeout(() => showClanPanel(locationId), 300);
             } catch(e) {
-                state.money += CLAN_CONFIG.createCost; // rollback
+                state.money += CLAN_CONFIG.createCost; _acIn(CLAN_CONFIG.createCost); // rollback
                 notifyWarning('Chyba', 'Nepodařilo se založit klan: ' + e.message);
             }
         }
@@ -182473,7 +182586,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 saveGame();
                 showClanVault(locationId);
             } catch(e) {
-                state.money += amount;
+                state.money += amount; _acIn(amount);
                 notifyWarning('Chyba', 'Nepodařilo se vložit peníze');
             }
         }
@@ -182571,7 +182684,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 }
                 
                 // KROK 2: Money inkrement (vault committed = transakce úspěšná)
-                state.money = (state.money || 0) + amount;
+                state.money = (state.money || 0) + amount; _acIn(amount);
                 
                 // KROK 3: Tracking write (po úspěchu)
                 if (dailyLimit !== -1) {
@@ -183012,7 +183125,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             try {
                 // Vrať část kasy vůdci (50%)
                 const vaultReturn = Math.floor((clan.vault || 0) * 0.5);
-                if (vaultReturn > 0) state.money += vaultReturn;
+                if (vaultReturn > 0) state.money += vaultReturn; _acIn(vaultReturn);
                 
                 await firebaseDB.ref(`clans/${locationId}`).remove();
                 window.clanOwnershipCacheTime = 0;
@@ -183888,7 +184001,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             const give = (amount, title, text) => {
                 if (!(amount > 0)) return;
                 if (typeof markLegitIncome === 'function') markLegitIncome();
-                state.money = (state.money || 0) + amount;
+                state.money = (state.money || 0) + amount; _acIn(amount);
                 if (typeof notifySuccess === 'function') notifySuccess(title, text);
                 if (typeof addLog === 'function') addLog(`${title}: +${amount} 💰`, '💰');
             };
@@ -186792,7 +186905,7 @@ function applyTipReward(tip) {
         const r = tip.reward;
         if (r.money) {
             if (typeof addMoney === 'function') addMoney(r.money);
-            else state.money = (state.money || 0) + r.money;
+            else state.money = (state.money || 0) + r.money; _acIn(r.money);
         }
         if (r.resources) {
             for (const [resId, amount] of Object.entries(r.resources)) {
