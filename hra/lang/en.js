@@ -272,3 +272,4 @@ Object.assign(window.PP_EN.tpl, {
 "Vráceno # 💰 (ztráta # 💰)":"Returned # 💰 (lost # 💰)","⚔️ Válku jsi vyhrál! +# 💰":"⚔️ You won the war! +# 💰","(čistý zisk # 💰)":"(net profit # 💰)","💀 Válka prohraná! -# 💰":"💀 War lost! -# 💰",
 "Do války potřebuješ # 💰":"You need # 💰 to go to war","Na zdvojení potřebuješ # 💰":"You need # 💰 to double"
 });
+Object.assign(window.PP_EN.exact, {"■ Výhra":"■ Win","■ Prohra":"■ Loss","TY":"YOU","DEALER":"DEALER","☢ PUSTINA 777 ☢":"☢ WASTELAND 777 ☢","Symboly se rozhodly jinak.":"The symbols decided otherwise."});
