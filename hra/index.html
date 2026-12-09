@@ -82,6 +82,41 @@
         });
         
         // (cache force-update odstraněn)
+        
+        // [v7.97] Sběr chyb u hráčů → admin je uvidí (Admin → 🐞 Chyby u hráčů). Data čte jen staff.
+        (function () {
+            var buf = [], last = 0, timer = null;
+            function push(msg, src) {
+                try {
+                    msg = String(msg || '').slice(0, 300);
+                    if (!msg || /Permission denied|PERMISSION_DENIED|Client is offline|ResizeObserver|Script error\.?$/i.test(msg)) return;
+                    if (buf.length && buf[buf.length - 1].m === msg) { buf[buf.length - 1].n++; return; }
+                    buf.push({ m: msg, s: String(src || '').slice(0, 160), t: Date.now(), n: 1, tab: (typeof state !== 'undefined' && state && state.activeTab) || '' });
+                    if (buf.length > 15) buf.shift();
+                    if (!timer) timer = setTimeout(flush, 5000);
+                } catch (e) {}
+            }
+            function flush() {
+                timer = null;
+                try {
+                    if (!buf.length || !window.firebaseDB || typeof getPlayerName !== 'function') { if (buf.length) timer = setTimeout(flush, 20000); return; }
+                    var name = getPlayerName(); if (!name) { timer = setTimeout(flush, 20000); return; }
+                    if (Date.now() - last < 60000) { timer = setTimeout(flush, 60000); return; }
+                    last = Date.now();
+                    var key = 'err_' + String(name).replace(/[.#$\[\]\/]/g, '_');
+                    firebaseDB.ref('reports/' + key).set({ type: 'clienterror', name: name, ts: Date.now(), ua: navigator.userAgent.slice(0, 160),
+                        app: !!window.PP_TWA, ver: document.title.slice(0, 60), w: window.innerWidth + 'x' + window.innerHeight, errs: buf.slice() }).catch(function () {});
+                } catch (e) {}
+            }
+            window.addEventListener('error', function (e) { push(e.message, (e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno); });
+            window.addEventListener('unhandledrejection', function (e) { push('Promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+            var ce = console.error;
+            console.error = function () {
+                try { var a = Array.prototype.slice.call(arguments); if (/error|chyba/i.test(String(a[0]))) push(a.map(function (x) { return x && x.stack ? x.stack : String(x); }).join(' ').slice(0, 300), 'console'); } catch (e) {}
+                return ce.apply(console, arguments);
+            };
+            window._ppErrPush = push;
+        })();
     </script>
     
     <!-- VYPNUTÍ CONSOLE.LOG V PRODUKCI -->
@@ -5988,6 +6023,30 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
             }
         }
         window.showAdminSuspects = showAdminSuspects;
+        
+        async function showAdminClientErrors() {
+            if (!isStaff() || !firebaseDB) return;
+            showModal('🐞 Chyby u hráčů', '<div style="text-align:center;padding:1rem;color:#aaa;">⏳ Načítám...</div>');
+            try {
+                const snap = await firebaseDB.ref('reports').once('value');
+                const list = [];
+                snap.forEach(ch => { const v = ch.val(); if (v && v.type === 'clienterror') list.push({ id: ch.key, ...v }); });
+                list.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+                const now = Date.now();
+                const ago = t => { const m = Math.round((now - (t || 0)) / 60000); return m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
+                const html = list.length ? list.map(r => `
+                    <div style="background:#1a1a1a;border:1px solid #6d4c41;border-radius:8px;padding:0.55rem;margin-bottom:0.45rem;">
+                        <div style="display:flex;justify-content:space-between;"><b style="color:#ffab40;">${escapeHtml(r.name || '?')}</b><span style="color:#666;font-size:0.7rem;">před ${ago(r.ts)} · ${r.app ? '📱 appka' : '🌐 web'} · ${escapeHtml(r.w || '')}</span></div>
+                        <div style="color:#666;font-size:0.62rem;margin:0.15rem 0;">${escapeHtml((r.ua || '').replace(/Mozilla\/5\.0 /, ''))}</div>
+                        ${(r.errs || []).slice().reverse().map(e => `<div style="font-family:monospace;font-size:0.66rem;color:#ff8a80;border-top:1px solid #333;padding-top:0.2rem;margin-top:0.2rem;word-break:break-word;">${escapeHtml(e.m)}${e.n > 1 ? ' <span style="color:#888;">(' + e.n + '×)</span>' : ''}<div style="color:#777;">${escapeHtml(e.s || '')} · záložka ${escapeHtml(e.tab || '?')} · před ${ago(e.t)}</div></div>`).join('')}
+                        <button class="btn" onclick="firebaseDB.ref('reports/${r.id}').remove().then(()=>showAdminClientErrors());" style="width:100%;margin-top:0.35rem;background:#4a4a4a;padding:0.3rem;font-size:0.72rem;">✓ Vyřešeno (smazat)</button>
+                    </div>`).join('') : '<div style="text-align:center;padding:1.5rem;color:#666;">Žádné chyby 👍</div>';
+                showModal('🐞 Chyby u hráčů (' + list.length + ')', `<div style="max-height:62vh;overflow-y:auto;">${html}</div><button class="btn" onclick="showAdminPanel()" style="width:100%;margin-top:0.4rem;background:#333;">← Zpět</button>`);
+            } catch (e) {
+                showModal('🐞 Chyby u hráčů', `<p style="color:#f44336;">Chyba: ${escapeHtml(e.message)}</p><button class="btn" onclick="showAdminPanel()" style="width:100%;background:#333;">← Zpět</button>`);
+            }
+        }
+        window.showAdminClientErrors = showAdminClientErrors;
         
         // === VISUAL EFFECTS SYSTEM ===
         
@@ -140282,7 +140341,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             try {
                 const snap = await firebaseDB.ref('reports').orderByChild('timestamp').limitToLast(50).once('value');
                 const reports = [];
-                snap.forEach(child => { const v = child.val(); if (v && v.type !== 'anticheat') reports.unshift({ id: child.key, ...v }); });
+                snap.forEach(child => { const v = child.val(); if (v && v.type !== 'anticheat' && v.type !== 'clienterror') reports.unshift({ id: child.key, ...v }); });
                 
                 if (reports.length === 0) {
                     showModal('🚨 Reporty hráčů', `
@@ -148777,6 +148836,13 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                         <div>
                             <div style="font-weight: bold;">Bug Reporty</div>
                             <div style="font-size: 0.75rem; opacity: 0.8;">Nahlášené chyby od hráčů</div>
+                        </div>
+                    </button>
+                    <button class="btn" onclick="showAdminClientErrors()" style="background: linear-gradient(135deg, #5d4037 0%, #2b1d16 100%); padding: 1rem; text-align: left; display: flex; align-items: center; gap: 0.8rem;">
+                        <span style="font-size: 1.5rem;">🐞</span>
+                        <div>
+                            <div style="font-weight: bold;">Chyby u hráčů</div>
+                            <div style="font-size: 0.75rem; opacity: 0.8;">Chyby, které hra zachytila u hráčů (prohlížeč, záložka)</div>
                         </div>
                     </button>
                     <button class="btn" onclick="showAdminSuspects()" style="background: linear-gradient(135deg, #4a148c 0%, #1a0033 100%); padding: 1rem; text-align: left; display: flex; align-items: center; gap: 0.8rem;">
