@@ -22753,8 +22753,36 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         function getCasinoTokens() { return getMoney(); }
         function addCasinoTokens(amount) {
             amount = safeInteger(amount);
-            if (amount > 0) addMoney(amount);
+            if (amount > 0) _casinoCredit(amount);
             else if (amount < 0) removeMoney(-amount);
+        }
+        // [v7.94] Výhry/vrácené sázky z kasina a pokeru se NEpočítají do „vydělaných peněz“
+        // (dřív šlo točením sázek rychle splnit denní úkol „Vydělej 150“ i achievement Milionář za 1000 💰).
+        function _casinoCredit(amount) {
+            amount = safeInteger(amount, 0);
+            if (amount <= 0) return;
+            state.money = Math.min((state.money || 0) + amount, GAME_CONSTANTS.MAX_MONEY);
+            if (amount >= 10) { try { showFloatingNumber(amount, 'money'); } catch (e) {} }
+        }
+        // Oznámení větší výhry do chatu (jako u pokeru). Jen opravdu zajímavé výhry a max 1× za minutu, ať chat nezaplaví.
+        const CASINO_ANNOUNCE_MIN_PROFIT = 200, CASINO_ANNOUNCE_MIN_MULT = 10;
+        function _casinoAnnounce(gameName, stake, payout) {
+            try {
+                const profit = Math.floor(payout - stake);
+                const mult = stake > 0 ? payout / stake : 0;
+                if (profit <= 0) return;
+                if (profit < CASINO_ANNOUNCE_MIN_PROFIT && mult < CASINO_ANNOUNCE_MIN_MULT) return;
+                if (Date.now() - (window._casinoLastAnnounce || 0) < 60000) return;
+                if (!multiplayerEnabled || !firebaseDB || typeof getPlayerName !== 'function') return;
+                const name = getPlayerName(); if (!name) return;
+                window._casinoLastAnnounce = Date.now();
+                const multTxt = mult >= 2 ? ` (${Math.round(mult * 10) / 10}×)` : '';
+                firebaseDB.ref('chat/messages').push({
+                    author: '🎰 KASINO',
+                    text: `🎰 ${name} vyhrál v kasinu – ${gameName}: +${profit.toLocaleString('cs-CZ')}💰${multTxt}`,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP, system: true
+                }).catch(() => {});
+            } catch (e) {}
         }
         function _convertCasinoTokens() {
             const t = safeInteger(state.casinoTokens, 0, 0);
@@ -75046,7 +75074,7 @@ function openFullscreenMap() {
                     const qty = item.quantity || 1;
                     itemsHtml += `
                         <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5rem; background: #222; margin: 0.3rem 0; border-radius: 6px; gap: 0.5rem;">
-                            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.icon || '📦'} ${getItemName(item.id) || item.name} ${qty > 1 ? '('+qty+')' : ''}</span>
+                            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.icon || '📦'} ${getItemName(item) || item.name} ${qty > 1 ? '('+qty+')' : ''}</span>
                             <button class="btn" onclick="sellToPawnShop('item', ${realIndex})" style="background: #4caf50; padding: 0.4rem 0.8rem; font-size: 0.8rem; min-width: 70px;">
                                 ${_pawnItemPrice(item)} 💰
                             </button>
@@ -75119,7 +75147,7 @@ function openFullscreenMap() {
                 if (!item || !_pawnSellable(item)) return;
                 
                 sellPrice = _pawnItemPrice(item);
-                itemName = getItemName(item.id) || item.name;
+                itemName = getItemName(item) || item.name;
                 itemIcon = item.icon || '📦';
             } else if (type === 'resource') {
                 const res = identifier;
@@ -75345,6 +75373,7 @@ function openFullscreenMap() {
             
             window._hlRolling = true;
             addCasinoTokens(-bet);
+            saveGame(true);
             const moneyEl = document.getElementById('highLowMoney');
             if (moneyEl) moneyEl.innerHTML = `Peníze: ${getCasinoTokens()} 💰`;
             
@@ -75390,6 +75419,7 @@ function openFullscreenMap() {
             if (won) {
                 const winnings = bet * multiplier;
                 addCasinoTokens(winnings);
+                _casinoAnnounce('Vyšší/Nižší', bet, winnings);
                 state.casinoStats.totalWon += winnings - bet;
                 state.casinoStats.highLowWins++;
                 const humor = multiplier >= 5 ? getRandomHumor('casinoJackpot') : getRandomHumor('casinoWin');
@@ -75618,6 +75648,7 @@ function openFullscreenMap() {
                 if (result.multiplier > 0) {
                     const winnings = Math.floor(pd.bet * result.multiplier);
                     addCasinoTokens(winnings);
+                    _casinoAnnounce('Poker kostky', pd.bet, winnings);
                     state.casinoStats.totalWon += winnings - pd.bet;
                     state.casinoStats.pokerWins++;
                     SoundSystem.play('victory');
@@ -75731,6 +75762,7 @@ function openFullscreenMap() {
             if (getCasinoTokens() < bet) { notifyError('Málo peněz!'); return; }
             window._slotSpinning = true;
             addCasinoTokens(-bet);
+            saveGame(true);
             document.getElementById('slotMoney').textContent = getCasinoTokens();
             
             // 6 symbolů místo 5 = těžší trefit trojici
@@ -75773,6 +75805,7 @@ function openFullscreenMap() {
             if (m > 0) {
                 const w = Math.floor(bet*m);
                 addCasinoTokens(w);
+                _casinoAnnounce('Automaty', bet, w);
                 state.casinoStats.totalWon += w - bet;
                 const humor = m >= 40 ? getRandomHumor('casinoJackpot') : getRandomHumor('casinoWin');
                 rd.innerHTML = `<div style="color:#4caf50;font-weight:bold;">${t}</div><div style="color:#ffd700;">+${w} 💰</div><div style="color:#8bc34a;font-size:0.7rem;font-style:italic;">${humor}</div>`;
@@ -75849,7 +75882,7 @@ function openFullscreenMap() {
             if (window.bjState && !window.bjState.done) return;
             const bet=window.bjBet||20;
             if(getCasinoTokens()<bet){notifyError('Málo peněz!');return;}
-            addCasinoTokens(-bet); document.getElementById('bjMoney').textContent=getCasinoTokens();
+            addCasinoTokens(-bet); saveGame(true); document.getElementById('bjMoney').textContent=getCasinoTokens();
             
             // Daily quest progress
             addCasinoGambledProgress();
@@ -75912,7 +75945,7 @@ function openFullscreenMap() {
             }
             else { w=bj.bet; html=`<div style="color:#fa0;">🤝 Remíza - sázka vrácena</div>`; }
             
-            if(w>0) addCasinoTokens(w);
+            if(w>0) { addCasinoTokens(w); _casinoAnnounce('Blackjack', bj.bet, w); }
             const _bm=document.getElementById('bjMoney'); if(_bm) _bm.textContent=getCasinoTokens();
             const _br=document.getElementById('bjResult'); if(_br) _br.innerHTML=html+`<button class="btn" onclick="showBlackjack()" style="margin-top:0.3rem;background:#333;">🔄 Znovu</button>`;
             updateBJ(true); saveGame(true);
@@ -76046,6 +76079,7 @@ function openFullscreenMap() {
             
             const stake = window.wheelBet;
             addCasinoTokens(-stake);
+            saveGame(true);
             window.wheelSpinning = true;
             addCasinoGambledProgress();
             
@@ -76067,6 +76101,7 @@ function openFullscreenMap() {
                 let resultHtml = '';
                 if (winnings > 0) {
                     addCasinoTokens(winnings);
+                    _casinoAnnounce('Kolo štěstí', stake, winnings);
                     state.casinoStats.totalWon += winnings - stake;
                     resultHtml = `<div style="color: #4caf50; font-size: 1.2rem;">🎉 VÝHRA! +${winnings} 💰</div><div style="color: #888;">(${result.label})</div>`;
                     SoundSystem.play('victory');
@@ -76148,6 +76183,7 @@ function openFullscreenMap() {
             const stake = window.warBet; // [v7.93] sázka zamčená – dřív šlo během odhalení přepnout na vyšší
             window._warBusy = true;
             addCasinoTokens(-stake);
+            saveGame(true);
             
             // Daily quest progress
             addCasinoGambledProgress();
@@ -76174,6 +76210,7 @@ function openFullscreenMap() {
                     // Výhra = 1.9x sázka (ne 2x) = 46.15% * 1.9 = 87.7% RTP
                     const winnings = Math.floor(stake * 1.9);
                     addCasinoTokens(winnings);
+                    _casinoAnnounce('Válka', stake, winnings);
                     state.casinoStats.totalWon += winnings - stake;
                     resultHtml = `<div style="color: #4caf50; font-size: 1.2rem;">🎉 Vyhráváš! +${winnings} 💰</div>`;
                     SoundSystem.play('victory');
@@ -76228,8 +76265,8 @@ function openFullscreenMap() {
                     <div style="margin-bottom: 0.5rem;">
                         <label style="color: #888; font-size: 0.8rem;">Typ sázky:</label>
                         <div style="display: flex; gap: 0.3rem; margin-top: 0.3rem;">
-                            <button class="btn" onclick="window.crapsBetType='pass';renderCraps()" style="flex:1;background:${window.crapsBetType==='pass'?'#4caf50':'#333'};">Pass</button>
-                            <button class="btn" onclick="window.crapsBetType='dontpass';renderCraps()" style="flex:1;background:${window.crapsBetType==='dontpass'?'#f44336':'#333'};">Don't Pass</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBetType='pass';renderCraps()}" style="flex:1;background:${window.crapsBetType==='pass'?'#4caf50':'#333'};">Pass</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBetType='dontpass';renderCraps()}" style="flex:1;background:${window.crapsBetType==='dontpass'?'#f44336':'#333'};">Don't Pass</button>
                         </div>
                         <div style="color: #666; font-size: 0.7rem; margin-top: 0.3rem;">
                             ${window.crapsBetType === 'pass' ? 'Come-out: 7,11=výhra, 2,3,12=prohra' : 'Come-out: 2,3=výhra, 7,11=prohra, 12=push'}
@@ -76239,10 +76276,10 @@ function openFullscreenMap() {
                     <div style="margin-bottom: 0.5rem;">
                         <label style="color: #888; font-size: 0.8rem;">Sázka:</label>
                         <div style="display: flex; gap: 0.3rem; margin-top: 0.3rem;">
-                            <button class="btn" onclick="window.crapsBet=10;renderCraps()" style="flex:1;background:${window.crapsBet===10?'#ffd700':'#333'};color:${window.crapsBet===10?'#000':'#fff'};">10</button>
-                            <button class="btn" onclick="window.crapsBet=25;renderCraps()" style="flex:1;background:${window.crapsBet===25?'#ffd700':'#333'};color:${window.crapsBet===25?'#000':'#fff'};">25</button>
-                            <button class="btn" onclick="window.crapsBet=50;renderCraps()" style="flex:1;background:${window.crapsBet===50?'#ffd700':'#333'};color:${window.crapsBet===50?'#000':'#fff'};">50</button>
-                            <button class="btn" onclick="window.crapsBet=100;renderCraps()" style="flex:1;background:${window.crapsBet===100?'#ffd700':'#333'};color:${window.crapsBet===100?'#000':'#fff'};">100</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBet=10;renderCraps()}" style="flex:1;background:${window.crapsBet===10?'#ffd700':'#333'};color:${window.crapsBet===10?'#000':'#fff'};">10</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBet=25;renderCraps()}" style="flex:1;background:${window.crapsBet===25?'#ffd700':'#333'};color:${window.crapsBet===25?'#000':'#fff'};">25</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBet=50;renderCraps()}" style="flex:1;background:${window.crapsBet===50?'#ffd700':'#333'};color:${window.crapsBet===50?'#000':'#fff'};">50</button>
+                            <button class="btn" onclick="if(window.crapsPhase==='betting'){window.crapsBet=100;renderCraps()}" style="flex:1;background:${window.crapsBet===100?'#ffd700':'#333'};color:${window.crapsBet===100?'#000':'#fff'};">100</button>
                         </div>
                     </div>
                     
@@ -76267,12 +76304,15 @@ function openFullscreenMap() {
                     return;
                 }
                 window.crapsStake = window.crapsBet; // [v7.93] výplata vždy z vsazené částky
+                window.crapsStakeType = window.crapsBetType; // [v7.94] i typ sázky (dřív šlo po hodu přepnout Pass ↔ Don't Pass)
                 addCasinoTokens(-window.crapsStake);
+                saveGame(true);
                 
                 // Daily quest progress
                 addCasinoGambledProgress();
             }
             const stake = window.crapsStake || window.crapsBet;
+            const betType = window.crapsStakeType || window.crapsBetType;
             
             const die1 = Math.floor(Math.random() * 6) + 1;
             const die2 = Math.floor(Math.random() * 6) + 1;
@@ -76291,10 +76331,10 @@ function openFullscreenMap() {
             
             if (window.crapsPhase === 'betting') {
                 // Come-out roll
-                if (window.crapsBetType === 'pass') {
+                if (betType === 'pass') {
                     if (total === 7 || total === 11) {
                         const win = stake * 2;
-                        addCasinoTokens(win);
+                        addCasinoTokens(win); _casinoAnnounce('Craps', stake, win);
                         state.casinoStats.totalWon += stake;
                         resultHtml += `<div style="color: #4caf50;">🎉 Natural! +${win} 💰</div>`;
                         gameOver = true;
@@ -76312,7 +76352,7 @@ function openFullscreenMap() {
                 } else {
                     if (total === 2 || total === 3) {
                         const win = stake * 2;
-                        addCasinoTokens(win);
+                        addCasinoTokens(win); _casinoAnnounce('Craps', stake, win);
                         state.casinoStats.totalWon += stake;
                         resultHtml += `<div style="color: #4caf50;">🎉 Výhra! +${win} 💰</div>`;
                         gameOver = true;
@@ -76335,9 +76375,9 @@ function openFullscreenMap() {
             } else {
                 // Point phase
                 if (total === window.crapsPoint) {
-                    if (window.crapsBetType === 'pass') {
+                    if (betType === 'pass') {
                         const win = stake * 2;
-                        addCasinoTokens(win);
+                        addCasinoTokens(win); _casinoAnnounce('Craps', stake, win);
                         state.casinoStats.totalWon += stake;
                         resultHtml += `<div style="color: #4caf50;">🎉 Point! +${win} 💰</div>`;
                         SoundSystem.play('victory');
@@ -76348,13 +76388,13 @@ function openFullscreenMap() {
                     }
                     gameOver = true;
                 } else if (total === 7) {
-                    if (window.crapsBetType === 'pass') {
+                    if (betType === 'pass') {
                         state.casinoStats.totalLost += stake;
                         resultHtml += `<div style="color: #f44336;">💀 Seven out! -${stake} 💰</div>`;
                         SoundSystem.play('damage');
                     } else {
                         const win = stake * 2;
-                        addCasinoTokens(win);
+                        addCasinoTokens(win); _casinoAnnounce('Craps', stake, win);
                         state.casinoStats.totalWon += stake;
                         resultHtml += `<div style="color: #4caf50;">🎉 Seven out - výhra! +${win} 💰</div>`;
                         SoundSystem.play('victory');
@@ -76503,6 +76543,9 @@ function openFullscreenMap() {
             const winnings = Math.floor(stake * multiplier);
             
             window.kenoPhase = 'result';
+            // [v7.94] výsledek se připíše a uloží hned (dřív až po animaci)
+            if (winnings > 0) { addCasinoTokens(winnings); _casinoAnnounce('Keno', stake, winnings); }
+            saveGame(true);
             
             // Přičti progress pro denní úkol
             addCasinoGambledProgress();
@@ -76511,7 +76554,6 @@ function openFullscreenMap() {
                 let resultHtml = `<div style="color: #888;">Trefy: ${hits}/${selected}</div>`;
                 
                 if (winnings > 0) {
-                    addCasinoTokens(winnings);
                     state.casinoStats.totalWon += winnings - stake;
                     resultHtml += `<div style="color: #4caf50; font-size: 1.2rem;">🎉 Výhra! +${winnings} 💰 (${multiplier}x)</div>`;
                     SoundSystem.play('victory');
@@ -127881,6 +127923,7 @@ body.pa-theme #paOverlay{display:block}
                         msg.author === '🏛️ VOLBY' ||
                         msg.author === '👑 VYHLÁŠKA ŠÉFA' ||
                         msg.author === '🃏 POKER' ||
+                        msg.author === '🎰 KASINO' ||
                         msg.author?.includes('SYSTÉM');
                     
                     // Filter: skryj systémové zprávy
@@ -127903,7 +127946,8 @@ body.pa-theme #paOverlay{display:block}
                         const isClanMsg = msg.author === '⚔️ KLANY';
                         const isPolitics = msg.author === '🏛️ POLITIKA' || msg.author === '🏛️ VOLBY' || msg.author === '👑 VYHLÁŠKA ŠÉFA' || msg.author === '🗳️ Volby' || msg.author?.includes('Volby');
                         const isPoker = msg.author === '🃏 POKER';
-                        const clickAction = isWarZone ? 'showFactionTab()' : isPolitics ? 'showPoliticsPanel()' : isPoker ? 'showPokerLobby()' : 'showTombola()';
+                        const isCasino = msg.author === '🎰 KASINO';
+                        const clickAction = isWarZone ? 'showFactionTab()' : isPolitics ? 'showPoliticsPanel()' : isPoker ? 'showPokerLobby()' : isCasino ? 'showCasino()' : 'showTombola()';
                         const msgColor = isWarZone ? '#f44336' : isPustina ? '#8bc34a' : isClanMsg ? '#ffffff' : isPolitics ? '#7986CB' : isPoker ? '#4caf50' : '#ffd700';
                         authorHtml = (isPustina || isClanMsg)
                             ? `<span style="color: ${msgColor}; font-weight: bold;">${escapeHtml(msg.author)}</span>`
@@ -127917,7 +127961,8 @@ body.pa-theme #paOverlay{display:block}
                     const isWarZoneClick = msg.author?.includes('WAR') || msg.author?.includes('VÁLEČNÁ');
                     const isPoliticsClick = msg.author === '🏛️ POLITIKA' || msg.author === '🏛️ VOLBY' || msg.author === '👑 VYHLÁŠKA ŠÉFA' || msg.author === '🗳️ Volby' || msg.author?.includes('Volby');
                     const isPokerClick = msg.author === '🃏 POKER';
-                    const systemClickAction = isTombolaMsg ? 'showTombola()' : isWarZoneClick ? 'showFactionTab()' : isPoliticsClick ? 'showPoliticsPanel()' : isPokerClick ? 'showPokerLobby()' : null;
+                    const isCasinoClick = msg.author === '🎰 KASINO';
+                    const systemClickAction = isTombolaMsg ? 'showTombola()' : isWarZoneClick ? 'showFactionTab()' : isPoliticsClick ? 'showPoliticsPanel()' : isPokerClick ? 'showPokerLobby()' : isCasinoClick ? 'showCasino()' : null;
                     const messageClickHandler = isSystemMessage && systemClickAction
                         ? `onclick="${systemClickAction}" style="cursor: pointer;" title="Klikni pro otevření"`
                         : (isMe || isSystemMessage) ? '' : `onclick="replyToPlayer('${jsArg(msg.author)}', ${_msgIdx}, '${jsArg(msg._key || '')}')" style="cursor: pointer;" title="Klikni pro odpověď"`;
@@ -155079,7 +155124,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             // Recovery: pokud po reloadu zůstaly žetony z přerušené hry, vrať je na peníze
             try {
                 if (!window._soloPoker && typeof state === 'object' && state._soloPokerStack > 0) {
-                    addMoney(state._soloPokerStack);
+                    _casinoCredit(state._soloPokerStack);
                     state._soloPokerStack = 0;
                     if (typeof saveGame === 'function') saveGame();
                 }
@@ -155107,12 +155152,13 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             amount = Math.floor(amount);
             if (amount < 40) { notifyWarning('Málo', 'Minimální buy-in je 40.'); return; }
             if (getMoney() < amount) { notifyWarning('Málo peněz', 'Nemáš tolik.'); return; }
-            removeMoney(amount);
+            if (!removeMoney(amount)) { notifyWarning('Málo peněz', 'Nemáš tolik.'); return; }
             window._soloPoker = {
                 playerStack: amount, dealerStack: amount, sessionStart: amount,
                 sb: 10, bb: 20, button: 'player', handNo: 0
             };
             try { if (typeof state === 'object') state._soloPokerStack = amount; } catch(e){}
+            try { saveGame(true); } catch (e) {}
             soloPokerNewHand();
         }
         window.soloPokerBuyIn = soloPokerBuyIn;
@@ -155310,7 +155356,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             else { const half = Math.floor(pot / 2); S.playerStack += pot - half; S.dealerStack += half; }
             S.pot = 0;
             // [FIX] Synchronizuj persistovaný stack PO připsání potu — jinak reload po výhře vrátí nižší stack
-            try { if (typeof state === 'object') state._soloPokerStack = S.playerStack; } catch(e){}
+            try { if (typeof state === 'object') state._soloPokerStack = S.playerStack; saveGame(true); } catch(e){}
             if (reason === 'fold') {
                 S.message = (winner === 'player') ? `Dealer složil — bereš pot (+${pot} 💰${rake ? `, poplatek ${rake}` : ''}).` : `Složil jsi. Dealer bere pot.`;
             } else if (winner === 'player') S.message = `🎉 Vyhráváš s: ${ph.name}!` + (rake ? ` (poplatek ${rake} 💰)` : '');
@@ -155420,13 +155466,20 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             const S = window._soloPoker;
             if (!S || S.handOver || S.toAct !== 'player') return;
             _soloApplyAction('player', act);
+            try { saveGame(true); } catch (e) {} // [v7.94] stav stacku hned uložit
         }
         window.soloPokerAction = soloPokerAction;
 
         function soloPokerLeave() {
             const S = window._soloPoker; if (!S) return;
             const net = S.playerStack - S.sessionStart;
-            addMoney(S.playerStack);
+            _casinoCredit(S.playerStack);
+            if (net > 0) {
+                try {
+                    if (multiplayerEnabled && firebaseDB && typeof getPlayerName === 'function' && getPlayerName())
+                        firebaseDB.ref('chat/messages').push({ author: '🃏 POKER', text: `🃏 ${getPlayerName()} odešel od dealera s výhrou +${net.toLocaleString('cs-CZ')}💰`, timestamp: firebase.database.ServerValue.TIMESTAMP, system: true }).catch(() => {});
+                } catch (e) {}
+            }
             window._soloPoker = null;
             try { if (typeof state === 'object') state._soloPokerStack = 0; } catch(e){}
             if (typeof saveGame === 'function') saveGame();
