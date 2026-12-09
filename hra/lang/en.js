@@ -238,3 +238,15 @@ window.PP_EN.frag = (window.PP_EN.frag || []).concat([["Výplaty: ","Payouts: "]
 Object.assign(window.PP_EN.tpl, {"# her o peníze":"# games for money","🎉 Výhra! +# 💰 (#x)":"🎉 Win! +# 💰 (#x)","🎉 Výhra! +# 💰":"🎉 Win! +# 💰"});
 Object.assign(window.PP_EN.exact, {"POKER":"POKER","Texas Hold'em – proti hráčům i dealerovi":"Texas Hold'em – against players or the dealer","● Sedíš u stolu – vrátit se":"● You're at a table – go back","● U pokeru":"● At poker","Poker + 8 her":"Poker + 8 games","← Zpět do kasina":"← Back to the casino","Texas Hold'em u stolu s hráči nebo sólo proti dealerovi.":"Texas Hold'em at a table with players or solo against the dealer.","- Texas Hold'em u stolu s hráči nebo sólo proti dealerovi.":"- Texas Hold'em at a table with players or solo against the dealer."});
 Object.assign(window.PP_EN.tpl, {"Texas Hold'em – proti hráčům i dealerovi · # hraje":"Texas Hold'em – against players or the dealer · # playing","Poker + # her":"Poker + # games"});
+Object.assign(window.PP_EN.exact, {
+"tvoje peníze":"your money","Dům vždycky vyhrává. Hraj s rozumem.":"The house always wins. Play wisely.","⚠️ Dům vždycky vyhrává. Hraj s rozumem.":"⚠️ The house always wins. Play wisely.",
+"Texas Hold'em proti hráčům i dealerovi":"Texas Hold'em against players or the dealer","♠ POKER ♥":"♠ POKER ♥","🎲 RYCHLÉ HRY":"🎲 QUICK GAMES",
+"Šmejd – rychlý výkup":"Fence – quick buyout","prodej harampádí kdekoli (10 % ceny)":"sell junk anywhere (10% of price)",
+"Jak to funguje":"How it works","❓ Jak to funguje":"❓ How it works","✕ Zavřít":"✕ Close",
+"Dojdi co nejblíž k 21.":"Get as close to 21 as you can.","Vyšší / Nižší":"Higher / Lower","Tipni součet dvou kostek.":"Guess the sum of two dice.",
+"Tři stejné symboly vyhrávají.":"Three matching symbols win.","Roztoč a doufej.":"Spin and hope.","Válka":"War","Vyšší karta bere.":"Higher card wins.",
+"Klasické kasinové kostky.":"Classic casino dice.","JACKPOT":"JACKPOT","Poker + 7 her":"Poker + 7 games","🎲 Poker kostky":"🎲 Poker dice"
+});
+Object.assign(window.PP_EN.tpl, {"Vyhráno +#":"Won +#","Prohráno -#":"Lost -#","Bilance +#":"Balance +#","Bilance -#":"Balance -#","sázka #–#":"bet #–#","až #×":"up to #×","až #,#×":"up to #.#×","až":"up to",
+"👥 # u stolů":"👥 # at tables","Vyber až # čísel ze # · sázka #–#":"Pick up to # numbers of # · bet #–#","Hra skončila, sázka # 💰 vrácena.":"The game ended, bet of # 💰 refunded.","Poker + # her":"Poker + # games"});
+Object.assign(window.PP_EN.exact, {"Vyhráno":"Won","Prohráno":"Lost","až":"up to","Bilance":"Balance"});
