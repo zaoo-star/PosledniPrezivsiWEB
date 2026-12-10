@@ -276,3 +276,5 @@ Object.assign(window.PP_EN.exact, {"■ Výhra":"■ Win","■ Prohra":"■ Loss
 Object.assign(window.PP_EN.exact, {"🍖 Aktuálně:":"🍖 Current:","💧 Aktuálně:":"💧 Current:","⚡ Aktuálně:":"⚡ Current:","- kdy a kde jsou":"- when and where they are","📡 Nebo jdi na":"📡 Or go to the"});
 Object.assign(window.PP_EN.tpl, {"👹 Nepřátelé: +#%":"👹 Enemies: +#%","👹 Nepřátelé: #%":"👹 Enemies: #%","⚔️ Tvůj DMG: -#%":"⚔️ Your DMG: -#%","⚔️ Tvůj DMG: +#%":"⚔️ Your DMG: +#%","⚔️ Útok: +#":"⚔️ Attack: +#","✂️ Rozdělit §":"✂️ Split §","⭐ Speciál: §":"⭐ Special: §","✨ Speciál: §":"✨ Special: §",
 "⚠️ Plná kapacita (#/#)! Zvyš level osady (prosperita #).":"⚠️ Full capacity (#/#)! Raise the settlement level (prosperity #)."});
+Object.assign(window.PP_EN.exact, {"🍖 Spotřební":"🍖 Consumables"});
+Object.assign(window.PP_EN.tpl, {"👁️ +#% šance odhalit nebezpečí":"👁️ +#% chance to spot danger","🍖 Spotřební +#%":"🍖 Consumables +#%"});
