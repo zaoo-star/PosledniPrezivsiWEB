@@ -281,3 +281,7 @@ Object.assign(window.PP_EN.tpl, {"👁️ +#% šance odhalit nebezpečí":"👁�
 Object.assign(window.PP_EN.tpl, {"⭐ 🔨 +# XP za výrobu: §":"⭐ 🔨 +# XP for crafting: §","🔨 🔨 Vyrobeno: §":"🔨 🔨 Crafted: §"});
 Object.assign(window.PP_EN.exact, {"🔨 🔨 Vyrobeno":"🔨 🔨 Crafted"});
 Object.assign(window.PP_EN.exact, {"Tady právě jsi":"You are here"});
+Object.assign(window.PP_EN.exact, {"🧭 Odsud můžeš jít":"🧭 You can go from here","Odsud můžeš jít":"You can go from here","Neznámé na severu":"Unknown to the north","Neznámé na jihu":"Unknown to the south","Neznámé na východě":"Unknown to the east","Neznámé na západě":"Unknown to the west","Neznámé na severovýchodě":"Unknown to the northeast","Neznámé na severozápadě":"Unknown to the northwest","Neznámé na jihovýchodě":"Unknown to the southeast","Neznámé na jihozápadě":"Unknown to the southwest","🥷 Plížení zapnuto":"🥷 Sneaking on","🥷 Plížení vypnuto":"🥷 Sneaking off","⚙️ Mapa – možnosti":"⚙️ Map – options","Mapa – možnosti":"Map – options","📝 Poznámky":"📝 Notes","Napiš si poznámky...":"Write your notes...","Automaticky se ukládá":"Saved automatically","Zatím nemáš žádné bonusy k plížení":"You have no sneaking bonuses yet"});
+Object.assign(window.PP_EN.tpl, {"🗺️ + # dalších míst na mapě ↓":"🗺️ + # more places on the map ↓","přepadení ~#%":"ambush ~#%","§ filtr zapnutý ▼":"§ filter on ▼"});
+Object.assign(window.PP_EN.exact, {"Vypnout":"Turn off"});
+Object.assign(window.PP_EN.exact, {"přepadení ~":"ambush ~"});
