@@ -170471,10 +170471,42 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         // === HRÁČSKÉ FUNKCE PRO TOMBOLU ===
         
         // Helper funkce pro načtení historie výherců
+        // Každá tombola v historii jen jednou (staré verze hry ji dřív umely zapsat vícekrát).
+        // Přednost má záznam ze správného losování (má drawClaim), jinak ten nejnovější.
+        function _tombolaDedupHistory(data) {
+            if (!data) return data;
+            const best = {};
+            Object.entries(data).forEach(([k, v]) => {
+                if (!v) return;
+                const g = (v.createdAt && v.name) ? (v.createdAt + '|' + v.name) : k;
+                const cur = best[g];
+                const score = e => (e.drawClaim ? 2e13 : 0) + (e.drawnAt || 0);
+                if (!cur || score(v) > score(cur)) best[g] = v;
+            });
+            const arr = Object.values(best).sort((a, b) => (b.drawnAt || 0) - (a.drawnAt || 0)).slice(0, 10);
+            return arr.length ? arr : null;
+        }
+        // Jednorázový úklid (admin): 67 falešných výherců „Velké tomboly“ z 10. 12. 2026,
+        // které zapsala stará verze hry. Skutečný výherce (-P8deAFs0Ig4TXWa3zHA, Shaleman) zůstává.
+        async function _tombolaHistoryCleanup() {
+            try {
+                if (window._tombolaCleanupDone) return;
+                if (!(typeof isAdmin === 'function' && isAdmin()) || !firebaseAuth || !firebaseAuth.currentUser) return;
+                const BAD_CREATED = 1796926105181, KEEP = '-P8deAFs0Ig4TXWa3zHA';
+                const snap = await firebaseDB.ref('tombola/history').orderByChild('drawnAt')
+                    .startAt(Date.parse('2026-12-11T00:00:00Z')).endAt(Date.parse('2026-12-13T00:00:00Z')).once('value');
+                const del = {};
+                snap.forEach(ch => { const v = ch.val(); if (v && v.createdAt === BAD_CREATED && ch.key !== KEEP && !v.drawClaim) del[ch.key] = null; });
+                const n = Object.keys(del).length;
+                if (n) { await firebaseDB.ref('tombola/history').update(del); console.log('🎰 Úklid historie tomboly: smazáno ' + n + ' falešných záznamů'); }
+                window._tombolaCleanupDone = true;
+            } catch (e) { console.warn('Úklid historie tomboly selhal:', e); }
+        }
         async function getTombolaHistoryHtml() {
             try {
-                const historySnap = await firebaseDB.ref('tombola/history').orderByChild('drawnAt').limitToLast(10).once('value');
-                const historyData = historySnap.val();
+                if (typeof _tombolaHistoryCleanup === 'function') await _tombolaHistoryCleanup();
+                const historySnap = await firebaseDB.ref('tombola/history').orderByChild('drawnAt').limitToLast(80).once('value');
+                const historyData = _tombolaDedupHistory(historySnap.val());
                 
                 if (!historyData) {
                     return `
