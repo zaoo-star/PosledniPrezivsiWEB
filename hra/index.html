@@ -3525,6 +3525,9 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
 #explore3DWrapper.fs .exfs-pad{position:absolute;right:.5rem;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);width:168px;margin:0!important;gap:.3rem!important;z-index:3}
 #explore3DWrapper.fs .exfs-pad button{padding:.55rem .2rem!important;opacity:.82;border-radius:10px!important;font-size:1rem!important}
 #explore3DWrapper.fs .exfs-hide{display:none!important}
+#explore3DWrapper.fs .exfs-exit{display:flex;gap:.3rem}
+#explore3DWrapper.fs .exfs-exit button{flex:none!important;min-height:0!important;line-height:1.15!important;letter-spacing:.02em!important;background:rgba(20,14,8,.78)!important;backdrop-filter:blur(2px)}
+#explore3DWrapper.fs .exfs-log{max-height:5.6em!important;-webkit-mask-image:linear-gradient(180deg,transparent,#000 40%);mask-image:linear-gradient(180deg,transparent,#000 40%)}
 .wm-tile:has(.map-plr),.wm-tile:has(.map-boss-ring){overflow:visible!important;z-index:20}
 .wm-tile:has(.map-boss-ring){z-index:21}
 .map-boss-ring{position:absolute;inset:-5px;border-radius:50%;border:3px solid #ff2a2a;box-shadow:0 0 12px #ff2a2a,inset 0 0 10px rgba(255,42,42,.6);pointer-events:none;z-index:9;animation:mapBossPulse 1.3s ease-in-out infinite}
@@ -54485,14 +54488,21 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             setTimeout(() => {
                 E.canvas = document.getElementById('explore3DCanvas'); if (!E.canvas) return;
                 E.ctx = E.canvas.getContext('2d'); E.miniMap = document.getElementById('exploreMiniMap'); E.miniMapCtx = E.miniMap.getContext('2d');
-                const tap = ev => {
+                const tapAt = pt => { const r = E.canvas.getBoundingClientRect(); fxTap((pt.clientX - r.left) * E.canvas.width / r.width, (pt.clientY - r.top) * E.canvas.height / r.height); };
+                // [v7.80] Dotyk: klepnutí = jdi tam (hned při dotyku, jako dřív), dva prsty = přiblížení/oddálení
+                let pinch = null;
+                const dist2 = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+                E.canvas.addEventListener('touchstart', ev => {
                     ev.preventDefault();
-                    const pt = ev.changedTouches ? ev.changedTouches[0] : ev;
-                    const r = E.canvas.getBoundingClientRect();
-                    fxTap((pt.clientX - r.left) * E.canvas.width / r.width, (pt.clientY - r.top) * E.canvas.height / r.height);
-                };
-                E.canvas.addEventListener('touchstart', tap, { passive: false });
-                E.canvas.addEventListener('mousedown', tap);
+                    if (ev.touches.length >= 2) { pinch = { d: dist2(ev.touches), z: E.fx.zoom || 1 }; E.fx.path = null; return; }
+                    if (!pinch) tapAt(ev.changedTouches[0]);
+                }, { passive: false });
+                E.canvas.addEventListener('touchmove', ev => {
+                    if (pinch && ev.touches.length >= 2) { ev.preventDefault(); E.fx.zoom = Math.max(0.6, Math.min(1.7, pinch.z * dist2(ev.touches) / Math.max(20, pinch.d))); }
+                }, { passive: false });
+                E.canvas.addEventListener('touchend', ev => { if (ev.touches.length === 0) pinch = null; }, { passive: true });
+                E.canvas.addEventListener('mousedown', ev => { ev.preventDefault(); tapAt(ev); });
+                E.canvas.addEventListener('wheel', ev => { ev.preventDefault(); E.fx.zoom = Math.max(0.6, Math.min(1.7, (E.fx.zoom || 1) * (ev.deltaY < 0 ? 1.1 : 0.91))); }, { passive: false });
                 E._keyDown = e => { E.keys[e.key.toLowerCase()] = true; };
                 E._keyUp = e => { E.keys[e.key.toLowerCase()] = false; };
                 window.addEventListener('keydown', E._keyDown); window.addEventListener('keyup', E._keyUp);
@@ -54736,19 +54746,170 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             try { p.setTransform(new DOMMatrix().scaleSelf(U * scaleUnits / im.naturalWidth)); } catch (e) {}
             return p;
         }
+
+        // ============================================================
+        // 💡 [v7.80] PRŮZKUM – SVĚTLO, STÍNY, ATMOSFÉRA
+        // Stíny: z hráče se vrhá ~200 paprsků do mřížky neprůhlednosti (zdi, budovy, skála).
+        // Co paprsky nezasáhnou, zůstane ve stínu. Baterka v noci/uvnitř, ohně a lampy, částice, barevné tónování.
+        // ============================================================
+        function fxOpq(sc) {
+            if (sc._opq) return sc._opq;
+            const Q = 4, w = Math.max(1, Math.ceil(sc.w * Q)), h = Math.max(1, Math.ceil(sc.h * Q)), g = new Uint8Array(w * h);
+            const fill = (x0, y0, x1, y1) => {
+                const a = Math.max(0, Math.floor(x0 * Q)), b = Math.min(w, Math.ceil(x1 * Q)), c = Math.max(0, Math.floor(y0 * Q)), d = Math.min(h, Math.ceil(y1 * Q));
+                for (let y = c; y < d; y++) g.fill(1, y * w + a, y * w + b);
+            };
+            if (sc.grid) { const Wg = sc.gridW; for (let y = 0; y < sc.h; y++) for (let x = 0; x < Wg; x++) if (sc.grid[y * Wg + x]) fill(x, y, x + 1, y + 1); }
+            for (const wl of (sc.walls || [])) if (!wl.low) fill(wl.x, wl.y, wl.x + wl.w, wl.y + wl.h);
+            for (const bl of (sc.blocks || [])) if (!bl.hole) fill(bl.x, bl.y, bl.x + bl.w, bl.y + bl.h);
+            return (sc._opq = { g, w, h, Q });
+        }
+        function fxVisPoly(sc, px, py, R) {
+            const c = sc._vp;
+            if (c && Math.abs(c.px - px) < 0.03 && Math.abs(c.py - py) < 0.03 && c.R === R) return c.pts;
+            const O = fxOpq(sc), N = 200, st = 0.11, pts = new Float32Array(N * 2);
+            const opaque = (x, y) => { const ix = Math.floor(x * O.Q), iy = Math.floor(y * O.Q); return ix >= 0 && iy >= 0 && ix < O.w && iy < O.h && O.g[iy * O.w + ix] === 1; };
+            const inside = opaque(px, py);
+            for (let i = 0; i < N; i++) {
+                const a = i / N * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+                let d = st, hit = R;
+                for (; d < R; d += st) { if (!inside && opaque(px + dx * d, py + dy * d)) { hit = d; break; } }
+                if (hit < R) { let e = 0; while (e < 0.38 && opaque(px + dx * (hit + e), py + dy * (hit + e))) e += 0.06; hit += Math.min(e, 0.38); }
+                pts[i * 2] = px + dx * hit; pts[i * 2 + 1] = py + dy * hit;
+            }
+            sc._vp = { px, py, R, pts };
+            return pts;
+        }
+        // Denní doba a počasí → jak je tma a jestli svítí baterka
+        function fxAmbient(E, sc) {
+            const h = (state.time && typeof state.time.hours === 'number') ? state.time.hours : 12;
+            const w = (typeof getCurrentWeather === 'function' ? getCurrentWeather() : null) || {};
+            const bad = /rain|storm|fog|mlh|dé[sš]|bou/i.test((w.id || '') + ' ' + (w.name || ''));
+            if (sc.kind !== 'out' || sc.grid) return { dim: Math.min(0.9, (sc.dark || 0.72) + 0.06), torch: true, night: true, col: '6,5,4' };
+            const night = h >= 21 || h < 5, dusk = !night && (h >= 18 || h < 7);
+            let dim = night ? 0.8 : dusk ? 0.56 : 0.34;
+            if (bad) dim = Math.min(0.85, dim + 0.08);
+            return { dim, torch: night || dusk, night, col: night ? '3,6,16' : dusk ? '14,8,6' : '6,5,4', dusk };
+        }
+        // Světla ve scéně (jednou na scénu): hořící sudy a ohniště venku, lampy uvnitř, krystaly v jeskyni, toxické louže v bažině
+        function fxGenLights(E, sc) {
+            const L = [];
+            const add = (x, y, r, col, kind) => L.push({ x, y, r, col, kind, ph: Math.random() * 6.28 });
+            if (sc.kind === 'out' && !sc.grid) {
+                for (const p of (sc.props || [])) if (/barrel/.test(p.img || '') && Math.random() < 0.3) add(p.x, p.y, 2.6, '255,140,50', 'fire');
+                const n = E.biome === 'cave' ? 0 : (E.biome === 'swamp' ? 1 : 2);
+                for (let i = 0; i < n; i++) { const s0 = fxSpot(sc, 0.7, 120); if (s0) add(s0.x, s0.y, 3.0, '255,150,60', 'camp'); }
+            } else if (sc.grid) {
+                for (const d of (sc.decals || [])) if (/crystal/.test(d.img || '')) add(d.x, d.y, 1.9, '90,220,255', 'crystal');
+                const s0 = fxSpot(sc, 0.6, 120); if (s0 && Math.random() < 0.6) add(s0.x, s0.y, 2.8, '255,150,60', 'camp');
+            } else {
+                const n = sc.level === -1 || /sklep|podzem/i.test(sc.title || '') ? 1 : 1 + (Math.random() < 0.5 ? 1 : 0);
+                for (let i = 0; i < n; i++) { const s0 = fxSpot(sc, 0.5, 120); if (s0) add(s0.x, s0.y, 2.6, '255,190,110', 'lamp'); }
+            }
+            for (const d of (sc.decals || [])) if (/toxic/.test(d.img || '')) add(d.x, d.y, 1.5, '120,255,80', 'toxic');
+            return L;
+        }
+        // Měkký šum (jednou), jako vzor přes zem
+        let _fxNoiseCv = null;
+        function fxNoisePat(ctx, U) {
+            if (!_fxNoiseCv) {
+                const N = 16, S = 128, base = new Float32Array((N + 1) * (N + 1));
+                for (let i = 0; i < base.length; i++) base[i] = Math.random();
+                for (let x = 0; x <= N; x++) base[N * (N + 1) + x] = base[x]; for (let y = 0; y <= N; y++) base[y * (N + 1) + N] = base[y * (N + 1)];
+                const cv = document.createElement('canvas'); cv.width = cv.height = S; const c2 = cv.getContext('2d'), id = c2.createImageData(S, S);
+                for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+                    const fx = x / S * N, fy = y / S * N, ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy;
+                    const sx = ax * ax * (3 - 2 * ax), sy = ay * ay * (3 - 2 * ay);
+                    const v = (base[iy * (N + 1) + ix] * (1 - sx) + base[iy * (N + 1) + ix + 1] * sx) * (1 - sy) + (base[(iy + 1) * (N + 1) + ix] * (1 - sx) + base[(iy + 1) * (N + 1) + ix + 1] * sx) * sy;
+                    const k = (y * S + x) * 4, g = Math.round(70 + v * 120); id.data[k] = g; id.data[k + 1] = Math.round(g * 0.96); id.data[k + 2] = Math.round(g * 0.9); id.data[k + 3] = 255;
+                }
+                c2.putImageData(id, 0, 0); _fxNoiseCv = cv;
+            }
+            const p = ctx.createPattern(_fxNoiseCv, 'repeat');
+            try { p.setTransform(new DOMMatrix().scaleSelf(U * 9 / 128)); } catch (e) {}
+            return p;
+        }
+        // Stíny od slunce: budovy, zdi, stromy, rekvizity, postavy vrhají dlouhé měkké stíny podle denní doby
+        function fxSunShadows(E, ctx, sc, W, H, U, X, Y, vis) {
+            if (sc.kind !== 'out' || sc.grid) return;
+            const h = (state.time && typeof state.time.hours === 'number') ? state.time.hours + (state.time.mins || 0) / 60 : 12;
+            if (h < 5.5 || h > 20.5) return;
+            const k = (h - 12.5) / 7, dx = -k * 1.15, dy = -0.45, alpha = (Math.abs(k) > 0.75 ? 0.24 : 0.34);
+            const Q = 0.5, SW = Math.ceil(W * Q), SH = Math.ceil(H * Q);
+            if (!E.fx.shCv || E.fx.shCv.width !== SW || E.fx.shCv.height !== SH) { E.fx.shCv = document.createElement('canvas'); E.fx.shCv.width = SW; E.fx.shCv.height = SH; }
+            const c = E.fx.shCv.getContext('2d'); c.setTransform(Q, 0, 0, Q, 0, 0); c.clearRect(0, 0, W, H); c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineCap = 'round';
+            const rect = (x, y, w, hh, ht) => { // obálka obdélníku a jeho posunuté kopie
+                const ex = dx * ht, ey = dy * ht, pts = [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh], [x + ex, y + ey], [x + w + ex, y + ey], [x + w + ex, y + hh + ey], [x + ex, y + hh + ey]].map(q => [X(q[0]), Y(q[1])]);
+                pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+                const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+                for (const q of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+                for (let i = pts.length - 1; i >= 0; i--) { const q = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+                const hull = lo.slice(0, -1).concat(up.slice(0, -1)); c.beginPath(); hull.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.fill();
+            };
+            const blob = (x, y, r, ht) => { c.lineWidth = r * 2 * U; c.beginPath(); c.moveTo(X(x), Y(y)); c.lineTo(X(x + dx * ht), Y(y + dy * ht)); c.stroke(); };
+            for (const bl of sc.blocks) { const b = bl.b; if (!b || b.cave) continue; if (!vis(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) + 4)) continue; rect(b.x, b.y, b.w, b.h, b.floors > 1 ? 2.8 : 1.8); }
+            for (const w of sc.walls) { if (!vis(w.x + w.w / 2, w.y + w.h / 2, Math.max(w.w, w.h) + 2)) continue; rect(w.x, w.y, w.w, w.h, w.low ? 0.35 : 1.0); }
+            for (const p of sc.props) { if (!vis(p.x, p.y, 4)) continue; const tree = /tree/.test(p.img || ''); blob(p.x, p.y, (p.r || 0.4) * (tree ? 0.75 : 0.85), tree ? 2.4 : (p.tall ? 1.4 : 0.6)); }
+            for (const en of E.enemies) if (en.alive && en.scene === sc.id && vis(en.x, en.y, 2)) blob(en.x, en.y, 0.17, 0.75);
+            blob(E.player.x, E.player.y, 0.17, 0.75);
+            ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.drawImage(E.fx.shCv, 0, 0, W, H); ctx.restore();
+        }
+        const FX_GRADE = { ruins: '255,150,70', forest: '120,190,90', industrial: '220,140,60', village: '230,180,110', cave: '90,120,170', military: '170,170,110', swamp: '130,200,100' };
+        // Částice v ovzduší (popel, prach, listí, výtrusy, déšť) – v prostoru obrazovky s posunem podle kamery
+        function fxAtmos(E, ctx, W, H, U, sc, X, Y, P, light) {
+            const f = E.fx, now = performance.now();
+            const w = (typeof getCurrentWeather === 'function' ? getCurrentWeather() : null) || {};
+            const rain = sc.kind === 'out' && !sc.grid && /rain|storm|dé[sš]|bou/i.test((w.id || '') + ' ' + (w.name || ''));
+            const kind = sc.kind !== 'out' ? 'dust' : sc.grid ? 'dust' : ({ forest: 'leaf', village: 'leaf', swamp: 'spore' }[E.biome] || 'ash');
+            const key = kind + (rain ? '+r' : '') + '|' + W + 'x' + H;
+            if (f._atK !== key) {
+                f._atK = key; f._at = [];
+                const n = Math.round((kind === 'leaf' ? 22 : kind === 'dust' ? 34 : 46) * (W * H) / (412 * 800));
+                for (let i = 0; i < n; i++) f._at.push({ x: Math.random() * W, y: Math.random() * H, z: 0.6 + Math.random() * 0.9, s: Math.random() * 6.28, k: kind });
+                if (rain) for (let i = 0; i < Math.round(90 * W / 412); i++) f._at.push({ x: Math.random() * W, y: Math.random() * H, z: 0.8 + Math.random() * 0.7, s: 0, k: 'rain' });
+                f._atCam = null;
+            }
+            const dt = Math.min(0.05, (now - (f._atT || now)) / 1000); f._atT = now;
+            const cam = f._atCam; f._atCam = { x: f.camX, y: f.camY };
+            const mx = cam ? (f.camX - cam.x) * U : 0, my = cam ? (f.camY - cam.y) * U : 0;
+            const pxs = X(P.x), pys = Y(P.y), LR = light * 1.15;
+            ctx.save();
+            for (const q of f._at) {
+                q.x -= mx * q.z; q.y -= my * q.z; q.s += dt;
+                if (q.k === 'ash') { q.x += Math.sin(q.s * 0.7) * 6 * dt + 4 * dt; q.y += 9 * q.z * dt; }
+                else if (q.k === 'dust') { q.x += Math.sin(q.s * 0.5) * 5 * dt; q.y += Math.cos(q.s * 0.4) * 4 * dt; }
+                else if (q.k === 'leaf') { q.x += (14 + Math.sin(q.s) * 10) * dt; q.y += (10 + Math.cos(q.s * 1.3) * 6) * q.z * dt; }
+                else if (q.k === 'spore') { q.x += Math.sin(q.s * 0.6) * 7 * dt; q.y -= 5 * dt; }
+                else if (q.k === 'rain') { q.x += 60 * dt; q.y += 620 * q.z * dt; }
+                if (q.x < -20) q.x += W + 40; else if (q.x > W + 20) q.x -= W + 40;
+                if (q.y < -20) q.y += H + 40; else if (q.y > H + 20) q.y -= H + 40;
+                if (q.k === 'rain') { ctx.strokeStyle = 'rgba(170,190,210,.32)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - 3, q.y - 14 * q.z); ctx.stroke(); continue; }
+                const d = Math.hypot(q.x - pxs, q.y - pys), lit = q.k === 'spore' ? 1 : Math.max(0.15, 1 - d / LR);
+                if (q.k === 'ash') { ctx.fillStyle = `rgba(190,180,170,${0.38 * lit})`; ctx.fillRect(q.x, q.y, 1.6 * q.z, 1.6 * q.z); }
+                else if (q.k === 'dust') { ctx.fillStyle = `rgba(255,230,180,${0.4 * lit * (0.5 + 0.5 * Math.sin(q.s * 2))})`; ctx.beginPath(); ctx.arc(q.x, q.y, 1.1 * q.z, 0, 6.29); ctx.fill(); }
+                else if (q.k === 'leaf') { ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.s * 2); ctx.fillStyle = `rgba(${q.z > 1.1 ? '140,100,40' : '110,90,40'},${0.75 * lit})`; ctx.fillRect(-3 * q.z, -1.4 * q.z, 6 * q.z, 2.8 * q.z); ctx.restore(); }
+                else if (q.k === 'spore') { ctx.fillStyle = `rgba(150,255,110,${0.25 + 0.25 * Math.sin(q.s * 3)})`; ctx.beginPath(); ctx.arc(q.x, q.y, 1.4 * q.z, 0, 6.29); ctx.fill(); }
+            }
+            ctx.restore();
+        }
         function fxRender(E) {
             const ctx = E.ctx, cv = E.canvas; if (!ctx || !cv) return;
             const W = cv.width, H = cv.height, sc = fxScene(E), P = E.player, t = Date.now() / 1000;
-            const U = E.fx.U = Math.max(34, Math.min(80, Math.min(W, H) / 8.2));
+            const U = E.fx.U = Math.max(26, Math.min(110, Math.min(W, H) / 8.2 * (E.fx.zoom || 1))); // [v7.80] přiblížení prsty / kolečkem
             // kamera plynule za hráčem, omezená okraji scény
             const half = (v, s) => s / 2 / U >= v / 2 ? v / 2 : null;
             let cx = P.x, cy = P.y;
             const hx = W / 2 / U, hy = H / 2 / U;
             // hráč je vždy uprostřed (trochu výš, ať ho nezakrývá log dole)
             cy = cy + (H * 0.08) / U;
+            // [v7.80] kamera se drží uvnitř scény – u okraje mapy už není půlka obrazovky černá
+            const _mrg = 0.6;
+            cx = sc.w + 2 * _mrg > hx * 2 ? Math.max(hx - _mrg, Math.min(sc.w + _mrg - hx, cx)) : sc.w / 2;
+            cy = sc.h + 2 * _mrg > hy * 2 ? Math.max(hy - _mrg, Math.min(sc.h + _mrg - hy, cy)) : sc.h / 2;
             if (E.fx.camX == null) { E.fx.camX = cx; E.fx.camY = cy; } else { E.fx.camX += (cx - E.fx.camX) * 0.18; E.fx.camY += (cy - E.fx.camY) * 0.18; }
             E.fx.camMoving = Math.abs(cx - E.fx.camX) + Math.abs(cy - E.fx.camY) > 0.01;
-            const ox = W / 2 - E.fx.camX * U, oy = H / 2 - E.fx.camY * U;
+            let ox = W / 2 - E.fx.camX * U, oy = H / 2 - E.fx.camY * U;
+            if (E.fx.shakeT) { const k = 1 - (Date.now() - E.fx.shakeT) / 380; if (k > 0) { ox += (Math.random() - .5) * 14 * k; oy += (Math.random() - .5) * 14 * k; } else E.fx.shakeT = 0; }
             const X = x => ox + x * U, Y = y => oy + y * U;
             ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#050403'; ctx.fillRect(0, 0, W, H);
             ctx.save(); ctx.translate(ox, oy);
@@ -54760,9 +54921,31 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             } else {
                 const f = fxPattern(ctx, sc.floor, U, sc.floor.indexOf('gt_') === 0 ? 4 : 1); ctx.fillStyle = f || '#3a2e22'; ctx.fillRect(0, 0, sc.w * U, sc.h * U);
             }
+            { // [v7.80] velkoplošné skvrny přes zem – zem už nevypadá jako opakující se dlaždice
+                const nz = fxNoisePat(ctx, U);
+                if (nz) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = sc.kind === 'out' ? 0.55 : 0.4; ctx.fillStyle = nz; ctx.fillRect(0, 0, sc.w * U, sc.h * U); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+            }
             ctx.restore();
             const vis = (x, y, m) => X(x) > -m * U && X(x) < W + m * U && Y(y) > -m * U && Y(y) < H + m * U;
             for (const d of sc.decals) { if (!vis(d.x, d.y, 1)) continue; const im = _kxImg(d.img); if (im) { ctx.globalAlpha = 0.85; _kxSprite(ctx, im, X(d.x), Y(d.y), U * d.s, d.rot); ctx.globalAlpha = 1; } }
+            // [v7.80] stopy a obláčky prachu za postavou
+            {
+                const nowS = Date.now(), f = E.fx; f.steps = f.steps || [];
+                if (f.moving && nowS - (f._stepT || 0) > 260) {
+                    f._stepT = nowS; f._side = -(f._side || 1);
+                    const ang = P.angle || 0, sx = P.x + Math.cos(ang + Math.PI / 2) * 0.09 * f._side, sy = P.y + Math.sin(ang + Math.PI / 2) * 0.09 * f._side;
+                    f.steps.push({ x: sx, y: sy, a: ang, t: nowS, sc: sc.id, dust: sc.kind === 'out' && !/swamp|forest/.test(E.biome) });
+                    if (f.steps.length > 70) f.steps.shift();
+                }
+                const puff = _kxImg('img/fx/puff.png');
+                for (const st of f.steps) {
+                    if (st.sc !== sc.id || !vis(st.x, st.y, 1)) continue;
+                    const age = nowS - st.t; if (age > 9000) continue;
+                    ctx.save(); ctx.translate(X(st.x), Y(st.y)); ctx.rotate(st.a);
+                    ctx.fillStyle = `rgba(20,14,8,${0.28 * (1 - age / 9000)})`; ctx.beginPath(); ctx.ellipse(0, 0, U * .085, U * .045, 0, 0, 6.29); ctx.fill(); ctx.restore();
+                    if (st.dust && puff && age < 650) { const k = age / 650; ctx.globalAlpha = 0.22 * (1 - k); ctx.drawImage(puff, X(st.x) - U * (.15 + k * .25), Y(st.y) - U * (.15 + k * .25), U * (.3 + k * .5), U * (.3 + k * .5)); ctx.globalAlpha = 1; }
+                }
+            }
             // skála v jeskyni
             if (sc.grid) {
                 const rp = fxPattern(ctx, 'gt_rock', U, 3.5), Wg = sc.gridW;
@@ -54774,7 +54957,13 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 ctx.restore();
             }
             // voda v bažině
-            for (const b of sc.blocks) if (b.water) { if (!vis(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h))) continue; const wp = fxPattern(ctx, 'f_water', U, 1.5); ctx.save(); ctx.translate(ox, oy); ctx.fillStyle = wp || '#1d3a3a'; ctx.beginPath(); ctx.ellipse((b.x + b.w / 2) * U, (b.y + b.h / 2) * U, b.w / 2 * U, b.h / 2 * U, 0, 0, 6.29); ctx.fill(); ctx.fillStyle = 'rgba(60,110,40,.28)'; ctx.fill(); ctx.strokeStyle = 'rgba(40,30,20,.6)'; ctx.lineWidth = 4; ctx.stroke(); ctx.restore(); }
+            for (const b of sc.blocks) if (b.water) { if (!vis(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h))) continue; const wp = fxPattern(ctx, 'f_water', U, 1.5); ctx.save(); ctx.translate(ox, oy); ctx.fillStyle = wp || '#1d3a3a'; ctx.beginPath(); ctx.ellipse((b.x + b.w / 2) * U, (b.y + b.h / 2) * U, b.w / 2 * U, b.h / 2 * U, 0, 0, 6.29); ctx.fill(); ctx.fillStyle = 'rgba(40,80,30,.32)'; ctx.fill();
+                // [v7.80] hloubka (tmavší střed) + pohyblivé odlesky
+                const cxw = (b.x + b.w / 2) * U, cyw = (b.y + b.h / 2) * U, gw = ctx.createRadialGradient(cxw, cyw, 0, cxw, cyw, Math.max(b.w, b.h) / 2 * U); gw.addColorStop(0, 'rgba(0,10,10,.45)'); gw.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gw; ctx.fill();
+                ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(210,255,230,.13)'; ctx.lineWidth = 1.5;
+                for (let i = 0; i < b.h * 3; i++) { const yy = (b.y + i / 3) * U; ctx.beginPath(); for (let xx = 0; xx <= b.w * U; xx += 8) { const wy = yy + Math.sin(xx / 22 + t * 1.6 + i * 1.7) * 2.2; if (xx) ctx.lineTo(b.x * U + xx, wy); else ctx.moveTo(b.x * U + xx, wy); } ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 1.1 + i); ctx.stroke(); }
+                ctx.globalAlpha = 1; ctx.restore();
+                ctx.strokeStyle = 'rgba(40,30,20,.65)'; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = 'rgba(120,110,70,.25)'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore(); }
             // díry v podlaze
             for (const b of sc.blocks) if (b.hole && !b.water) { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(X(b.x + b.w / 2), Y(b.y + b.h / 2), b.w / 2 * U, b.h / 2 * U, 0, 0, 6.29); ctx.fill(); ctx.strokeStyle = '#4a3a28'; ctx.lineWidth = 3; ctx.stroke(); }
             // pasti
@@ -54792,6 +54981,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
             // kořist
             for (const li of E.lootItems) { if (li.collected || li.scene !== sc.id || !vis(li.x, li.y, 1)) continue; const im = _kxImg(KX_LOOT_SPRITES[li.icon] || 'o_crate1'); const bob = Math.sin(t * 2.5 + li.x) * 0.03; ctx.fillStyle = 'rgba(255,215,90,.18)'; ctx.beginPath(); ctx.arc(X(li.x), Y(li.y), U * .5, 0, 6.29); ctx.fill(); if (im) _kxSprite(ctx, im, X(li.x), Y(li.y), U * (0.8 + bob), 0); else _kxEmoji(ctx, li.icon, X(li.x), Y(li.y), U * .5); if (li.locked) _kxEmoji(ctx, '🔒', X(li.x) + U * .28, Y(li.y) - U * .28, U * .26); }
+            fxSunShadows(E, ctx, sc, W, H, U, X, Y, vis);
             // nízké rekvizity (ne stromy) + nepřátelé + hráč, seřazené podle Y
             const ents = [];
             for (const p of sc.props) if (vis(p.x, p.y, 2)) ents.push({ y: p.y + (p.tall ? 0.6 : 0), draw: () => { const im = _kxImg(p.img); ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(X(p.x) + U * .08, Y(p.y) + U * .1, U * p.r * 1.05, U * p.r * .8, 0, 0, 6.29); ctx.fill(); if (im) _kxSprite(ctx, im, X(p.x), Y(p.y), U * p.s, p.rot); } });
@@ -54846,20 +55036,19 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             // značka cíle
             const mk = E.fx.marker; if (mk && Date.now() - mk.t < 700) { const a = 1 - (Date.now() - mk.t) / 700; ctx.strokeStyle = mk.bad ? `rgba(255,80,80,${a})` : `rgba(255,220,120,${a})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X(mk.x), Y(mk.y), U * (0.2 + (1 - a) * 0.4), 0, 6.29); ctx.stroke(); }
             if (E.fx.path && E.fx.path.length) { ctx.strokeStyle = 'rgba(255,220,120,.35)'; ctx.setLineDash([6, 8]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(P.x), Y(P.y)); E.fx.path.forEach(q => ctx.lineTo(X(q.x), Y(q.y))); ctx.stroke(); ctx.setLineDash([]); }
-            // tma + mlha (neprozkoumané = černé, mimo světlo = šero)
-            // [v7.52] mlha se kreslí ve ~třetinovém rozlišení (je stejně měkká) a pak se jednou roztáhne – výrazně šetří výkon na mobilu
+            // [v7.80] SVĚTLO A STÍNY – tma v ~třetinovém rozlišení (je měkká), pak jednou roztáhnout
             const FQ = 0.34, FW = Math.max(16, Math.ceil(W * FQ)), FH = Math.max(16, Math.ceil(H * FQ));
             if (!E.fx.dark || E.fx.dark.width !== FW || E.fx.dark.height !== FH) { E.fx.dark = document.createElement('canvas'); E.fx.dark.width = FW; E.fx.dark.height = FH; }
             const dc = E.fx.dark.getContext('2d'); dc.setTransform(FW / W, 0, 0, FH / H, 0, 0); dc.globalCompositeOperation = 'source-over'; dc.clearRect(0, 0, W, H);
-            const cw = Math.ceil(sc.w), dim = sc.kind === 'out' ? 0.42 : (sc.dark || 0.7);
-            dc.fillStyle = `rgba(0,0,0,${dim})`; dc.fillRect(0, 0, W, H);
+            const cw = Math.ceil(sc.w), amb = fxAmbient(E, sc);
+            dc.fillStyle = `rgba(${amb.col},${amb.dim})`; dc.fillRect(0, 0, W, H);
             if (sc.seen) {
                 const chh = Math.ceil(sc.h);
                 if (!sc._mask) { sc._mask = document.createElement('canvas'); sc._mask.width = cw + 2; sc._mask.height = chh + 2; sc._maskN = -1; }
                 let n = 0; for (let i = 0; i < sc.seen.length; i++) n += sc.seen[i];
                 if (n !== sc._maskN) {
                     sc._maskN = n; const mc = sc._mask.getContext('2d'), id = mc.createImageData(cw + 2, chh + 2);
-                    for (let y = 0; y < chh + 2; y++) for (let x = 0; x < cw + 2; x++) { const sx = x - 1, sy = y - 1; const seen = sx >= 0 && sy >= 0 && sx < cw && sy < chh && sc.seen[sy * cw + sx]; id.data[(y * (cw + 2) + x) * 4 + 3] = seen ? 0 : 255; }
+                    for (let y = 0; y < chh + 2; y++) for (let x = 0; x < cw + 2; x++) { const sx = x - 1, sy = y - 1; const seen = sx >= 0 && sy >= 0 && sx < cw && sy < chh && sc.seen[sy * cw + sx]; id.data[(y * (cw + 2) + x) * 4 + 3] = seen ? 0 : 232; }
                     mc.putImageData(id, 0, 0);
                 }
                 dc.imageSmoothingEnabled = true; dc.imageSmoothingQuality = 'medium';
@@ -54868,11 +55057,70 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 if (L > 0) dc.fillRect(0, 0, L, H); if (Rr < W) dc.fillRect(Rr, 0, W - Rr, H); if (T > 0) dc.fillRect(0, 0, W, T); if (Bt < H) dc.fillRect(0, Bt, W, H - Bt);
             }
             dc.globalCompositeOperation = 'destination-out';
-            const R = (sc.light || 5) * U * (1 + Math.sin(t * 7) * (sc.kind === 'in' ? 0.012 : 0));
-            const gr = dc.createRadialGradient(X(P.x), Y(P.y), R * 0.15, X(P.x), Y(P.y), R);
-            gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.65, 'rgba(0,0,0,.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-            dc.fillStyle = gr; dc.beginPath(); dc.arc(X(P.x), Y(P.y), R, 0, 6.29); dc.fill();
+            const flick = 1 + Math.sin(t * 7) * (amb.torch ? 0.018 : 0) + Math.sin(t * 17.3) * (amb.torch ? 0.008 : 0);
+            const Rw = (sc.light || 5) * (amb.night && sc.kind === 'out' && !sc.grid ? 0.72 : 1), R = Rw * U * flick;
+            const vp = fxVisPoly(sc, P.x, P.y, Rw * 2.05);
+            dc.save(); dc.beginPath();
+            for (let i = 0; i < vp.length; i += 2) { const sx = X(vp[i]), sy = Y(vp[i + 1]); if (i) dc.lineTo(sx, sy); else dc.moveTo(sx, sy); }
+            dc.closePath(); dc.clip();
+            const gr = dc.createRadialGradient(X(P.x), Y(P.y), R * 0.12, X(P.x), Y(P.y), R);
+            gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.65, 'rgba(0,0,0,.95)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+            dc.fillStyle = gr; dc.fillRect(X(P.x) - R, Y(P.y) - R, R * 2, R * 2);
+            if (amb.torch) { // kužel baterky ve směru pohledu
+                const RL = R * 2.0, ang = P.angle || 0, sp = 0.46;
+                const g2 = dc.createRadialGradient(X(P.x), Y(P.y), R * 0.2, X(P.x), Y(P.y), RL);
+                g2.addColorStop(0, 'rgba(0,0,0,.95)'); g2.addColorStop(0.55, 'rgba(0,0,0,.7)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+                dc.fillStyle = g2; dc.beginPath(); dc.moveTo(X(P.x), Y(P.y)); dc.arc(X(P.x), Y(P.y), RL, ang - sp, ang + sp); dc.closePath(); dc.fill();
+            }
+            dc.restore();
+            // střechy budov jsou vysoko → světlo na ně dopadá i za hranou stínu
+            for (const bl of sc.blocks) { const b = bl.b; if (!b) continue; if (Math.hypot(b.x + b.w / 2 - P.x, b.y + b.h / 2 - P.y) > Rw + Math.max(b.w, b.h)) continue;
+                dc.save(); dc.beginPath(); if (b.cave) dc.ellipse(X(b.x + b.w / 2), Y(b.y + b.h / 2), b.w / 2 * U, b.h / 2 * U, 0, 0, 6.29); else dc.rect(X(b.x), Y(b.y), b.w * U, b.h * U); dc.clip();
+                dc.fillStyle = gr; dc.fillRect(X(P.x) - R, Y(P.y) - R, R * 2, R * 2); dc.restore(); }
+            if (!sc.lights) sc.lights = fxGenLights(E, sc);
+            for (const Lg of sc.lights) {
+                if (!vis(Lg.x, Lg.y, Lg.r + 1)) continue;
+                const fl = Lg.kind === 'fire' || Lg.kind === 'camp' ? 1 + Math.sin(t * 9 + Lg.ph) * 0.06 + Math.sin(t * 23 + Lg.ph) * 0.04 : 1 + Math.sin(t * 2 + Lg.ph) * 0.05;
+                const rr = Lg.r * U * fl, g3 = dc.createRadialGradient(X(Lg.x), Y(Lg.y), 0, X(Lg.x), Y(Lg.y), rr);
+                g3.addColorStop(0, 'rgba(0,0,0,.95)'); g3.addColorStop(0.5, 'rgba(0,0,0,.55)'); g3.addColorStop(1, 'rgba(0,0,0,0)');
+                dc.fillStyle = g3; dc.fillRect(X(Lg.x) - rr, Y(Lg.y) - rr, rr * 2, rr * 2);
+            }
+            dc.globalCompositeOperation = 'source-over';
             ctx.imageSmoothingEnabled = true; ctx.drawImage(E.fx.dark, 0, 0, W, H);
+            // barevná záře světel + plameny
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const fireIm = _kxImg('img/fx/fire.png');
+            for (const Lg of sc.lights) {
+                if (!vis(Lg.x, Lg.y, Lg.r + 1)) continue;
+                const hot = Lg.kind === 'fire' || Lg.kind === 'camp';
+                const fl = hot ? 1 + Math.sin(t * 9 + Lg.ph) * 0.08 + Math.sin(t * 23 + Lg.ph) * 0.05 : 1 + Math.sin(t * 2 + Lg.ph) * 0.06;
+                const rr = Lg.r * U * 0.9 * fl, g4 = ctx.createRadialGradient(X(Lg.x), Y(Lg.y), 0, X(Lg.x), Y(Lg.y), rr);
+                g4.addColorStop(0, `rgba(${Lg.col},${hot ? 0.34 : 0.26})`); g4.addColorStop(1, `rgba(${Lg.col},0)`);
+                ctx.fillStyle = g4; ctx.fillRect(X(Lg.x) - rr, Y(Lg.y) - rr, rr * 2, rr * 2);
+                if (hot && fireIm) for (let k = 0; k < 3; k++) {
+                    const ph = t * (5 + k * 2.3) + Lg.ph + k, sz = U * (0.55 - k * 0.12) * (1 + Math.sin(ph) * 0.15);
+                    ctx.globalAlpha = 0.75 - k * 0.15; ctx.drawImage(fireIm, X(Lg.x) - sz / 2 + Math.sin(ph * 1.3) * U * 0.04, Y(Lg.y) - sz / 2 - k * U * 0.12 - Math.abs(Math.sin(ph)) * U * 0.05, sz, sz);
+                }
+                ctx.globalAlpha = 1;
+                if (Lg.kind === 'lamp') { ctx.fillStyle = 'rgba(255,220,160,.9)'; ctx.beginPath(); ctx.arc(X(Lg.x), Y(Lg.y), U * 0.07, 0, 6.29); ctx.fill(); }
+            }
+            if (amb.torch) { const tg = ctx.createRadialGradient(X(P.x), Y(P.y), 0, X(P.x), Y(P.y), R * 0.9); tg.addColorStop(0, 'rgba(255,200,130,.10)'); tg.addColorStop(1, 'rgba(255,200,130,0)'); ctx.fillStyle = tg; ctx.fillRect(X(P.x) - R, Y(P.y) - R, R * 2, R * 2); }
+            ctx.restore();
+            // jiskry z ohňů
+            {
+                const f = E.fx; f.embers = f.embers || [];
+                for (const Lg of sc.lights) if ((Lg.kind === 'fire' || Lg.kind === 'camp') && vis(Lg.x, Lg.y, 2) && Math.random() < 0.12) f.embers.push({ x: Lg.x + (Math.random() - .5) * .3, y: Lg.y, vx: (Math.random() - .5) * .4, vy: -0.6 - Math.random() * .7, t: Date.now(), sc: sc.id });
+                const nowE = Date.now(); f.embers = f.embers.filter(e => nowE - e.t < 1400 && e.sc === sc.id);
+                for (const e of f.embers) { const age = (nowE - e.t) / 1000; const ex = e.x + e.vx * age + Math.sin(age * 6) * .05, ey = e.y + e.vy * age; ctx.fillStyle = `rgba(255,${150 + Math.round(80 * (1 - age))},60,${1 - age / 1.4})`; ctx.fillRect(X(ex), Y(ey), 2, 2); }
+            }
+            fxAtmos(E, ctx, W, H, U, sc, X, Y, P, R);
+            // tónování podle prostředí + vinětace
+            ctx.save();
+            const gc = FX_GRADE[E.biome];
+            if (gc) { ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = `rgba(${gc},${sc.kind === 'out' ? 0.16 : 0.12})`; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+            const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+            vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.42)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+            ctx.restore();
             if (sc.kind === 'in') { ctx.fillStyle = 'rgba(255,170,80,.05)'; ctx.fillRect(0, 0, W, H); }
             if (E._alertFlashUntil && Date.now() < E._alertFlashUntil) { ctx.fillStyle = 'rgba(255,0,0,.18)'; ctx.fillRect(0, 0, W, H); }
             if (E.fx.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${E.fx.fade})`; ctx.fillRect(0, 0, W, H); }
@@ -55730,7 +55978,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         function _exploreHurt(E, pct, why) {
             const dmg = Math.max(3, Math.round((state.char.maxHp || 100) * pct));
             state.char.hp = Math.max(1, (state.char.hp || 1) - dmg);
-            E._alertFlashUntil = Date.now() + 600;
+            E._alertFlashUntil = Date.now() + 600; if (E.fx) E.fx.shakeT = Date.now();
             add3DLog(`💥 ${why}: −${dmg} HP`);
             try { updateExploreStatus(); } catch (e) {}
             return dmg;
