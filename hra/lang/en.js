@@ -280,3 +280,4 @@ Object.assign(window.PP_EN.exact, {"🍖 Spotřební":"🍖 Consumables"});
 Object.assign(window.PP_EN.tpl, {"👁️ +#% šance odhalit nebezpečí":"👁️ +#% chance to spot danger","🍖 Spotřební +#%":"🍖 Consumables +#%"});
 Object.assign(window.PP_EN.tpl, {"⭐ 🔨 +# XP za výrobu: §":"⭐ 🔨 +# XP for crafting: §","🔨 🔨 Vyrobeno: §":"🔨 🔨 Crafted: §"});
 Object.assign(window.PP_EN.exact, {"🔨 🔨 Vyrobeno":"🔨 🔨 Crafted"});
+Object.assign(window.PP_EN.exact, {"Tady právě jsi":"You are here"});
