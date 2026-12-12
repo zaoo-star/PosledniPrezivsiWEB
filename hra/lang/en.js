@@ -285,3 +285,4 @@ Object.assign(window.PP_EN.exact, {"🧭 Odsud můžeš jít":"🧭 You can go f
 Object.assign(window.PP_EN.tpl, {"🗺️ + # dalších míst na mapě ↓":"🗺️ + # more places on the map ↓","přepadení ~#%":"ambush ~#%","§ filtr zapnutý ▼":"§ filter on ▼"});
 Object.assign(window.PP_EN.exact, {"Vypnout":"Turn off"});
 Object.assign(window.PP_EN.exact, {"přepadení ~":"ambush ~"});
+Object.assign(window.PP_EN.exact, {"🆕 Nová verze hry":"🆕 New game version","Hra se za 10 s sama obnoví. Tvůj postup zůstane uložený.":"The game will reload by itself in 10 s. Your progress stays saved."});
