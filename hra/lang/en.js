@@ -278,3 +278,5 @@ Object.assign(window.PP_EN.tpl, {"👹 Nepřátelé: +#%":"👹 Enemies: +#%","�
 "⚠️ Plná kapacita (#/#)! Zvyš level osady (prosperita #).":"⚠️ Full capacity (#/#)! Raise the settlement level (prosperity #)."});
 Object.assign(window.PP_EN.exact, {"🍖 Spotřební":"🍖 Consumables"});
 Object.assign(window.PP_EN.tpl, {"👁️ +#% šance odhalit nebezpečí":"👁️ +#% chance to spot danger","🍖 Spotřební +#%":"🍖 Consumables +#%"});
+Object.assign(window.PP_EN.tpl, {"⭐ 🔨 +# XP za výrobu: §":"⭐ 🔨 +# XP for crafting: §","🔨 🔨 Vyrobeno: §":"🔨 🔨 Crafted: §"});
+Object.assign(window.PP_EN.exact, {"🔨 🔨 Vyrobeno":"🔨 🔨 Crafted"});
