@@ -845,6 +845,82 @@ async def journal(c):
                      document.querySelector('#tabChar .ch2-log')?.textContent.includes('Oprava střechy')""")
 
 
+async def dice_ui(c):
+    """Stejné hody na všech displejích. Náhodu řídíme jen během vstupu do hodu."""
+    p=c.page
+    await prepare(c)
+    await p.evaluate("""()=>{
+        state.diceHelpSeen=1;state.diceLuck=null;state.companions=[{id:'dog',name:'Rex',hp:50}];
+        window.__throw=(values,fn)=>{
+            const old=Math.random;
+            try {Math.random=()=>values.length?(values.shift()-.5)/20:old();fn()} finally {Math.random=old}
+        };
+        window.__roll=values=>window.__throw(values,()=>{
+            window.__result=null;
+            diceRoll({attr:'per',label:'Odhadnout sílu',dc:13}).then(r=>window.__result=r);
+        });
+    }""")
+    async def landed(numbers, result):
+        await p.locator('.dice-ov.show .dice-go:visible').wait_for(timeout=7000)
+        data=await p.evaluate("""()=>{
+            const root=document.querySelector('#diceOverlay .dice-box');
+            const dice=[...root.querySelectorAll('.dice-die')];
+            const current=root.querySelector('.picked .dice-num');
+            const hit=root.querySelector('.dt-cells .hit');
+            const calc=[...root.querySelectorAll('.calc b')].map(e=>Number(e.textContent));
+            const paints=dice.every(e=>{
+                const v=e.querySelector('canvas');
+                return v && v.offsetWidth>50 && v.getContext('2d').getImageData(v.width/2,v.height/2,1,1).data[3]>0;
+            });
+            return {rolls:dice.map(e=>Number(e.querySelector('.dice-num').textContent)),
+                    picked:Number(current?.textContent),mark:Number(hit?.dataset.n),calc,
+                    status:root.dataset.result,painted:paints,wide:root.scrollWidth>root.clientWidth+1,
+                    buttons:[...root.querySelectorAll('button')].every(e=>e.offsetHeight>=42&&e.scrollWidth<=e.clientWidth+1)};
+        }""")
+        if (data["rolls"]!=numbers or data["mark"]!=max(numbers) or data["picked"]!=max(numbers)
+                or data["status"]!=result or data["calc"][0]!=max(numbers) or not data["painted"]
+                or data["wide"] or not data["buttons"]):
+            raise AssertionError("Nesouhlasí kostky, lišta, tlačítka nebo výsledek "+str(data))
+        return data["calc"]
+    c.step("Dvě kostky, kritický úspěch a vyšší hod společníka")
+    await p.evaluate("__roll([7,20])")
+    calc=await landed([7,20],"crit")
+    await p.locator(".dice-go").tap()
+    r=await p.evaluate("window.__result")
+    if not r["crit"] or not r["adv"] or not r["success"] or calc!=[20,abs(r["mod"]),r["total"],13]:
+        raise AssertionError("Výsledek hodu nesouhlasí se zobrazeným součtem")
+    c.step("Kritický neúspěch a dvojitý dotyk při přehození")
+    await p.evaluate("()=>{state.companions=[];__roll([1])}")
+    await landed([1],"fumble")
+    check=await p.evaluate("""()=>{
+        const re=document.querySelector('.dice-re'),luck=diceLuckLeft();
+        __throw([19],()=>{re.click(); re.click()});
+        document.querySelector('#diceOverlay').click();
+        return [luck-diceLuckLeft(),document.querySelector('#diceOverlay').classList.contains('show')];
+    }""")
+    if check!=[1,True]: raise AssertionError("Přehození bylo zavřeno předčasně nebo zaplaceno dvakrát")
+    await landed([19],"ok")
+    await p.locator(".dice-go").tap()
+    await c.check("Platí pouze druhý hod","window.__result.rerolled && window.__result.d===19 && window.__result.success")
+    c.step("Volba se zámkem, zakázanou akcí, nápovědou a odchodem bez hodu")
+    locked=await p.evaluate("""()=>{
+        window.__chosen=null;
+        diceChoice({title:'Zamčená truhla',guard:250,options:[
+          {label:'Hledat klíč okolo',attr:'per',dc:12,disabled:true},{label:'Nechat být'}]
+        }).then(x=>window.__chosen=x);
+        document.querySelector('.dice-opt[data-i="1"]').click();
+        return !!document.querySelector('.dice-lock')&&document.querySelector('.dice-opt').disabled;
+    }""")
+    if not locked: raise AssertionError("První klepnutí prošlo ochrannou prodlevou")
+    await p.locator(".dice-q").tap()
+    await p.locator("#diceOverlay .dice-help").wait_for()
+    await p.locator(".dice-q").tap()
+    await p.locator('.dice-opt[data-i="1"]').tap()
+    await c.check("Odchod bez hodu","__chosen.index===1 && __chosen.roll===null && !document.querySelector('#diceOverlay.show')")
+    await c.audit()
+
+
+
 def scenarios():
     tests={
         "hrac":player,"bedny":partial(field,only_loot=True),
@@ -858,6 +934,7 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
+        out[f"kostky-{w}"]=(dice_ui,(w,h))
         out[f"mobil-{w}"]=(mobile,(w,h))
         out[f"podzemi-{w}"]=(dungeons,(w,h))
     from souboje import scenarios as fights   # role „souboje“: boje do konce, párové kombinace

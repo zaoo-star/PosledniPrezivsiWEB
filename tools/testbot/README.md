@@ -24,7 +24,7 @@ Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se
 | osada | Budovy a sklad |
 | druzina | Společníky a úkoly |
 | online | Místní rozhraní záložky Online |
-| grafika | Mobilní zobrazení a katalog obsahu |
+| grafika | Mobilní zobrazení, hody D20 a katalog obsahu |
 | ulozeni | Vytvoření postavy, obnovení cesty a opakované přesuny zásob |
 | hranice | Nedostatek peněz, překryvy oken a dvojí dokončení odpočinku |
 | souboje | Boje dohrané do konce: párové kombinace zbraní, typů boje, společníků, vzhledu a zásahů (reload, skrytí aplikace, výměna zbraně…) |
@@ -88,6 +88,7 @@ python tools/testbot/testbot.py --bot hrac --real-time
 python tools/testbot/testbot.py --bot boj,pruzkum,podzemi --workers 3
 python tools/testbot/testbot.py --web --only pruzkum-boj,propast,boss,sestavy
 python tools/testbot/testbot.py --only mobil-320,mobil-390,mobil-844
+python tools/testbot/testbot.py --only kostky-320,kostky-360,kostky-390,kostky-430,kostky-844
 python tools/testbot/testbot.py --only multiplayer --depth 4 --limit 350 --minutes 45 --seed 42
 ```
 

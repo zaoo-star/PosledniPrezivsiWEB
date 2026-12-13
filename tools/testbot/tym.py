@@ -17,7 +17,7 @@ ROLES = {
     "osada": ("Osada a sklad", ("base","osada","nazev-osady","sklad","sklad-vse")),
     "druzina": ("Společníci a úkoly", ("odmitnuti","odlozeni","ukoly")),
     "online": ("Online rozhraní", ("multiplayer",)),
-    "grafika": ("Grafika a mobil", ("mobil-*","katalog")),
+    "grafika": ("Grafika a mobil", ("mobil-*","kostky-*","katalog")),
     "ulozeni": ("Ukládání a obnova", ("start","ulozena-cesta","dlouhy-sklad")),
     "hranice": ("Nestandardní situace", ("okna","bez-penez","odpocinek")),
     "souboje": ("Boje do konce a kombinace", ("souboj-*",)),
