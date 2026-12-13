@@ -89,6 +89,18 @@ python tools/testbot/testbot.py --only mobil-320,mobil-390,mobil-844
 python tools/testbot/testbot.py --only multiplayer --depth 4 --limit 350 --minutes 45 --seed 42
 ```
 
+## Pokračování po vyčerpání limitu
+
+Nový `findings.json` vedle názvů uchovává i identifikátory kroků. Na dokončený běh, kterému zůstaly nevyzkoušené cesty, navážeš příkazem
+
+```sh
+python tools/testbot/testbot.py --web --resume testbot-out/NAZEV_BEHU/findings.json
+```
+
+Bot načte původní seed a zkouší zbývající cesty v nových profilech. U známých cest končí posledním uloženým dotykem. Po cestě dál kontroluje dostupnost a povolené akce. Vynechaná záložka, kterou ještě ani neotevřel, se prochází běžným způsobem. Nový výstup ukládá zvlášť. Změnu verze hry ohlásí.
+
+Výchozí limit při pokračování pokryje uloženou frontu. Čas a velikost další dávky lze změnit přes `--minutes` a `--limit`. Po dalším dosažení limitu použij výstup z poslední dávky. Pro místní verzi vynech `--web`. Ve starých hlášeních bez `pending_jobs` chybí přesné klíče a samotný popisek může patřit více tlačítkům.
+
 ## Hlášení a opakování chyby
 
 Výsledky jsou v nové podsložce testbot-out. Soubor `report.html` otevřeš i na telefonu. Má filtr podle role i stavu, deník běžného hráče, seskupené nálezy a snímky. V `findings.json` najdeš také opakované pokusy v poli `rechecks`. Čísla případů se přidělují při zahájení, proto nemusejí být v pořadí dokončení. Soubory report.md a findings.json se průběžně obnovují. Parametrem --out můžeš zvolit novou prázdnou složku. Výchozí limit snímků je 80, mění jej --shots. Při zamrznutí nemusí být možné snímek získat.

@@ -86,6 +86,36 @@ class Testy(unittest.TestCase):
         self.assertEqual(code,2)
         self.assertEqual(d["tabs"]["map"]["pending"],1)
         self.assertEqual(d["tabs"]["map"]["taps"],1)
+        pending=d["pending_jobs"]
+        self.assertEqual(len(pending),1)
+        self.assertEqual(len(pending[0]["path"]),2)
+        code,resumed=self.invoke("navazani","--resume",str(self.root/"limit/findings.json"))
+        self.assertEqual(code,0)
+        self.assertEqual(resumed["pending"],0)
+        self.assertEqual(resumed["pending_jobs"],[])
+        self.assertEqual([x["path"] for x in resumed["cases"]],[pending[0]["path"]])
+        self.assertTrue(resumed["cases"][0]["tapped"])
+
+    def test_navazani_rozlisuje_podobna_tlacitka(self):
+        source=self.root/"dve-cesty.json"
+        def action(k):
+            return dict(name="map",path=[dict(key=k,name="Stejný popisek",modal=False)])
+        old=dict(seed=42,game_sha256="soubor",finished=True,pending=2,
+                 pending_jobs=[action("prvni"),action("druhe")])
+        source.write_text(json.dumps(old),encoding="utf-8")
+        args=["--root",str(self.root),"--out",str(self.root/"zepredu"),"--resume",str(source)]
+        cfg=options(args,dict(TABS))
+        self.assertEqual(cfg.resume_jobs,old["pending_jobs"])
+        self.assertEqual(cfg.seed,42)
+        for invalid in [dict(finished=False),dict(pending=0),dict(pending=3),dict(pending_jobs=None),
+                        dict(pending_jobs=[action("a"),action("a")]),dict(pending_jobs=[action("a"),action(1)])]:
+            source.write_text(json.dumps(dict(old,**invalid)),encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+                options(args,dict(TABS))
+        del old["pending_jobs"]
+        source.write_text(json.dumps(old),encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            options(args,dict(TABS))
 
     def test_clean(self):
         code,d=self.invoke("uspech","--only","inv","--shots","0")

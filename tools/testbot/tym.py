@@ -131,7 +131,8 @@ class Coordinator:
         tab=job.name in self.tabs
         if tab:
             async def routine(c):
-                await self.walk(c,job.name,list(job.path),self.skip,None if job.replay and job.path else children)
+                fixed=bool(job.path) and (job.replay or self.config.resume_jobs is not None)
+                await self.walk(c,job.name,list(job.path),self.skip,None if fixed else children)
             size=(390,844)
             seconds=48
         else:
@@ -166,8 +167,12 @@ class Coordinator:
     async def drive(self):
         run=self.run
         cfg=self.config
-        for name in cfg.only:
-            self.enqueue(Work(name,tuple(cfg.replay_row["path"]) if cfg.replay_row else (),bool(cfg.replay_row)))
+        if cfg.resume_jobs is not None:
+            for item in cfg.resume_jobs:
+                self.enqueue(Work(item["name"],tuple(item["path"])))
+        else:
+            for name in cfg.only:
+                self.enqueue(Work(name,tuple(cfg.replay_row["path"]) if cfg.replay_row else (),bool(cfg.replay_row)))
         slots=deque(range(1,cfg.workers+1))
         run.pending=self.queue_size
         run.save()
@@ -200,6 +205,8 @@ class Coordinator:
                 for job in q:
                     self.limited[job.name].append(job)
             for name,jobs in self.limited.items():
+                # Shodný popisek může označovat několik různých lokací i předmětů.
+                run.pending_jobs.extend(dict(name=name,path=list(job.path)) for job in jobs)
                 if name in run.tabs:
                     run.tabs[name]["waiting"]=[[x['name'] for x in job.path] for job in jobs]
                 run.incomplete(name,f"Limit vypršel. Nevyzkoušeno {len(jobs)} cest nebo scénářů.",owner(name))

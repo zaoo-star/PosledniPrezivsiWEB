@@ -354,6 +354,18 @@ async def walk(c, name, path, skip, children):
         children.extend(candidates(c.run,skip,name,path,screen,previous,count=not c.attempt))
 
 
+def checked_path(path):
+    if not isinstance(path,list) or len(path)>5:
+        raise ValueError()
+    result=[]
+    for step in path:
+        if (not all(isinstance(step[k],str) and step[k] for k in ("name","key"))
+                or type(step['modal'])!=bool):
+            raise ValueError()
+        result.append(dict(name=step["name"],key=step["key"],modal=step["modal"]))
+    return result
+
+
 def options(argv, tabs):
     parser=argparse.ArgumentParser(description="TestBot 3 · hloubkový offline test místní kopie Posledního přeživšího")
     parser.add_argument("--workers",type=int,default=parallelism(),help="maximální počet souběžných profilů (1 až 6)")
@@ -368,16 +380,21 @@ def options(argv, tabs):
     parser.add_argument("--seed",type=int,default=791,help="číslo pro opakování náhodných voleb")
     parser.add_argument("--minutes",type=float,default=90,help="časový rozpočet v minutách")
     parser.add_argument("--depth",type=int,default=3,help="počet navazujících dotyků (1 až 5)")
-    parser.add_argument("--limit",type=int,default=220,help="nejvyšší počet zkoušených cest na jednu záložku")
+    parser.add_argument("--limit",type=int,help="nejvýše cest na záložku (běžně 220, při pokračování celá uložená fronta)")
     parser.add_argument("--shots",type=int,default=80,help="nejvyšší počet snímků problémů")
     parser.add_argument("--only",help="jeden nebo více názvů oddělených čárkou, viz --list")
     parser.add_argument("--list",action="store_true",help="vypsat dostupné testy bez spuštění hry")
     parser.add_argument("--replay",type=Path,help="soubor findings.json z předchozího běhu")
+    parser.add_argument("--resume",type=Path,help="dokončit zbývající kontroly z nového findings.json")
     parser.add_argument("--case",type=int,help="číslo případu pro --replay")
     cfg=parser.parse_args(argv)
     cfg.root=cfg.root.resolve()
     cfg.settle=700
     cfg.replay_row=None
+    cfg.resume_jobs=None
+    explicit_limit=cfg.limit is not None
+    if not explicit_limit:
+        cfg.limit=220
     available=list(scenarios())+list(tabs)
     if cfg.list:
         for k,(title,_) in ROLES.items():
@@ -397,6 +414,39 @@ def options(argv, tabs):
         parser.error("Neplatný čas, hloubka, počet cest nebo snímků.")
     if bool(cfg.replay)!=(cfg.case is not None) or (cfg.replay and cfg.only):
         parser.error("Použij současně --replay a --case, bez --only.")
+    if cfg.resume:
+        if cfg.replay or cfg.only is not None or cfg.bot is not None:
+            parser.error("--resume již určuje kontrolované případy. Nepřidávej --replay, --bot ani --only.")
+        try:
+            old=json.loads(cfg.resume.read_text(encoding="utf-8"))
+            if old["finished"] is not True:
+                parser.error("Původní běh ještě neskončil.")
+            if not old["pending"]:
+                parser.error("V tomto běhu nezůstaly žádné další cesty.")
+            if "pending_jobs" not in old:
+                parser.error("Starší report neobsahuje klíče zbývajících tlačítek. Samotné názvy nejsou jednoznačné.")
+            jobs=old["pending_jobs"]
+            if not isinstance(jobs,list) or len(jobs)!=old["pending"]:
+                raise ValueError()
+            cfg.old_hash=old['game_sha256']
+            cfg.seed=int(old['seed'])
+            cfg.real_time=bool(old.get('real_time',False))
+            seen=set()
+            cfg.resume_jobs=[]
+            for item in jobs:
+                name=item['name']
+                path=checked_path(item['path'])
+                key=(name,tuple((e['key'],e['modal']) for e in path))
+                if name not in available or (path and name not in tabs) or key in seen:
+                    raise ValueError()
+                seen.add(key)
+                cfg.resume_jobs.append(dict(name=name,path=path))
+            cfg.only=",".join(dict.fromkeys(item["name"] for item in cfg.resume_jobs))
+            if not explicit_limit:
+                cfg.limit=max(cfg.limit,len(jobs))
+            cfg.depth=max(cfg.depth,max(len(job["path"]) for job in cfg.resume_jobs))
+        except (OSError,ValueError,TypeError,KeyError,OverflowError):
+            parser.error("Neplatná nebo neúplná fronta kontrol ve findings.json.")
     if cfg.replay:
         try:
             old=json.loads(cfg.replay.read_text(encoding="utf-8"))
@@ -408,11 +458,7 @@ def options(argv, tabs):
             if row["status"]=="NEÚPLNÉ" and not row.get("steps") and "seconds" not in row:
                 raise ValueError()
             cfg.only=row["name"]
-            if not isinstance(row['path'],list) or len(row['path'])>5:
-                raise ValueError()
-            for item in row["path"]:
-                if not all(isinstance(item[k],str) for k in ("name","key")) or type(item['modal'])!=bool:
-                    raise ValueError()
+            row["path"]=checked_path(row["path"])
             cfg.replay_row=row
         except (OSError,ValueError,TypeError,KeyError,StopIteration):
             parser.error("Neplatný report nebo číslo případu.")
@@ -442,7 +488,7 @@ async def execute(run,tabs,skip):
             run.browser=await pw.chromium.launch(executable_path=os.environ.get("CHROMIUM"),
                 args=["--disable-background-networking","--disable-sync","--disable-component-update"])
             try:
-                if cfg.replay_row and cfg.old_hash!=run.game_hash:
+                if (cfg.replay_row or cfg.resume_jobs is not None) and cfg.old_hash!=run.game_hash:
                     print("Upozornění · obsah hry se od původního běhu změnil.",flush=True)
                 print("Nejvýše",cfg.workers,"souběžných profilů",flush=True)
                 await Coordinator(run,tabs,tasks,walk,skip).drive()

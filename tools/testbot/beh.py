@@ -75,6 +75,7 @@ class Run:
         self.serial=0
         self.peak=0
         self.pending=0
+        self.pending_jobs=[]
         self.active={}
         self.asset_root=(cfg.root/"hra").resolve()
         self.game_hash = hashlib.sha256((cfg.root/'hra/index.html').read_bytes()).hexdigest()
@@ -96,7 +97,7 @@ class Run:
                     seed=self.cfg.seed, depth=self.cfg.depth, limit=self.cfg.limit,
                     minutes=self.cfg.minutes, only=self.cfg.only, tabs=self.tabs,
                     skipped=dict(self.skips), blocked=dict(self.blocked), counts=dict(counts),
-                    cases=self.cases)
+                    pending_jobs=self.pending_jobs,cases=self.cases)
         lines = [f"# TestBot 3 · {status}", "",
                  f"{data['source']} · seed {self.cfg.seed} · {data['seconds']} s · {len(self.cases)} kontrolních celků",
                  "", f"SHA-256 hry `{self.game_hash}`", "",
@@ -110,6 +111,10 @@ class Run:
         lines.append("")
         if self.interrupted:
             lines += ["**Běh ještě neskončil nebo byl přerušen.**", ""]
+        elif self.pending_jobs:
+            src="--web " if self.cfg.web else ""
+            lines += [f"Navázat na {len(self.pending_jobs)} zbývajících kontrol",
+                      f"`python tools/testbot/testbot.py {src}--resume cesta/k/findings.json`",""]
         if self.tabs:
             lines += ["## Průchod ovládáním", "",
                       "| Záložka | Dokončené dotyky | Nalezené cesty v rozsahu | Přeskočené prvky | Zbývá zkusit |",
