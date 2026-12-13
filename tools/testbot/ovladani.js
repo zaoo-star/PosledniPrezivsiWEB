@@ -20,7 +20,10 @@
     }
     return z(b)-z(a);
   })[0];
-  const root = top || document.querySelector('#main .tab.active,.tab.active');
+  // Režim dovolené záměrně nahradí všechny záložky jedinou obrazovkou.
+  const root = top || document.querySelector('#main .tab.active,.tab.active') ||
+    (typeof state !== 'undefined' && state.confirmed && state.vacationMode &&
+      document.querySelector('#main button[onclick="confirmEndVacation()"]')?.closest('#main'));
   if (!root || !visible(root)) throw new Error('Chybí viditelné okno nebo aktivní záložka');
   const label = e => (e.innerText || e.title || e.getAttribute('aria-label') ||
     e.value || e.querySelector('img')?.alt || '').trim().replace(/\s+/g,' ').slice(0,85);

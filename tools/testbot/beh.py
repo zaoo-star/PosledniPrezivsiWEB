@@ -224,6 +224,7 @@ class Case:
         self.run, self.row = run, row
         self.ctx, self.page = None, None
         self.closing=False
+        self.settler_prompt=None
         self.last = "Načtení hry"
 
     def step(self, text):
@@ -318,6 +319,13 @@ class Case:
             await self.audit()
 
     async def dialog(self, d):
+        # Jednorázová odpověď jen na očekávaný dotaz při přejmenování osadníka.
+        prompt,self.settler_prompt=self.settler_prompt,None
+        if (prompt and d.type=="prompt" and d.message.strip()=="Zadej nové jméno:"
+                and d.default_value==prompt[0]):
+            self.step("Ověřeno původní jméno v dotazu na přejmenování osadníka")
+            await d.accept("  "+prompt[1]+"  ")
+            return
         self.note("PROVĚŘIT", "Odmítnutý systémový dialog · "+d.message[:100])
         await d.dismiss()
 

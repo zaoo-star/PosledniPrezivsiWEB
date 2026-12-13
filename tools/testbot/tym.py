@@ -12,7 +12,7 @@ ROLES = {
     "boj": ("Boj a nepřátelé", ("pruzkum-boj","sestavy")),
     "pruzkum": ("Průzkum a kořist", ("bedny",)),
     "podzemi": ("Podzemí a bossové", ("boss","propast","podzemi-*")),
-    "inventar": ("Výbava a postava", ("inv","char","vybava","urovne")),
+    "inventar": ("Výbava a postava", ("inv","char","vybava","urovne","denik")),
     "obchod": ("Výroba a obchod", ("craft","obchod","prodej","vyroba")),
     "osada": ("Osada a sklad", ("base","osada","nazev-osady","sklad","sklad-vse")),
     "druzina": ("Společníci a úkoly", ("odmitnuti","odlozeni","ukoly")),

@@ -19,7 +19,7 @@ Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se
 | boj | Průběh střetu a sestavy nepřátel |
 | pruzkum | Průzkum a ochranu před opětovným vybráním bedny |
 | podzemi | Patra, bossy, Propast a předání kořisti do batohu |
-| inventar | Výbavu, postavu a úrovně |
+| inventar | Výbavu, postavu, úrovně a shodu deníku s otevřenými detaily při střídání událostí hráče a osady |
 | obchod | Nákup, prodej a výrobu |
 | osada | Budovy a sklad |
 | druzina | Společníky a úkoly |
@@ -66,6 +66,8 @@ Stejnou adresu používá parametr --web. Stahují se jen potřebné statické s
 
 ## Rozsah a limity
 
+- V režimu dovolené nahradí záložky obrazovka s návratem do hry. Bot ověří začátek dovolené po načtení i uložený stav po návratu. Při přejmenování osadníka odpoví jednou na přesný dotaz se správným původním jménem a porovná jména celé osady po uložení a načtení. Jiné systémové dialogy odmítne a zaznamená.
+- U navazujících šipek bot kontroluje každý jednotlivý posun a jeho směr. Při přesunu do kasáren ověří, že společník opustil aktivní tým a v uložené posádce je právě jednou.
 - Nový hráč i samostatný test vytvoření postavy začínají s čistým profilem. Ostatní scénáře používají připravenou postavu a kombinují dotyky s přímým voláním herních funkcí. Termíny událostí se v některých scénářích posouvají. Zvlášť se kontroluje zachování reálného časovače během obnovení.
 - Cestování zahrnuje zrušení, přijetí, odložení i odmítnutí psa, příjezd a obnovení. Další případy kontrolují obchod, jídlo, vodu, výrobu, výbavu, úrovně, úkoly, odpočinek, souběh oken a sklad. Dlouhý test porovnává 80 přesunů se samostatným výpočtem, včetně čtyř obnovení.
 - Průzkum zkouší pohyb, bednu, společníka, připravený poslední tah a návrat. Další zkoušky kontrolují začátek souboje s bossem, obnovu v Propasti, grafiku a každé definované patro. Kontrola sestav zachytí protivníky těsně před zahájením každého boje, aniž by za hráče odehrála všechna patra.
@@ -76,7 +78,7 @@ Stejnou adresu používá parametr --web. Stahují se jen potřebné statické s
 
 ## Výběr případů
 
-`--bot` vybírá celé role, `--only` jednotlivé scénáře nebo záložky. Tyto dva přepínače používej samostatně. Bez výběru se naplánuje všech 35 scénářů a průchod šesti záložkami.
+`--bot` vybírá celé role, `--only` jednotlivé scénáře nebo záložky. Tyto dva přepínače používej samostatně. Bez výběru se naplánují všechny scénáře, kombinace soubojů a průchod šesti záložkami. Aktuální výčet zobrazí `--list`.
 
 ```sh
 python tools/testbot/testbot.py --workers 4 --retry 1

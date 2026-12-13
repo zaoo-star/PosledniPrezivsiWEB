@@ -114,6 +114,54 @@ async def manual_update(c,button,timeout):
     await c.layout()
 
 
+async def vacation(c):
+    """Ověřit skutečnou pauzu, nové načtení i návrat do hry přes viditelné tlačítko."""
+    p=c.page
+    resume='#main button[onclick="confirmEndVacation()"]'
+    await c.check("Dovolená nahradila aktivní záložku a je uložená",
+                  """state.vacationMode && !document.querySelector('#main .tab.active')
+                     && JSON.parse(localStorage.getItem('survival_hero_save'))?.vacationMode===true""")
+    await p.locator(resume).wait_for(state="visible")
+    await c.layout(False)
+    await c.audit()
+    start=await p.evaluate("state.vacationStarted")
+    await p.reload(wait_until='domcontentloaded',timeout=22000)
+    await p.locator(resume).wait_for(state="visible",timeout=22000)
+    if not start or not await p.evaluate("t=>state.vacationMode && state.vacationStarted===t",start):
+        raise AssertionError("Po načtení se změnil začátek dovolené")
+    c.step("Dovolená zůstala po načtení aktivní")
+    await c.tap(resume)
+    await p.locator('#main .tab.active').first.wait_for(state="visible")
+    await c.check("Hra pokračuje a dovolená je ukončená i v uloženém stavu",
+                  """!state.vacationMode && !state.vacationStarted
+                     && JSON.parse(localStorage.getItem('survival_hero_save'))?.vacationMode===false""")
+    await c.layout(False)
+
+
+async def rename_settler(c,button,index,timeout):
+    p=c.page
+    names="()=>state.settlement.settlers.map(s=>s.name)"
+    expected=await p.evaluate(names)
+    old=expected[index]
+    expected[index]="Lukáš" if old!="Lukáš" else "Anna"
+    c.settler_prompt=(old,expected[index])
+    try:
+        await button.tap(timeout=timeout)
+        c.row["tapped"]=True
+        if c.settler_prompt or await p.evaluate(names)!=expected:
+            raise AssertionError("Nesouhlasí přejmenování vybraného osadníka")
+    finally:
+        c.settler_prompt=None
+    await c.audit()
+    await c.layout()
+    c.step("Uložit a ověřit jména všech osadníků po načtení")
+    await p.evaluate("saveGame(true)")
+    await p.reload(wait_until="domcontentloaded",timeout=22000)
+    await p.wait_for_function("typeof state!=='undefined' && state.confirmed",timeout=22000)
+    if await p.evaluate(names)!=expected:
+        raise AssertionError("Jména osadníků po načtení neodpovídají uložení")
+
+
 async def tap_scroll(c,button,direction,timeout):
     # Posun do středu by skryl přichycenou šipku ještě před dotykem.
     arrow=await button.element_handle(timeout=timeout)
@@ -122,7 +170,6 @@ async def tap_scroll(c,button,direction,timeout):
         box=await arrow.evaluate_handle("e=>e.parentElement.parentElement")
         before=await box.evaluate("e=>e.scrollTop")
         await arrow.tap(timeout=timeout)
-        c.row['tapped']=True
         await c.page.wait_for_function("(data)=>data.dir*(data.el.scrollTop-data.prev)>0",
                                        arg=dict(dir=direction,el=box,prev=before),timeout=timeout)
         c.step("Dotyk šipky posunul obsah správným směrem")
@@ -132,10 +179,26 @@ async def tap_scroll(c,button,direction,timeout):
         await arrow.dispose()
 
 
+def journal_text(text):
+    # Záznam může mít po načtení místo emoji obrázek a v novém profilu jiný čas.
+    return re.sub(r"[^\w+%-]+"," ",text.split("› Den ")[0]).strip()
+
+
 def find_control(screen,el):
+    if re.fullmatch(r'\["DIV","showLogDetail\(\d+\)"\]#0',el["key"]):
+        # Pořadí současně udělených úspěchů se mění. Nepoužívej samotný index.
+        title=journal_text(el["name"])
+        same=[it for it in screen["items"] if re.fullmatch(r"showLogDetail\(\d+\)",it["handler"])
+              and title and journal_text(it["name"])==title]
+        return same[0] if len(same)==1 else None
     direct=next((it for it in screen["items"] if it["key"]==el["key"]),None)
     if direct:
         return direct
+    if el["key"].startswith('["SUMMARY","Statistiky '):
+        # Po převodu ikon na obrázky mohou mezi ikonou a číslem přibýt mezery.
+        same=[it for it in screen["items"] if it["key"].startswith('["SUMMARY","Statistiky ')
+              and it["name"].replace(" ","")==el["name"].replace(" ","")]
+        return same[0] if len(same)==1 else None
     # Nový profil najme stejného společníka pod novým časovým ID.
     # Pouze pro přesun do kasáren připusť jedinou shodu typu, akce a jména.
     pattern=r"""\["BUTTON","garrisonCompanion\('([a-z0-9_]+)_\d{13}'\)"\]#0"""
@@ -186,6 +249,10 @@ async def prepare_toggle(c,match,name):
 async def walk(c, name, path, skip, children):
     p=c.page
     await prepare(c,"advanced")
+    if name=="char":
+        # Běžná kontrola úspěchů probíhá po 10 s. Sjednoť stav deníku už před
+        # prvním dotykem, aby se uprostřed průchodu nezměnily řádky ani počty.
+        await p.evaluate("()=>{checkAchievements();closeModal();renderGame();closeModal()}")
     await tab(c,name,False)
     screen=await p.evaluate(UI,dict(op='list'))
     if screen['modal']:
@@ -216,11 +283,20 @@ async def walk(c, name, path, skip, children):
         timeout=5500 if c.run.cfg.workers>=3 else 3500
         if match.get("scroll"):
             await tap_scroll(c,button,match["scroll"],timeout)
+            if i==len(path)-1:
+                c.row['tapped']=True
             await c.audit()
-            return
+            await p.wait_for_timeout(250)
+            previous=screen
+            screen=await p.evaluate(UI,dict(op='list'))
+            continue
         await button.evaluate("e=>e.scrollIntoView({block:'center',inline:'center',behavior:'instant'})",timeout=timeout)
         if match["handler"].strip().rstrip(";")=="performGameUpdate()":
             await manual_update(c,button,timeout)
+            return
+        rename=re.fullmatch(r"event\.stopPropagation\(\);\s*renameSettler\((\d+)\);?",match["handler"])
+        if rename and name=="base" and i==len(path)-1:
+            await rename_settler(c,button,int(rename[1]),timeout)
             return
         await button.tap(timeout=timeout)
         if i==len(path)-1:
@@ -228,6 +304,14 @@ async def walk(c, name, path, skip, children):
         if "setTimeout(showGuideModal" in match["handler"]:
             await p.wait_for_function("document.querySelector('#modal.show #modalContent details')",timeout=6000)
         await p.wait_for_timeout(330)
+        if match["handler"]=="confirmStartVacation()" and i==len(path)-1:
+            await vacation(c)
+            return
+        if match["handler"].startswith("showLogDetail("):
+            c.step("Ověření shody detailu s textem vybrané události")
+            body=await p.locator('#modal.show #modalContent').inner_text(timeout=timeout)
+            if journal_text(match["name"]) not in journal_text(body):
+                raise AssertionError("Detail deníku nepatří vybranému záznamu")
         moved=re.fullmatch(r"garrisonCompanion\('([a-z0-9_]+_\d{13})'\)",match["handler"])
         if moved:
             c.step("Najatý společník je v kasárnách právě jednou a opustil aktivní tým")

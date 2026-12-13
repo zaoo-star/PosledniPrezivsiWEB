@@ -343,6 +343,57 @@ class Testy(unittest.TestCase):
             self.assertEqual([v['name'] for v in p.evaluate(UI,dict(op="list"))["items"]],["Rozbalit","Dále"])
             b.close()
 
+    def test_dovolena_bez_zalozek(self):
+        import os
+        from beh import UI
+        from playwright.sync_api import Error, sync_playwright
+        with sync_playwright() as pw:
+            b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
+            p=b.new_page(offline=True)
+            p.set_content("""<main id="main"><button onclick="confirmEndVacation()">Vrátit se</button></main>
+                <script>window.state={confirmed:true,vacationMode:true}</script>""")
+            self.assertEqual(p.evaluate(UI,dict(op="list"))["items"][0]["handler"],"confirmEndVacation()")
+            p.evaluate("state.vacationMode=false")
+            with self.assertRaisesRegex(Error,"Chybí viditelné okno"):
+                p.evaluate(UI,dict(op="list"))
+            p.evaluate("state.vacationMode=true")
+            p.locator("button").evaluate("e=>e.remove()")
+            with self.assertRaisesRegex(Error,"Chybí viditelné okno"):
+                p.evaluate(UI,dict(op="list"))
+            b.close()
+
+    def test_denik_po_zmene_poradi(self):
+        from hloubka import find_control
+        def entry(n,label):
+            return dict(handler=f"showLogDetail({n})",key=f'["DIV","showLogDetail({n})"]#0',name=label)
+        old=entry(1,"🏆 Architekt (+400 XP) › Den 0, 22:35")
+        other=entry(1,"🏆 Architekt (+500 XP) › Den 0, 22:35")
+        new=entry(2,"Architekt (+400 XP) › Den 0, 23:09")
+        self.assertEqual(find_control(dict(items=[other,new]),old),new)
+        self.assertIsNone(find_control(dict(items=[other]),old))
+        self.assertIsNone(find_control(dict(items=[old,new]),old))
+
+    def test_jednorazove_jmeno_osadnika(self):
+        from unittest.mock import AsyncMock
+        from beh import Case
+        c=Case(None,dict(status="OK",notes=[],steps=[]))
+        def dialog():
+            return AsyncMock(type="prompt",message="Zadej nové jméno:",default_value="Pavel")
+        d=dialog()
+        c.settler_prompt=("Pavel","Lukáš")
+        asyncio.run(c.dialog(d))
+        d.accept.assert_awaited_once_with("  Lukáš  ")
+        d.dismiss.assert_not_awaited()
+        for field,value in [("default_value","Pavel"),("type","confirm"),("message","Pokračovat?"),("default_value","Jan")]:
+            if value!="Pavel":
+                c.settler_prompt=("Pavel","Lukáš")
+            d=dialog()
+            setattr(d,field,value)
+            asyncio.run(c.dialog(d))
+            d.dismiss.assert_awaited_once()
+            d.accept.assert_not_awaited()
+            self.assertIsNone(c.settler_prompt)
+
     def test_nestala_chyba(self):
         from unittest.mock import patch
         from beh import Case

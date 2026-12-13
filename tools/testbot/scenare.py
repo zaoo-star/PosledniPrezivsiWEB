@@ -624,13 +624,47 @@ async def dungeons(c):
     await p.locator(".depthCamp").first.wait_for()
 
 
+async def journal(c):
+    """Událost osady mezi dvěma záznamy hráče nesmí posunout podrobnosti."""
+    await prepare(c)
+    p=c.page
+    await p.evaluate("""()=>{
+        const now=Date.now();
+        window._logFilter='all';
+        state.log=[
+            {text:'Nález v bunkru',time:'Den 1, 08:04',timestamp:now-3000,category:'loot',details:{xp:17}},
+            {text:'Návrat domů',time:'Den 1, 08:06',timestamp:now-1000,category:'explore',details:{xp:29}}
+        ];
+        state.settlement.eventLog=[{day:1,name:'Osada',desc:'Oprava střechy',timestamp:now-2000}];
+        renderFull();
+    }""")
+    await tab(c,"char")
+    await c.check("Deník obsahuje událost osady bez odkazu na detail hráče",
+                  """[...document.querySelectorAll('#tabChar .ch2-log')].some(e=>
+                     e.textContent.includes('Oprava střechy')&&!e.hasAttribute('onclick'))""")
+    for mode in ("all","player"):
+        if mode=="player":
+            await c.tap("""#tabChar button[onclick^="window._logFilter='player'"]""")
+        for text,amount in [("Nález v bunkru",17),("Návrat domů",29)]:
+            c.step("Deník · "+mode+" · "+text)
+            await p.locator('#tabChar .ch2-log',has_text=text).tap()
+            body=await p.locator('#modal.show #modalContent').inner_text(timeout=3000)
+            if text not in body or f"+{amount} XP" not in body:
+                raise AssertionError("Detail nesouhlasí s vybraným řádkem deníku")
+            await c.tap('#modal.show button[onclick="closeModal()"]')
+    await c.tap("""#tabChar button[onclick^="window._logFilter='settlement'"]""")
+    await c.check("Filtr Osada neodkazuje na deník hráče",
+                  """!document.querySelector('#tabChar .ch2-log[onclick]') &&
+                     document.querySelector('#tabChar .ch2-log')?.textContent.includes('Oprava střechy')""")
+
+
 def scenarios():
     tests={
         "hrac":player,"bedny":partial(field,only_loot=True),
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
         "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vybava":equipment,
-        "urovne":progress,"odpocinek":rest,"sklad":storage,"sklad-vse":bulk_storage,"okna":windows_race,
+        "urovne":progress,"denik":journal,"odpocinek":rest,"sklad":storage,"sklad-vse":bulk_storage,"okna":windows_race,
         "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"nazev-osady":town_name,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
         "boss":dungeon_boss,"sestavy":groups,"podzemi-korist":dungeon_rewards,
