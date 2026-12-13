@@ -384,6 +384,19 @@ class Testy(unittest.TestCase):
             self.assertEqual(button.count(),0)
             b.close()
 
+    def test_spolecnik_po_opakovani(self):
+        from hloubka import find_control
+        def button(kind,stamp):
+            handler=f"garrisonCompanion('{kind}_{stamp}')"
+            return dict(key=json.dumps(["BUTTON",handler],separators=(',',':'))+"#0",name=kind,handler=handler)
+        old=button('trader_npc',1700000000000)
+        new=button('trader_npc',1700000000001)
+        other=button('cat',1700000000002)
+        self.assertIs(find_control(dict(items=[new,other]),old),new)
+        self.assertIsNone(find_control(dict(items=[other]),old))
+        self.assertIsNone(find_control(dict(items=[new,button('trader_npc',1700000000003)]),old))
+        self.assertIsNone(find_control(dict(items=[dict(new,name='jiný')]),old))
+
     def test_rozliseni_koristi(self):
         from scenare import classify_loot
         data={"review":["Kořist mimo běžný katalog · sklep · "+v for v in ("weapon","wood","neznama","antidote")]}

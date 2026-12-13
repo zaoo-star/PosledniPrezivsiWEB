@@ -132,6 +132,23 @@ async def tap_scroll(c,button,direction,timeout):
         await arrow.dispose()
 
 
+def find_control(screen,el):
+    direct=next((it for it in screen["items"] if it["key"]==el["key"]),None)
+    if direct:
+        return direct
+    # Nový profil najme stejného společníka pod novým časovým ID.
+    # Pouze pro přesun do kasáren připusť jedinou shodu typu, akce a jména.
+    pattern=r"""\["BUTTON","garrisonCompanion\('([a-z0-9_]+)_\d{13}'\)"\]#0"""
+    old=re.fullmatch(pattern,el["key"])
+    if not old:
+        return None
+    same=[it for it in screen["items"]
+          if re.fullmatch(r"garrisonCompanion\('"+re.escape(old[1])+r"_\d{13}'\)",it["handler"] or "")]
+    if len(same)==1 and same[0]["name"]==el["name"]:
+        return same[0]
+    return None
+
+
 async def prepare_toggle(c,match,name):
     """Opakovaný dotyk aktivní volby nic nezmění. Nejdřív ověř změnu opačným směrem."""
     p=c.page
@@ -144,6 +161,10 @@ async def prepare_toggle(c,match,name):
         c.step("Před kontrolou volby Vše zobrazit hráčův deník")
         await p.locator("""button[onclick^="window._logFilter='player'"]""").first.tap()
         await p.wait_for_function("window._logFilter==='player'")
+    elif name=="inv" and handler=="setBulkFilter('all')" and await p.evaluate("(state._bulkFilter||'all')==='all'"):
+        c.step("Před opětovným zobrazením celé výbavy vybrat spotřební předměty")
+        await c.tap('''button[onclick="setBulkFilter('consumables')"]''')
+        await c.check("Použit filtr spotřebních předmětů","state._bulkFilter==='consumables'")
     elif handler.startswith("window._storageTab="):
         target="base" if "'base'" in handler else "player"
         if await p.evaluate("window._storageTab||'base'")==target:
@@ -183,7 +204,7 @@ async def walk(c, name, path, skip, children):
             if poll:
                 await p.wait_for_timeout(175)
                 screen=await p.evaluate(UI,dict(op='list'))
-            match=next((it for it in screen["items"] if it["key"]==el["key"]),None)
+            match=find_control(screen,el)
             if match and screen["modal"]==el["modal"]:
                 break
         if not match or screen["modal"]!=el["modal"] or reason(match,skip):
@@ -207,11 +228,26 @@ async def walk(c, name, path, skip, children):
         if "setTimeout(showGuideModal" in match["handler"]:
             await p.wait_for_function("document.querySelector('#modal.show #modalContent details')",timeout=6000)
         await p.wait_for_timeout(330)
+        moved=re.fullmatch(r"garrisonCompanion\('([a-z0-9_]+_\d{13})'\)",match["handler"])
+        if moved:
+            c.step("Najatý společník je v kasárnách právě jednou a opustil aktivní tým")
+            if not await p.evaluate("""id=>(state.settlement.garrison||[]).filter(x=>x.uniqueId===id).length===1
+                                     && !state.companions.some(x=>x.uniqueId===id)""",moved[1]):
+                raise AssertionError("Nesouhlasí přesun společníka do kasáren")
+            c.step("Společník je uložen v kasárnách i po načtení uloženého stavu")
+            if not await p.evaluate("""id=>{
+                const saved=JSON.parse(localStorage.getItem('survival_hero_save'));
+                return saved?.settlement?.garrison?.filter(x=>x.uniqueId===id).length===1
+                    && !saved.companions.some(x=>x.uniqueId===id);
+            }""",moved[1]):
+                raise AssertionError("Společník chybí v uloženém stavu nebo se vyskytuje dvakrát")
         if match["handler"].startswith("window._craftAmount=Math.max(1,"):
             await c.check("Množství neklesne pod jeden kus",
                           "window._craftAmount===1 && document.getElementById('craftAmountDisplay').textContent==='1x'")
         if match["handler"].startswith("window._logFilter='all'"):
             await c.check("Všechny záznamy deníku jsou opět zapnuté","window._logFilter==='all'")
+        if match["handler"]=="setBulkFilter('all')":
+            await c.check("Výbava ukazuje všechny předměty","state._bulkFilter==='all' && document.querySelectorAll('#bulkActionsScroll button').length>0")
         if match["handler"].startswith("window._storageTab="):
             target="base" if "'base'" in match["handler"] else "player"
             if await p.evaluate("window._storageTab")!=target:
