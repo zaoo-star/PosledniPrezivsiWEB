@@ -93108,6 +93108,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             const lvl = (typeof DUNGEON_FLOORS !== 'undefined' && id) ? DUNGEON_FLOORS[id]?.level : null;
             return !!(state.dungeon?.active && lvl && lvl <= 5);
         }
+        const PLAYER_LVL_DMG_SHARE = 1; // [v7.90] jak velkou část růstu nepřátel dostane útok hráče
         function startCombatWithGroup(enemyGroup, combatType = 'normal', skipPreCombat = false) {
             try { if (typeof _unequipAnimalGuns === 'function') _unequipAnimalGuns(); } catch (e) {}
             console.log('⚔️ startCombatWithGroup called with', enemyGroup?.length || 0, 'enemies, type:', combatType);
@@ -93335,6 +93336,9 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     const lateLevels = Math.max(0, playerLevel - 15); // level 16+
                     levelScaling = 1 + earlyLevels * 0.06 + midLevels * 0.08 + lateLevels * 0.06;
                 }
+                // [v7.90] Hráč drží krok s nepřáteli: útok hráče roste stejným tempem jako síla nepřátel
+                // (bez denního bonusu). Dřív nepřátelé sílili a hráč jen o +2 za bod síly → na lvl 18 přes 50 ran na Nájezdníka.
+                let _playerLvlDmg = 1 + (levelScaling - 1) * PLAYER_LVL_DMG_SHARE;
                 
                 // Day scaling: nepřátelé jsou silnější po 30 dnech
                 const dayBonus = Math.min(0.3, (state.time.days || 0) * 0.01); // max +30%
@@ -93345,6 +93349,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 const _skipLevelScaling = ['dungeon', 'horde', 'abyss'].includes(combatType);
                 if (_skipLevelScaling) {
                     levelScaling = 1.0; // Ponechej jen day bonus bez level scalingu
+                    _playerLvlDmg = 1; // dungeon/horda/propast mají vlastní obtížnost → bez bonusu
                     // Day bonus stále platí — je to globální "svět je těžší" efekt
                     levelScaling = 1 + dayBonus;
                 }
@@ -94067,6 +94072,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     burstModeActive: state.preferBurst === true && state.equipped?.weapon?.burstFire ? true : false, // 🆕 [v6.3.1] Persist mezi souboji
                     isVillageRaid: combatType === 'settlement_raid',
                     isDungeon: combatType === 'dungeon',
+                    playerLvlDmg: _playerLvlDmg, // [v7.90]
                     formation: selectedFormation,
                     combatModifier: combatModifier,
                     isAmbush: isAmbush,
@@ -97468,6 +97474,8 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             if (attacker.isPlayer && typeof calculateDamage === 'function') {
                 damage = calculateDamage();
                 attacker.damage = damage; // Uložit zpět pro konzistenci (UI, AI)
+                // [v7.90] násobič útoku podle levelu (jen na nepřátele v bojích se škálováním podle levelu)
+                if (target.team === 'enemy' && cs.playerLvlDmg > 1) damage = Math.floor(damage * cs.playerLvlDmg);
             } else if (attacker.isCompanion && attacker.companionId && typeof getCompanionStat === 'function') {
                 const _liveComp = (state.companions || []).find(c => c.uniqueId === attacker.companionId || c.id === attacker.companionId);
                 if (_liveComp) {
@@ -100239,7 +100247,9 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     if (damage < 1) damage = 1;
                     console.log('🥊 Bez munice: weapon damage strhnuto, melee dmg=', damage);
                 }
-                
+                // [v7.90] násobič útoku podle levelu (jen na nepřátele v bojích se škálováním podle levelu)
+                if (target.team === 'enemy' && cs.playerLvlDmg > 1) damage = Math.floor(damage * cs.playerLvlDmg);
+
                 // 🆕 [v6.3 - Filla14cz fix] BURST FIRE v hex combatu (Titanovo Dělo, Gatling, atd.)
                 // Předtím burst fungovalo JEN v classic combat — hex grid combat ho ignoroval
                 if (weapon?.burstFire && cs.burstModeActive && weapon.ammoType) {
@@ -102433,6 +102443,12 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             // postavy, jejichž obrázek je pod prstem (vyčnívají nad své pole)
             const hits = alive.filter(u => { const c = G.center(u.x, u.y), h = _cv2Height(u, c.cw), fy = c.y + c.rh * 0.28; return Math.abs(px - c.x) < h * 0.36 && py < fy + 4 && py > fy - h * 0.95; });
             if (cell && !inCell && cs.selectedAction === 'move' && (cs.validMoves || []).some(m => m.x === cell.x && m.y === cell.y)) { clickCell(cell.x, cell.y); return; }
+            // [v7.89] prázdné pole: obrázek SPOJENCE, který do něj přesahuje, klik nebere (hlášení Paulli:
+            // „na prázdné políčko mi píše, že je obsazeno spojencem“). Přednost má jen nepřítel / platný cíl.
+            if (cell && !inCell) {
+                const foe = hits.find(u => targets.has(u)) || hits.find(u => u.team === 'enemy');
+                clickCell(foe ? foe.x : cell.x, foe ? foe.y : cell.y); return;
+            }
             let pick = null;
             if (inCell && (targets.has(inCell) || inCell.team === 'enemy' || !hits.length)) pick = inCell;
             if (!pick && hits.length) pick = hits.find(u => targets.has(u)) || hits.find(u => u.team === 'enemy') || hits.sort((a, b) => b.y - a.y)[0];
