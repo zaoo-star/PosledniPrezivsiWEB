@@ -507,9 +507,128 @@ async def town_name(c):
     c.step("Potvrzen přesný název včetně diakritiky a uvozovek")
 
 
+# Kontrola přímo vykreslených obrázků a stylů. Samotná existence souborů
+# v katalogu nezachytí starou ikonu ani tlačítko bez společného rámečku.
+ART_AUDIT = r"""async tab => {
+    const bad = [];
+    const panel = document.querySelector('#tab'+tab[0].toUpperCase()+tab.slice(1));
+    if (!panel) return ['Chybí záložka '+tab];
+    await document.fonts.ready;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const assets = async (container, selector, min, unique=false)=>{
+        const imgs = [...container.querySelectorAll(selector)];
+        if (imgs.length<min) bad.push(selector+' · obrázků '+imgs.length+', očekáváno alespoň '+min);
+        if (unique && new Set(imgs.map(img=>img.src)).size!==imgs.length) bad.push(selector+' · opakující se ilustrace');
+        await Promise.all(imgs.map(async img=>{
+            const src=img.getAttribute('src')||'';
+            if (!src || src.includes('img/ui/i_')) bad.push(selector+' · stará nebo prázdná ikona '+src);
+            try { await img.decode(); }
+            catch { if(img.isConnected)bad.push(selector+' · nelze zobrazit '+src); }
+        }));
+    };
+    if (tab==='base') {
+        await assets(panel,'.st2-res .st2-r>img',4,true);
+        await assets(panel,'.rez-open img',1);
+        await assets(panel,'.st2-actions button img',8);
+        const main=panel.querySelector('.rez-open');
+        const buttons=[...panel.querySelectorAll('.st2-actions button')];
+        if (!main || buttons.length<8) bad.push('Chybí ovládání osady');
+        else {
+            const frame=getComputedStyle(main).borderImageSource;
+            if (frame==='none'||buttons.some(b=>getComputedStyle(b).borderImageSource!==frame))
+                bad.push('Rám tlačítka Přehled osady a akce osady se liší');
+            if (main.getBoundingClientRect().height<44) bad.push('Malá dotyková plocha u přehledu osady');
+        }
+        for(const el of panel.querySelectorAll('.st2-actions button,.st2-r,.rez-open')){
+            if(el.scrollWidth>el.clientWidth+2||el.scrollHeight>el.clientHeight+2)
+                bad.push('Přetečení prvku v osadě · '+el.innerText.slice(0,40));
+        }
+    }
+    if (tab==='char') await assets(panel,'.ch2-stat>img',4,true);
+    if (tab==='craft') {
+        await assets(panel,'.cr2-sec>img',2,true);
+        await assets(panel,'.cr2-res>span>i>img',panel.querySelectorAll('.cr2-res>span').length||1);
+    }
+    if (tab==='inv') await assets(panel,'.inv2-res .ri img',panel.querySelectorAll('.inv2-res .ri').length||1);
+    if (tab==='map') {
+        await assets(document,'#statusBars .pp-meter-art',6,true);
+        const known=panel.querySelectorAll('.wm-known');
+        if(!known.length || [...known].some(e=>!e.querySelector('.pp-place')&&!e.querySelector('.map-plr')))
+            bad.push('Chybí obrázek objevené lokace');
+        if(panel.querySelector('.wm-unknown .pp-place')) bad.push('Neznámé místo odhaluje svou ilustraci');
+        const mark=panel.querySelector('.wm-known .pp-place');
+        if (mark) {
+            const src=getComputedStyle(mark).backgroundImage.match(/url\(["']?([^"')]+)/)?.[1];
+            if (!src) bad.push('Mapě chybí podklad');
+            else {
+                const img=new Image();
+                img.src=src;
+                try { await img.decode(); } catch { bad.push('Atlas mapy se nenačetl'); }
+            }
+        }
+    }
+    return bad;
+}"""
+
+
+async def turn_timers(c):
+    # V jednom izolovaném profilu zachytíme 900ms časovače. Po dobu zkoušky
+    # skutečný posun tahu pouze počítáme, aby každý hraniční stav šel zopakovat.
+    c.step("Opožděný tah společníka a nepřítele · konec, nový boj, kolo a dvojí dokončení")
+    failures=await c.page.evaluate("""() => {
+ const saved={cs:window.combatState,render:renderHeroesCombatUI,act:useAction,delay:window.setTimeout,complain:console.error};
+ const failures=[];
+ try {
+  for(const [name,fn] of [['společník',_finishCompanionTurn],['nepřítel',_finishAITurn]]){
+   for(const event of ['běžný tah','konec','nový boj','další tah','další kolo','dvojí spuštění']){
+    const unit={name:'Zkouška',alive:true,hp:10,maxHp:10,actionsLeft:2};
+    const cs={round:1,currentTurnIndex:0,turnOrder:[unit,{}],_turnLocked:true,log:[]};
+    const timers=[],actions=[],errors=[];
+    window.combatState=cs;
+    renderHeroesCombatUI=()=>{};
+    window.setTimeout=(f,ms)=>{if(ms!==900)throw Error('Neočekávané čekání');timers.push(f)};
+    console.error=e=>errors.push(String(e));
+    useAction=(who,n)=>{actions.push(who===unit&&n===0);window.combatState.currentTurnIndex++};
+    fn(unit,1,false);
+    if(event==='dvojí spuštění')fn(unit,1,false);
+    if(event==='konec')window.combatState=null;
+    if(event==='nový boj')window.combatState={...cs,turnOrder:[{},{}]};
+    if(event==='další tah')cs.currentTurnIndex++;
+    if(event==='další kolo')cs.round++;
+    const active=event==='běžný tah'||event==='dvojí spuštění';
+    if(unit.actionsLeft!==0||!cs._turnLocked||!timers.length)failures.push(name+' · příprava · '+event);
+    for(const f of timers)f();
+    if(errors.length||actions.length!==Number(active)||actions.some(ok=>!ok)||!!window.combatState&&window.combatState._turnLocked===active)failures.push(name+' · '+event+' · posunů '+actions.length+' · chyb '+errors.length);
+   }
+  }
+ } finally {
+  window.combatState=saved.cs;
+  renderHeroesCombatUI=saved.render;
+  useAction=saved.act;
+  window.setTimeout=saved.delay;
+  console.error=saved.complain;
+ }
+ return failures
+}""")
+    if failures:
+        raise AssertionError(" / ".join(failures))
+
+
 async def town(c):
     await prepare(c,"advanced")
     await tab(c,'base')
+    p=c.page
+    c.step("Osada · přehled a detail musí zobrazit stejnou morálku i při nule")
+    for value in (0,100):
+        await p.evaluate("value=>{state.settlement.morale=value; renderFull(); return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))}",value)
+        actual=await p.locator('.st2-res [onclick="showSettlementMoraleInfo()"] b').inner_text()
+        if actual.strip()!=f'{value}%':
+            raise AssertionError(f"Morálka {value} % se zobrazuje jako {actual}")
+        await c.tap('.st2-res [onclick="showSettlementMoraleInfo()"]')
+        detail=await p.locator('#modal.show #modalContent .st2-large + div').inner_text()
+        if detail.strip()!=f'{value}%':
+            raise AssertionError(f"Detail morálky {value} % ukazuje {detail}")
+        await p.evaluate("closeModal()")
     await c.tap('.rez-open')
     f=c.page.frame_locator('.rez-town iframe')
     c.step("Osada · přijetí stavu a vykreslení přehledu")
@@ -590,6 +709,9 @@ async def mobile(c):
         try:
             if key in TABS:
                 await tab(c,key)
+                c.step("Obrázky a rozložení · "+key)
+                for issue in await p.evaluate(ART_AUDIT,key):
+                    c.note("CHYBA",issue)
             else:
                 c.step("Okno "+key)
                 await p.evaluate("closeModal()")
@@ -725,7 +847,7 @@ def scenarios():
         "urovne":progress,"denik":journal,"odpocinek":rest,"sklad":storage,"sklad-vse":bulk_storage,"okna":windows_race,
         "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"nazev-osady":town_name,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
-        "boss":dungeon_boss,"sestavy":groups,"podzemi-korist":dungeon_rewards,
+        "boss":dungeon_boss,"sestavy":groups,"dobeh-tahu":turn_timers,"podzemi-korist":dungeon_rewards,
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:

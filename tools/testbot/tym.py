@@ -9,7 +9,7 @@ from dataclasses import dataclass
 ROLES = {
     "hrac": ("Běžný hráč", ("hrac",)),
     "cesty": ("Mapa a cestování", ("map","cesta","zruseni")),
-    "boj": ("Boj a nepřátelé", ("pruzkum-boj","sestavy")),
+    "boj": ("Boj a nepřátelé", ("pruzkum-boj","sestavy","dobeh-tahu")),
     "pruzkum": ("Průzkum a kořist", ("bedny",)),
     "podzemi": ("Podzemí a bossové", ("boss","propast","podzemi-*")),
     "inventar": ("Výbava a postava", ("inv","char","vybava","urovne","denik")),

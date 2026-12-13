@@ -220,6 +220,13 @@ async def prepare_toggle(c,match,name):
         c.step("Před kontrolou volby Vše přepnout na jinou kategorii")
         await p.locator('button.cr2-cat:not(.on)[onclick^="filterCraft("]').first.tap()
         await p.wait_for_function("state.craftFilter && state.craftFilter!=='all'")
+    elif name=="craft" and handler.startswith("state.craftSection="):
+        target=control_locator(p,match,False)
+        if await target.evaluate("e=>e.classList.contains('on')"):
+            c.step("Nejprve otevřít druhou část výroby")
+            await p.locator('#tabCraft button.cr2-sec:not(.on)').first.tap()
+            await p.wait_for_function("""handler=>document.querySelector('#tabCraft .cr2-sec.on')?.getAttribute('onclick')!==handler
+                && !!document.querySelector('#tabCraft .cr2-sec.on')""",arg=handler)
     elif name=="char" and handler.startswith("window._logFilter='all'"):
         c.step("Před kontrolou volby Vše zobrazit hráčův deník")
         await p.locator("""button[onclick^="window._logFilter='player'"]""").first.tap()
@@ -339,6 +346,10 @@ async def walk(c, name, path, skip, children):
         if match["handler"].startswith("switchQuestTab("):
             if not await button.evaluate("e=>e.classList.contains('active')"):
                 raise AssertionError("Po dotyku není záložka úkolů aktivní")
+        if name=="craft" and match["handler"].startswith("state.craftSection="):
+            expected="road" if "'road'" in match["handler"] else "shop"
+            if await p.evaluate("state.craftSection")!=expected or not await button.evaluate("e=>e.classList.contains('on')"):
+                raise AssertionError("Po přepnutí výroby nesouhlasí obsah a vybraná část")
         if match["handler"]=="filterCraft('all')" and name=="craft":
             await c.check("Karta Vše je po přepnutí znovu aktivní",
                           '''state.craftFilter==='all' && document.querySelector("button.cr2-cat.on")?.getAttribute("onclick")==="filterCraft('all')"''')
