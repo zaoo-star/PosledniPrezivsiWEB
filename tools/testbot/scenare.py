@@ -546,6 +546,8 @@ def scenarios():
     for w,h in SCREENS:
         out[f"mobil-{w}"]=(mobile,(w,h))
         out[f"podzemi-{w}"]=(dungeons,(w,h))
+    from souboje import scenarios as fights   # role „souboje“: boje do konce, párové kombinace
+    out.update(fights())
     return out
 
 

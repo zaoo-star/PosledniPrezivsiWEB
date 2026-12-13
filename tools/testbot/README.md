@@ -10,7 +10,7 @@ Pokud chceš podklady z aktuálně nasazené verze, spusť z kořene repozitář
 
 ## Rozdělení práce
 
-Koordinátor střídá 12 specializací a jednoho běžného hráče. Jakmile se profil uvolní, přebírá další úlohu. I několik cest ze stejné nabídky může běžet souběžně. Každý případ má vlastní úložiště a vlastní postavu. Uvnitř jedné cesty zůstávají všechny kroky ve správném pořadí.
+Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se profil uvolní, přebírá další úlohu. I několik cest ze stejné nabídky může běžet souběžně. Každý případ má vlastní úložiště a vlastní postavu. Uvnitř jedné cesty zůstávají všechny kroky ve správném pořadí.
 
 | Přepínač pro --bot | Co zkouší |
 | --- | --- |
@@ -27,6 +27,7 @@ Koordinátor střídá 12 specializací a jednoho běžného hráče. Jakmile se
 | grafika | Mobilní zobrazení a katalog obsahu |
 | ulozeni | Vytvoření postavy, obnovení cesty a opakované přesuny zásob |
 | hranice | Nedostatek peněz, překryvy oken a dvojí dokončení odpočinku |
+| souboje | Boje dohrané do konce: párové kombinace zbraní, typů boje, společníků, vzhledu a zásahů (reload, skrytí aplikace, výměna zbraně…) |
 
 - Počet souběžných profilů upravíš přes `--workers 1` až `--workers 6`. Výchozí hodnota odpovídá polovině dostupných logických procesorů zaokrouhlené dolů, nejméně jednomu a nejvýše šesti. Na vytíženém počítači zkus dva profily. Vyšší počet může prodlužovat odezvy nebo způsobit časové limity.
 - Při chybě nebo podezřelém výsledku se stejný postup standardně jednou zopakuje v čistém profilu. `--retry 0` opakování vypne, `--retry 2` umožní nejvýše dva další pokusy. Při shodě bot skončí dřív. Původní výsledek zůstává v přehledu i po úspěšném opakování. Výsledek „opakováno“ znamená shodné hlášení a sám neurčuje příčinu.

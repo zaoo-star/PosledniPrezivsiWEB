@@ -245,7 +245,7 @@ class Testy(unittest.TestCase):
     def test_role(self):
         from tym import ROLES, owner
         from scenare import scenarios
-        self.assertEqual(len(ROLES),13)
+        self.assertEqual(len(ROLES),14)
         self.assertEqual({owner(k) for k in [*scenarios(),*dict(TABS)]},set(ROLES))
         cfg=options(["--root",str(self.root),"--out",str(self.root/"role"),"--bot","hrac,online","--workers","2","--retry","0"],dict(TABS))
         self.assertEqual(set(cfg.only),{"hrac","multiplayer"})

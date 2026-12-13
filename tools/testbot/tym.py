@@ -20,6 +20,7 @@ ROLES = {
     "grafika": ("Grafika a mobil", ("mobil-*","katalog")),
     "ulozeni": ("Ukládání a obnova", ("start","ulozena-cesta","dlouhy-sklad")),
     "hranice": ("Nestandardní situace", ("okna","bez-penez","odpocinek")),
+    "souboje": ("Boje do konce a kombinace", ("souboj-*",)),
 }
 
 
@@ -142,6 +143,8 @@ class Coordinator:
                 seconds=240
             elif job.name.startswith("mobil-") or job.name=="katalog":
                 seconds=180
+            elif job.name.startswith("souboj-"):
+                seconds=280
         row=await run.case(job.name,routine,size=size,path=list(job.path),seconds=seconds,
                            role=job.role,slot=slot,retries=0 if job.replay else self.config.retry)
         if tab:
