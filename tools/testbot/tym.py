@@ -14,7 +14,7 @@ ROLES = {
     "podzemi": ("Podzemí a bossové", ("boss","propast","podzemi-*")),
     "inventar": ("Výbava a postava", ("inv","char","vybava","urovne")),
     "obchod": ("Výroba a obchod", ("craft","obchod","prodej","vyroba")),
-    "osada": ("Osada a sklad", ("base","osada","sklad")),
+    "osada": ("Osada a sklad", ("base","osada","nazev-osady","sklad")),
     "druzina": ("Společníci a úkoly", ("odmitnuti","odlozeni","ukoly")),
     "online": ("Online rozhraní", ("multiplayer",)),
     "grafika": ("Grafika a mobil", ("mobil-*","katalog")),

@@ -386,6 +386,33 @@ async def quests(c):
         await c.layout(True)
 
 
+async def town_name(c):
+    await prepare(c,"advanced")
+    await tab(c,'base')
+    p=c.page
+    selector='[onclick="renameSettlement()"]'
+    confirm='[onclick="confirmRenameSettlement()"]'
+    field=p.locator('#settlementNameInput')
+    before=await p.evaluate("state.settlement.name||''")
+    await c.tap(selector)
+    await field.fill('    ')
+    await c.tap(confirm)
+    await c.check("Prázdný název vyvolá srozumitelné upozornění",
+                  """document.querySelector('#settlementNameError:not([hidden])')?.textContent.trim()
+                  && document.querySelector('#settlementNameInput')?.getAttribute('aria-invalid')==='true'""")
+    if await p.evaluate("state.settlement.name||''")!=before:
+        raise AssertionError("Prázdný údaj přepsal název osady")
+    name='Údolí "7" & A'
+    await field.fill(' '+name+' ')
+    await c.tap(confirm)
+    await p.evaluate("closeModal()")
+    await tab(c,'base')
+    await c.tap(selector)
+    if await field.input_value()!=name or await p.evaluate("state.settlement.name")!=name:
+        raise AssertionError("Název osady se při opětovném otevření změnil")
+    c.step("Potvrzen přesný název včetně diakritiky a uvozovek")
+
+
 async def town(c):
     await prepare(c,"advanced")
     await tab(c,'base')
@@ -568,7 +595,7 @@ def scenarios():
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
         "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vybava":equipment,
         "urovne":progress,"odpocinek":rest,"sklad":storage,"okna":windows_race,
-        "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"katalog":catalogue,
+        "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"nazev-osady":town_name,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
         "boss":dungeon_boss,"sestavy":groups,"podzemi-korist":dungeon_rewards,
     }

@@ -205,6 +205,38 @@ class Testy(unittest.TestCase):
             self.assertEqual(cache.slots,3)
         asyncio.run(run())
 
+    def test_ukonceny_profil(self):
+        from unittest.mock import AsyncMock, patch
+        from beh import Case, PlaywrightError
+        from zdroj import Cache
+        async def run():
+            cache=Cache(self.root)
+            path=cache.base/"img/zpozdeny.webp"
+            with patch("zdroj.read_static",return_value=b"data") as read:
+                await cache.get(path,active=lambda: False)
+                read.assert_not_called()
+                self.assertFalse(path.exists())
+                await cache.get(path,active=lambda: True)
+                read.assert_called_once()
+            row=dict(status="OK",notes=[])
+            case=Case(None,row)
+            route=AsyncMock()
+            async def close_before_reply(route):
+                case.closing=True
+                raise PlaywrightError("Route.fulfill: collected")
+            case.serve=close_before_reply
+            await case.route(route)
+            self.assertEqual(row["status"],"OK")
+            route.abort.assert_awaited_once_with("blockedbyclient")
+            route.reset_mock()
+            case.closing=False
+            case.serve=AsyncMock(side_effect=PlaywrightError("Route.fulfill: collected"))
+            await case.route(route)
+            self.assertEqual(row["status"],"NEÚPLNÉ")
+            route.abort.assert_awaited_once()
+            self.assertTrue(row["transport_error"])
+        asyncio.run(run())
+
     def test_web_cache(self):
         from unittest.mock import patch
         from hloubka import run_web
@@ -343,6 +375,11 @@ class Testy(unittest.TestCase):
             button.tap(timeout=2500)
             self.assertEqual(p.evaluate("window.pocet"),1)
             self.assertEqual(control_locator(p,item,True).count(),0)
+            button.evaluate("e=>e.textContent='📘 Průvodce'")
+            self.assertEqual(button.count(),1)
+            button.evaluate("e=>e.textContent='📘 Jiná volba'")
+            self.assertEqual(button.count(),0)
+            p.locator('button').evaluate("e=>e.textContent='Průvodce'")
             button.evaluate("e=>e.disabled=true")
             self.assertEqual(button.count(),0)
             b.close()

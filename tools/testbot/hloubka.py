@@ -82,6 +82,81 @@ def candidates(run, skip, name, path, screen, previous=None, *, count=True):
     return out
 
 
+async def manual_update(c,button,timeout):
+    """Potvrzení aktualizace záměrně ukončí původní dokument. Ověř nové načtení i stav."""
+    p=c.page
+    c.step("Aktualizace hry a návrat k uložené postavě")
+    # Nepřevedenému uloženému stavu hra při prvním načtení jednou doplní knihu a spacák.
+    snapshot="""migrate => {
+        const inventory=state.inv.map(x=>[x.id,x.count||1]);
+        if (migrate) {
+            for (const [id,given] of [['lore_1',state.firstLoreGiven],['sleeping_bag',state.sleepingBagMigrated]])
+                if (!given && !inventory.some(([key])=>key===id)) inventory.push([id,1]);
+        }
+        return {name:state.char.name, classId:state.char.classId, inventory:inventory.sort(), money:state.money};
+    }"""
+    expected=await p.evaluate(snapshot,True)
+    url=p.url
+    await button.tap(timeout=timeout)
+    c.row["tapped"]=True
+    await p.wait_for_url(lambda new: new!=url,wait_until="domcontentloaded",timeout=22000)
+    await p.wait_for_function("typeof state!=='undefined' && state.confirmed && document.querySelector('#nav [data-tab]')",timeout=24000)
+    await p.wait_for_timeout(1400)
+    await c.check("Verze v adrese odpovídá provedené aktualizaci",
+                  """() => {const t=Number(localStorage.getItem('lastManualUpdate'));
+                     const v=parseInt(new URL(location.href).searchParams.get('v'),36);
+                     return t>0 && v>=t && v-t<60000}""")
+    actual=await p.evaluate(snapshot,False)
+    changed=[key for key in expected if expected[key]!=actual[key]]
+    if changed:
+        raise AssertionError("Po aktualizaci se změnilo "+", ".join(changed))
+    c.step("Zachována postava, inventář a peníze")
+    await c.layout()
+
+
+async def tap_scroll(c,button,direction,timeout):
+    # Posun do středu by skryl přichycenou šipku ještě před dotykem.
+    arrow=await button.element_handle(timeout=timeout)
+    box=None
+    try:
+        box=await arrow.evaluate_handle("e=>e.parentElement.parentElement")
+        before=await box.evaluate("e=>e.scrollTop")
+        await arrow.tap(timeout=timeout)
+        c.row['tapped']=True
+        await c.page.wait_for_function("(data)=>data.dir*(data.el.scrollTop-data.prev)>0",
+                                       arg=dict(dir=direction,el=box,prev=before),timeout=timeout)
+        c.step("Dotyk šipky posunul obsah správným směrem")
+    finally:
+        if box is not None:
+            await box.dispose()
+        await arrow.dispose()
+
+
+async def prepare_toggle(c,match,name):
+    """Opakovaný dotyk aktivní volby nic nezmění. Nejdřív ověř změnu opačným směrem."""
+    p=c.page
+    handler=match["handler"]
+    if name=="craft" and handler=="filterCraft('all')" and await p.evaluate("(state.craftFilter||'all')==='all'"):
+        c.step("Před kontrolou volby Vše přepnout na jinou kategorii")
+        await p.locator('button.cr2-cat:not(.on)[onclick^="filterCraft("]').first.tap()
+        await p.wait_for_function("state.craftFilter && state.craftFilter!=='all'")
+    elif name=="char" and handler.startswith("window._logFilter='all'"):
+        c.step("Před kontrolou volby Vše zobrazit hráčův deník")
+        await p.locator("""button[onclick^="window._logFilter='player'"]""").first.tap()
+        await p.wait_for_function("window._logFilter==='player'")
+    elif handler.startswith("switchQuestTab("):
+        target=control_locator(p,match,True)
+        if await target.evaluate("e=>e.classList.contains('active')"):
+            c.step("Zkontrolovat přepnutí na jinou záložku úkolů")
+            await p.locator('#modal.show .quest-tab:not(.active):visible').first.tap()
+            await p.wait_for_timeout(150)
+    elif name=="craft" and handler.startswith("window._craftAmount=Math.max(1,"):
+        c.step("Před snížením množství nejdřív přidat jeden kus")
+        await p.locator("""#modal.show button[onclick^="window._craftAmount=Math.min("][onclick*="+1);"]""").first.tap()
+        await c.check("Počet i popisek ukazují dva kusy",
+                      "window._craftAmount===2 && document.getElementById('craftAmountDisplay').textContent==='2x'")
+
+
 async def walk(c, name, path, skip, children):
     p=c.page
     await prepare(c,"advanced")
@@ -97,18 +172,47 @@ async def walk(c, name, path, skip, children):
         return
     for i, el in enumerate(path):
         c.step(" → ".join(x["name"] for x in path[:i+1]))
-        match=next((it for it in screen["items"] if it["key"]==el["key"]),None)
+        # Okna průvodce i šipky přibývají se zpožděním. Počkej na
+        # přesný klíč a typ okna, nikdy nenahrazuj chybějící tlačítko jiným.
+        for poll in range(11):
+            if poll:
+                await p.wait_for_timeout(175)
+                screen=await p.evaluate(UI,dict(op='list'))
+            match=next((it for it in screen["items"] if it["key"]==el["key"]),None)
+            if match and screen["modal"]==el["modal"]:
+                break
         if not match or screen["modal"]!=el["modal"] or reason(match,skip):
             c.note('NEÚPLNÉ',c.last+" · prvek zmizel, je zakázaný nebo v jiném okně")
             return
+        await prepare_toggle(c,match,name)
         before=await p.evaluate(UI,dict(op='stamp'))
         button=control_locator(p,match,screen["modal"])
         timeout=5500 if c.run.cfg.workers>=3 else 3500
+        if match.get("scroll"):
+            await tap_scroll(c,button,match["scroll"],timeout)
+            await c.audit()
+            return
         await button.evaluate("e=>e.scrollIntoView({block:'center',inline:'center',behavior:'instant'})",timeout=timeout)
+        if match["handler"].strip().rstrip(";")=="performGameUpdate()":
+            await manual_update(c,button,timeout)
+            return
         await button.tap(timeout=timeout)
         if i==len(path)-1:
             c.row['tapped']=True
+        if "setTimeout(showGuideModal" in match["handler"]:
+            await p.wait_for_function("document.querySelector('#modal.show #modalContent details')",timeout=6000)
         await p.wait_for_timeout(330)
+        if match["handler"].startswith("window._craftAmount=Math.max(1,"):
+            await c.check("Množství neklesne pod jeden kus",
+                          "window._craftAmount===1 && document.getElementById('craftAmountDisplay').textContent==='1x'")
+        if match["handler"].startswith("window._logFilter='all'"):
+            await c.check("Všechny záznamy deníku jsou opět zapnuté","window._logFilter==='all'")
+        if match["handler"].startswith("switchQuestTab("):
+            if not await button.evaluate("e=>e.classList.contains('active')"):
+                raise AssertionError("Po dotyku není záložka úkolů aktivní")
+        if match["handler"]=="filterCraft('all')" and name=="craft":
+            await c.check("Karta Vše je po přepnutí znovu aktivní",
+                          '''state.craftFilter==='all' && document.querySelector("button.cr2-cat.on")?.getAttribute("onclick")==="filterCraft('all')"''')
         if await p.evaluate(UI,dict(op='stamp'))==before:
             await p.wait_for_timeout(540)
             if await p.evaluate(UI,dict(op='stamp'))==before:

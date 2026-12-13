@@ -6,6 +6,7 @@ import time
 from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from playwright.async_api import Error as PlaywrightError
 from prehled import render
 from tym import fingerprint, overview
 from zdroj import GAME_URL, ALLOWED
@@ -151,7 +152,7 @@ class Run:
         self.active[slot]=dict(id=row["id"],name=name)
         try:
             await self._attempt(row,routine,seconds,0)
-            if row["status"] in ("CHYBA","PROVĚŘIT") and retries:
+            if retries and (row["status"] in ("CHYBA","PROVĚŘIT") or row.get("transport_error")):
                 row["verification"]="nezbýval čas"
                 for rep in range(1,retries+1):
                     if self.remaining()<=0:
@@ -205,6 +206,7 @@ class Run:
                         row['shot'] = filename
                     except Exception:
                         row['notes'].append("Snímek nebylo možné pořídit.")
+                case.closing=True
                 try:
                     await asyncio.wait_for(case.ctx.close(), 5)
                 except Exception:
@@ -221,6 +223,7 @@ class Case:
     def __init__(self, run, row):
         self.run, self.row = run, row
         self.ctx, self.page = None, None
+        self.closing=False
         self.last = "Načtení hry"
 
     def step(self, text):
@@ -234,6 +237,23 @@ class Case:
             self.row['notes'].append(message)
 
     async def route(self, route):
+        # Pozdní odpověď z už zavřeného profilu může vyvolat výjimku až
+        # při další akci Playwrightu v úplně jiném testu.
+        try:
+            if not self.closing:
+                return await self.serve(route)
+        except PlaywrightError as exc:
+            if not self.closing:
+                self.row['transport_error']=True
+                self.note('NEÚPLNÉ', f"{self.last} · přenos v prohlížeči · {str(exc)[:240]}")
+        # I po zavření musíme požadavek dokončit, jinak Playwright stále
+        # čeká na odpověď z obsluhy a po skončení hlásí nedokončené úlohy.
+        try:
+            await route.abort("blockedbyclient")
+        except PlaywrightError:
+            pass  # Playwright už mohl daný požadavek uvolnit.
+
+    async def serve(self, route):
         req = route.request
         if not self.run.cfg.web and req.url.startswith("file:"):
             from urllib.request import url2pathname
@@ -253,11 +273,13 @@ class Case:
             return
         if self.run.cfg.web and not path.is_file():
             try:
-                await self.run.cfg.cache.get(path)
+                await self.run.cfg.cache.get(path, active=lambda: not self.closing)
             except Exception as exc:
-                self.note('NEÚPLNÉ',f"Nelze získat {path.name} · {exc}")
-                await route.abort("blockedbyclient")
-                return
+                if not self.closing:
+                    self.note('NEÚPLNÉ',f"Nelze získat {path.name} · {exc}")
+                return await route.abort("blockedbyclient")
+            if self.closing:
+                return await route.abort("blockedbyclient")
         if path.is_file():
             await route.fulfill(path=path)
         else:

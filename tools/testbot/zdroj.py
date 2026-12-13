@@ -69,12 +69,14 @@ class Cache:
                 self.slots+=1
                 self.gate.notify_all()
 
-    async def get(self,path):
+    async def get(self,path,*,active=None):
         rel=path.relative_to(self.base)
         async with self.locks.setdefault(rel,asyncio.Lock()):
             if path.exists() or path in self.missing:
                 return
             async with self.slot(rel):
+                if active is not None and not active():
+                    return
                 try:
                     data=await asyncio.to_thread(read_static,rel)
                 except HTTPError as exc:

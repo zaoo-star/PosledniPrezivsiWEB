@@ -52,7 +52,7 @@
       return hash;
     };
     return [s.activeTab, !!top, digest([s.money,s.resources,s.inv,s.equipped,s.char,s.base,
-      s.companions,s.world?.currentLocation,s.world?.traveling,s.settings,s.currentAction]),
+      s.companions,s.world?.currentLocation,s.world?.traveling,s.settings,s.currentAction,s.craftFilter,window._logFilter,window._craftAmount]),
       digest(root.innerText.replace(/\b\d+:\d+(?::\d+)?\b/g,'čas')),
       digest(elements.map(e=>[e.className,e.disabled,e.getAttribute('aria-pressed'),e.value])),
       digest([...document.querySelectorAll('.notification,.toast,[role=alert]')].map(label))];
@@ -69,10 +69,16 @@
     if (op === 'get' && k === key) {
       if (typeof modal === 'boolean' && modal!==!!top) return null;
       if (e.closest('a[href]') || e.matches(':disabled,[aria-disabled=true]')) return null;
-      if (expected && expected!==(name || handler.slice(0,70) || e.id || e.tagName)) return null;
+      if (expected && expected!==(name || handler.slice(0,70) || e.id || e.tagName)) {
+        // Před obrázkem může hra krátce ukázat původní ikonu v textu.
+        // Stejný obslužný kód i celý zbývající popisek musí souhlasit.
+        const title=s=>s.replace(/^\p{Extended_Pictographic}\uFE0F?\s+/u,'');
+        if (!handler || !name || !title(name) || title(expected)!==title(name)) return null;
+      }
       return e;
     }
     items.push({key:k, name:name || handler.slice(0,70) || e.id || e.tagName,
+      scroll:e.classList.contains('scroll-arrow-btn') ? (e.closest('.scroll-arrow-up-wrap') ? -1 : 1) : 0,
       handler, link:!!e.closest('a[href]'), disabled:e.matches(':disabled,[aria-disabled=true]')});
   }
   if (op === 'get') return null;
