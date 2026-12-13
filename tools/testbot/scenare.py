@@ -231,6 +231,42 @@ async def rest(c):
 
 
 
+async def bulk_storage(c):
+    await prepare(c,"advanced")
+    p=c.page
+    c.step("Prázdný sklad materiálu s odděleným jídlem a vodou")
+    await p.evaluate("""() => {
+        for (const r of [state.resources,state.settlement.resources]) {
+            for (const k in r) if (typeof r[k]==='number') r[k]=0;
+        }
+        Object.assign(state.resources,{wood:7,cloth:3});
+        Object.assign(state.settlement.resources,{food:17,water:11});
+        window._storageTab='base';
+        showStorageModal();
+    }""")
+    take='[onclick="transferAllToPlayer()"]'
+    store='[onclick="transferAllToSettlement()"]'
+    await c.check("Nulový počet materiálů v osadě a dva druhy u hráče",
+                  """document.querySelector('#storageTabBase').textContent.includes('(0 sur.')
+                  && document.querySelector('#storageTabPlayer').textContent.includes('(2 sur.')""")
+    if not await p.locator(take).is_disabled():
+        raise AssertionError("Výběr z prázdného skladu zůstal aktivní")
+    await c.tap('#storageTabPlayer')
+    await c.tap(store)
+    await c.check("Uložení všech materiálů",
+                  "state.resources.wood===0 && state.resources.cloth===0 && state.settlement.resources.wood===7 && state.settlement.resources.cloth===3")
+    if not await p.locator(store).is_disabled():
+        raise AssertionError("Uložení z prázdného batohu zůstalo aktivní")
+    await c.tap('#storageTabBase')
+    await c.tap(take)
+    await c.check("Oba materiály se vrátily a jídlo i voda zůstaly v osadě",
+                  """state.resources.wood===7 && state.resources.cloth===3
+                  && state.settlement.resources.wood===0 && state.settlement.resources.cloth===0
+                  && state.settlement.resources.food===17 && state.settlement.resources.water===11""")
+    if not await p.locator(take).is_disabled():
+        raise AssertionError("Vyprázdněný sklad stále nabízí výběr")
+
+
 async def storage(c):
     await prepare(c)
     ev=c.page.evaluate
@@ -594,7 +630,7 @@ def scenarios():
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
         "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vybava":equipment,
-        "urovne":progress,"odpocinek":rest,"sklad":storage,"okna":windows_race,
+        "urovne":progress,"odpocinek":rest,"sklad":storage,"sklad-vse":bulk_storage,"okna":windows_race,
         "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"nazev-osady":town_name,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
         "boss":dungeon_boss,"sestavy":groups,"podzemi-korist":dungeon_rewards,

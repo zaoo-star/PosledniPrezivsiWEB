@@ -144,6 +144,11 @@ async def prepare_toggle(c,match,name):
         c.step("Před kontrolou volby Vše zobrazit hráčův deník")
         await p.locator("""button[onclick^="window._logFilter='player'"]""").first.tap()
         await p.wait_for_function("window._logFilter==='player'")
+    elif handler.startswith("window._storageTab="):
+        target="base" if "'base'" in handler else "player"
+        if await p.evaluate("window._storageTab||'base'")==target:
+            c.step("Před opětovným výběrem přejít na druhou stranu skladu")
+            await c.tap("#storageTabPlayer" if target=="base" else "#storageTabBase")
     elif handler.startswith("switchQuestTab("):
         target=control_locator(p,match,True)
         if await target.evaluate("e=>e.classList.contains('active')"):
@@ -207,6 +212,10 @@ async def walk(c, name, path, skip, children):
                           "window._craftAmount===1 && document.getElementById('craftAmountDisplay').textContent==='1x'")
         if match["handler"].startswith("window._logFilter='all'"):
             await c.check("Všechny záznamy deníku jsou opět zapnuté","window._logFilter==='all'")
+        if match["handler"].startswith("window._storageTab="):
+            target="base" if "'base'" in match["handler"] else "player"
+            if await p.evaluate("window._storageTab")!=target:
+                raise AssertionError("Nepodařilo se přepnout sklad")
         if match["handler"].startswith("switchQuestTab("):
             if not await button.evaluate("e=>e.classList.contains('active')"):
                 raise AssertionError("Po dotyku není záložka úkolů aktivní")
