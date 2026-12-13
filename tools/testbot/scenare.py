@@ -254,6 +254,34 @@ async def windows_race(c):
     await c.check("Oprávněné obnovení se naopak zobrazí","document.querySelector('#modal.show #modalContent')?.textContent.includes('Pokus')")
 
 
+    await ev("""closeModal();state.pendingModal={title:'Původní',message:'Starší',timestamp:Date.now()};
+              checkPendingModal(); showModal('Zpráva','Ponechat otevřené')""")
+    await c.page.wait_for_timeout(750)
+    await c.check("Nedokončený časovač nepřepíše otevřené okno",
+                  "document.querySelector('#modal.show #modalContent')?.textContent.includes('Ponechat otevřené')")
+    await ev("""closeModal();state.pendingModal={title:'Původní',message:'Starší',timestamp:Date.now()};
+              checkPendingModal();state.activeCombat={active:true}""")
+    await c.page.wait_for_timeout(750)
+    await c.check("Začínající boj má přednost před obnovou okna",
+                  "!document.querySelector('#modal.show') && !state.pendingModal")
+
+
+async def dungeon_rewards(c):
+    """Při odchodu ověř skutečný obsah batohu včetně staršího formátu kořisti."""
+    await prepare(c)
+    c.step("Odměny při odchodu z podzemí")
+    await c.page.evaluate("""() => {
+        state.dungeon={active:'chemical_plant',floor:1,cleared:{},newlyCleared:0,
+          loot:['antidote','stimpack','stimpak',{type:'item',id:'antidote',count:2}]};
+        exitDungeon();
+    }""")
+    await c.check("V batohu jsou tři antidota",
+                  "state.inv.filter(i=>i.id==='antidote').reduce((n,i)=>n+(i.count||1),0)===3")
+    await c.check("V batohu jsou dva stimpaky",
+                  "state.inv.filter(i=>i.id==='stimpack').reduce((n,i)=>n+(i.count||1),0)===2")
+    await c.check("Kořist nelze vyplatit dvakrát","!state.dungeon?.loot?.length")
+
+
 async def enter_combat(c):
     p=c.page
     c.step("Příprava a otevření bojiště")
@@ -363,7 +391,9 @@ async def town(c):
     await tab(c,'base')
     await c.tap('.rez-open')
     f=c.page.frame_locator('.rez-town iframe')
-    await f.locator('#summary').wait_for()
+    c.step("Osada · přijetí stavu a vykreslení přehledu")
+    await f.locator('#summary').wait_for(timeout=45000 if c.run.cfg.web else None)
+    await c.page.locator('.rez-town-loading').wait_for(state="hidden")
     for i in range(4):
         c.step(f"Osada · přepnutí pohledu {i+1}")
         await f.locator('nav button').nth(i).tap()
@@ -540,7 +570,7 @@ def scenarios():
         "urovne":progress,"odpocinek":rest,"sklad":storage,"okna":windows_race,
         "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
-        "boss":dungeon_boss,"sestavy":groups,
+        "boss":dungeon_boss,"sestavy":groups,"podzemi-korist":dungeon_rewards,
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:

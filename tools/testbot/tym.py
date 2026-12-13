@@ -145,6 +145,13 @@ class Coordinator:
                 seconds=180
             elif job.name.startswith("souboj-"):
                 seconds=280
+        # Stažení stovek souborů z /hra/ probíhá přes tři sdílené sloty.
+        # Lokální časové limity ani celkový čas týmu se nemění.
+        if self.config.web:
+            if job.name=="katalog":
+                seconds=900
+            elif job.name.startswith("mobil-") or job.name=="osada":
+                seconds=420
         row=await run.case(job.name,routine,size=size,path=list(job.path),seconds=seconds,
                            role=job.role,slot=slot,retries=0 if job.replay else self.config.retry)
         if tab:

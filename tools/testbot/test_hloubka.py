@@ -187,6 +187,24 @@ class Testy(unittest.TestCase):
                     read_static(Path(path))
             self.assertEqual(opener.return_value.open.call_count,4)
 
+    def test_prednost_dokumentu(self):
+        from zdroj import Cache
+        async def run():
+            cache=Cache(self.root)
+            order=[]
+            image=Path("img/test.webp")
+            async def waiting(path):
+                async with cache.slot(path):
+                    order.append(path.suffix)
+            async with cache.slot(image),cache.slot(image),cache.slot(image):
+                jobs=[asyncio.create_task(waiting(path)) for path in (image,Path("rez/osada.html"))]
+                await asyncio.sleep(0)
+                self.assertEqual(order,[])
+            await asyncio.wait_for(asyncio.gather(*jobs),2)
+            self.assertEqual(order,[".html",".webp"])
+            self.assertEqual(cache.slots,3)
+        asyncio.run(run())
+
     def test_web_cache(self):
         from unittest.mock import patch
         from hloubka import run_web

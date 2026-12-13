@@ -18,7 +18,7 @@ Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se
 | cesty | Mapu, cestu a její zrušení |
 | boj | Průběh střetu a sestavy nepřátel |
 | pruzkum | Průzkum a ochranu před opětovným vybráním bedny |
-| podzemi | Patra, bossy a Propast |
+| podzemi | Patra, bossy, Propast a předání kořisti do batohu |
 | inventar | Výbavu, postavu a úrovně |
 | obchod | Nákup, prodej a výrobu |
 | osada | Budovy a sklad |

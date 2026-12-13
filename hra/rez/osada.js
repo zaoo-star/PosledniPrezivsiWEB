@@ -1,6 +1,6 @@
 /* Samostatný čtecí pohled. Stavby a zdroje spravuje pouze původní hra. */
 window.PPOsada = (() => {
-    let frame, trigger;
+    let frame, trigger, slowLoad;
     const ids = 'bed firepit garden water workshop storage well farmland infirmary kitchen wall tower market barracks forge training armory tavern chapel generator solar windmill_power purifier hydrofarm comms bunker reactor medbay cryo turret university monument ammo_factory foundry weapon_workshop trade_caravan_hub industrial_complex war_room'.split(' ');
     function snapshot() {
         const translate = text => window.PP_LANG === 'en' && window.ppT ? window.ppT(text) : text;
@@ -21,6 +21,7 @@ window.PPOsada = (() => {
         };
     }
     function close(action) {
+        clearTimeout(slowLoad);
         frame?.remove();
         frame = null;
         trigger?.focus({preventScroll:true});
@@ -34,19 +35,39 @@ window.PPOsada = (() => {
         frame.addEventListener('cancel', e => {e.preventDefault(); close()});
         const view = document.createElement('iframe');
         view.title = button.textContent;
-        view.src = 'rez/osada.html';
-        view.onload = () => view.contentWindow.postMessage({type:'town-state',host:snapshot()}, location.protocol==='file:'?'*':location.origin);
+        view.src = 'rez/osada.html?v=2';
+        view.onload = () => {
+            if (view.isConnected) view.contentWindow.postMessage({type:'town-state',host:snapshot()}, location.protocol==='file:'?'*':location.origin);
+        };
+        const english = window.PP_LANG === 'en';
+        const loading = document.createElement('div');
+        loading.className = 'rez-town-loading';
+        loading.setAttribute('role','status');
+        loading.textContent = english ? 'Loading settlement…' : 'Načítám osadu…';
+        slowLoad = setTimeout(() => {
+            if (!loading.isConnected) return;
+            loading.textContent = english ? 'Still waiting for the settlement.' : 'Načítání osady trvá déle než obvykle.';
+            const retry = document.createElement('button');
+            retry.className = 'btn';
+            retry.textContent = english ? 'Try again' : 'Zkusit znovu';
+            retry.onclick = () => { close(); open(button); };
+            loading.append(retry);
+        }, 12000);
         const dismiss = document.createElement('button');
         dismiss.textContent = '×';
         dismiss.setAttribute('aria-label',window.PP_LANG==='en'?'Close':'Zavřít');
         dismiss.onclick = () => close();
-        frame.append(view,dismiss);
+        frame.append(view,loading,dismiss);
         document.body.append(frame);
         frame.showModal();
     }
     window.addEventListener('message', e => {
         if (!frame || e.source !== frame.querySelector('iframe').contentWindow) return;
         if (location.protocol !== 'file:' && e.origin !== location.origin) return;
+        if (e.data?.type === 'town-ready') {
+            clearTimeout(slowLoad);
+            frame.querySelector('.rez-town-loading')?.remove();
+        }
         if (e.data?.type === 'town-close') close(e.data.action);
     });
     return {open};

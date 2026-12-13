@@ -1,5 +1,6 @@
 """Čtecí přístup jen ke statickým souborům ostré verze, bez cookies a přesměrování."""
 import asyncio
+from contextlib import asynccontextmanager
 import re
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -42,16 +43,38 @@ def read_static(rel):
 class Cache:
     def __init__(self,root):
         self.base=root/"hra"
-        self.gate=asyncio.Semaphore(3)
+        self.gate=asyncio.Condition()
+        self.slots=3
+        self.urgent=0
         self.locks={}
         self.missing=set()
+
+    @asynccontextmanager
+    async def slot(self,rel):
+        # Nově otevřený dokument nesmí čekat za celým katalogem obrázků.
+        priority=rel.suffix.lower() in ('.html','.css','.js')
+        async with self.gate:
+            self.urgent+=int(priority)
+            try:
+                await self.gate.wait_for(lambda: self.slots>0 and (priority or not self.urgent))
+                self.slots-=1
+            finally:
+                self.urgent-=int(priority)
+                if priority:
+                    self.gate.notify_all()
+        try:
+            yield
+        finally:
+            async with self.gate:
+                self.slots+=1
+                self.gate.notify_all()
 
     async def get(self,path):
         rel=path.relative_to(self.base)
         async with self.locks.setdefault(rel,asyncio.Lock()):
             if path.exists() or path in self.missing:
                 return
-            async with self.gate:
+            async with self.slot(rel):
                 try:
                     data=await asyncio.to_thread(read_static,rel)
                 except HTTPError as exc:

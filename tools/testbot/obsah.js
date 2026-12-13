@@ -47,7 +47,10 @@ async () => {
   const missing = new Set();
   for(const [d,def] of Object.entries(DUNGEON_FLOORS))
     for (const f of def.floors) for (const loot of f.loot||[])
-      if (typeof loot==='string' && !items.has(loot)) missing.add(d+' · '+loot);
+      if (typeof loot==='string' && !items.has(loot)) {
+        const reward = typeof getDungeonRewardItem==='function' && getDungeonRewardItem(loot);
+        if (!reward?.id || !reward.name || !reward.type) missing.add(d+' · '+loot);
+      }
   for(const m of missing) review.push('Kořist mimo běžný katalog · '+m);
   const names=[...keys];
   let decoded=0;
