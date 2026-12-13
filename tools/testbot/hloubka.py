@@ -305,6 +305,8 @@ async def walk(c, name, path, skip, children):
         if rename and name=="base" and i==len(path)-1:
             await rename_settler(c,button,int(rename[1]),timeout)
             return
+        current_marker = (name=="map" and match["handler"].startswith("showLocationPreview(")
+                          and await button.evaluate("e=>e.classList.contains('wm-here')"))
         await button.tap(timeout=timeout)
         if i==len(path)-1:
             c.row['tapped']=True
@@ -350,6 +352,11 @@ async def walk(c, name, path, skip, children):
             expected="road" if "'road'" in match["handler"] else "shop"
             if await p.evaluate("state.craftSection")!=expected or not await button.evaluate("e=>e.classList.contains('on')"):
                 raise AssertionError("Po přepnutí výroby nesouhlasí obsah a vybraná část")
+        if current_marker:
+            await c.check("Aktuální místo ukáže detail bez nabídky cesty",
+                          '''!!document.querySelector('#modal.show [data-location-here]') &&
+                          !document.querySelector('#modal.show button[onclick*="quickTravel("]') &&
+                          !document.querySelector('#modalContent').textContent.includes('Není přímá cesta')''')
         if match["handler"]=="filterCraft('all')" and name=="craft":
             await c.check("Karta Vše je po přepnutí znovu aktivní",
                           '''state.craftFilter==='all' && document.querySelector("button.cr2-cat.on")?.getAttribute("onclick")==="filterCraft('all')"''')
