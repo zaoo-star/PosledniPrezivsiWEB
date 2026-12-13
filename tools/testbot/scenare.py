@@ -1,6 +1,7 @@
 """Scénáře pro Poslední přeživší. Každý scénář pracuje v novém prohlížečovém profilu."""
 from functools import partial
 from pathlib import Path
+import re
 
 from beh import SIZE
 from hrac import player
@@ -265,6 +266,30 @@ async def bulk_storage(c):
                   && state.settlement.resources.food===17 && state.settlement.resources.water===11""")
     if not await p.locator(take).is_disabled():
         raise AssertionError("Vyprázdněný sklad stále nabízí výběr")
+    # Tlačítko Vše u jedné suroviny musí přesunout celý zůstatek i nad 999.
+    # Druhou surovinu, jídlo a vodu nesmí změnit.
+    for direction,side in [('toSettlement','player'),('toPlayer','base')]:
+        c.step("Přesun velké zásoby jednoho materiálu · "+direction)
+        await p.evaluate("""side=>{
+            state.resources.cloth=side==='player'?1250:17;
+            state.settlement.resources.cloth=side==='base'?1250:17;
+            window._storageTab=side;
+            showStorageModal();
+        }""",side)
+        buttons=p.locator(f"""#modal.show button[onclick^="transferResource('cloth', '{direction}',"]""")
+        for label,total in (("+1",1),("+10",11),("Vše",1250)):
+            c.step("Dotyk "+label)
+            await buttons.filter(has_text=re.compile(r"^\s*"+re.escape(label)+r"\s*$",re.I)).tap()
+            await p.wait_for_timeout(160)
+            actual=await p.evaluate("[state.resources.cloth,state.settlement.resources.cloth]")
+            expected=[1250-total,17+total]
+            if side=='base':
+                expected.reverse()
+            if actual!=expected:
+                c.note('CHYBA',f"{label} · {direction} · zůstatky {actual}, očekáváno {expected}")
+        await c.check("Ostatní zásoby se nezměnily",
+                      """state.resources.wood===7 && state.settlement.resources.wood===0
+                      && state.settlement.resources.food===17 && state.settlement.resources.water===11""")
 
 
 async def storage(c):
