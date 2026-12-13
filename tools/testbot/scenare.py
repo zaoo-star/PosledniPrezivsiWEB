@@ -310,6 +310,13 @@ async def bulk_storage(c):
             showStorageModal();
         }""",side)
         buttons=p.locator(f"""#modal.show button[onclick^="transferResource('cloth', '{direction}',"]""")
+        await buttons.first.wait_for(state="visible")
+        if not await buttons.evaluate_all('''els=>els.length===3&&els.every(el=>{
+            const range=document.createRange();range.selectNodeContents(el);
+            return range.getClientRects().length===1 && el.scrollWidth<=el.clientWidth+1
+                && el.offsetHeight>=40 && el.offsetWidth>=40;
+        })'''):
+            raise AssertionError("Množství ve skladu se zalamuje nebo je tlačítko příliš malé")
         for label,total in (("+1",1),("+10",11),("Vše",1250)):
             c.step("Dotyk "+label)
             await buttons.filter(has_text=re.compile(r"^\s*"+re.escape(label)+r"\s*$",re.I)).tap()
