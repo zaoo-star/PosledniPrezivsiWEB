@@ -1,0 +1,256 @@
+"""Místní průchod ovládáním do zadané hloubky, samostatné scénáře a opakování nálezů."""
+import argparse
+import asyncio
+import json
+import math
+import os
+import random
+import re
+import sys
+import time
+import tempfile
+from urllib.parse import quote
+from tym import Coordinator, ROLES, owner, parallelism
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+from beh import Run, UI
+from scenare import prepare, scenarios, tab
+from zdroj import Cache, GAME_URL
+
+EXCLUDE = re.compile(
+    r"logout|location\s*=|window\.open|\.submit\(|discord|support@|https?://|"
+    r"resetAccount|deleteSave|sendChat|sendMessage|reportBug|requestPermission|"
+    r"přihlásit|registrace|smazat účet|odhlásit|správa účtu|exportovat|importovat", re.I)
+
+
+# Lokátor při překreslení vyhledá totožný aktivní prvek znovu ještě před dotykem.
+# Playwright ověří viditelnost a překryvy a odešle jediný skutečný dotyk.
+SELECTOR = """(() => {
+    const inspect = (
+""" + UI + """
+    );
+    function query(root,encoded){
+        if(root!==document)return null;
+        const request=JSON.parse(decodeURIComponent(encoded));
+        try { return inspect(request); }
+        catch { return null; }
+    }
+    return {query,queryAll(root,encoded){
+        const element=query(root,encoded);
+        return element ? [element] : [];
+    }};
+})()"""
+
+
+def control_locator(page,match,modal):
+    data=dict(op="get",key=match["key"],modal=modal,expected=match["name"])
+    return page.locator("ppcontrol="+quote(json.dumps(data,ensure_ascii=False),safe=""))
+
+
+def reason(item, skip):
+    if item["disabled"]:
+        return 'neaktivní'
+    if item["link"]:
+        return 'odkaz'
+    text = item["handler"]+' '+item["name"]
+    return 'vynecháno kvůli bezpečnosti' if skip.search(text) or EXCLUDE.search(text) else None
+
+
+def candidates(run, skip, name, path, screen, previous=None, *, count=True):
+    if len(path)>=run.cfg.depth:
+        return []
+    out=[]
+    prev=set()
+    if previous and screen["modal"]==previous["modal"]:
+        prev={i["key"] for i in previous["items"] if not i["disabled"]}
+    for item in screen["items"]:
+        key=item["key"]
+        why=reason(item,skip)
+        if not why and (key in prev or any(el["key"]==key for el in path)):
+            why="již dostupné na předchozím kroku"
+        if why and not count:
+            continue
+        if why:
+            run.skips[f"{name} · {why} · {item['name']}"]+=1
+            run.tabs[name]["skipped"]+=1
+            continue
+        out.append(path+[dict(key=key,name=item["name"],modal=screen["modal"])])
+    # Změna seedu mění pořadí při omezeném rozpočtu. Nezáleží na předchozích záložkách.
+    random.Random(str(run.cfg.seed)+name+repr([x['key'] for x in path])).shuffle(out)
+    return out
+
+
+async def walk(c, name, path, skip, children):
+    p=c.page
+    await prepare(c,"advanced")
+    await tab(c,name,False)
+    screen=await p.evaluate(UI,dict(op='list'))
+    if screen['modal']:
+        raise AssertionError("Po přípravě záložku zakrývá okno")
+    if not path:
+        await c.layout(False)
+        children.extend(candidates(c.run,skip,name,[],screen,count=not c.attempt))
+        if not children:
+            c.note('NEÚPLNÉ',"Žádná dostupná bezpečná akce na záložce")
+        return
+    for i, el in enumerate(path):
+        c.step(" → ".join(x["name"] for x in path[:i+1]))
+        match=next((it for it in screen["items"] if it["key"]==el["key"]),None)
+        if not match or screen["modal"]!=el["modal"] or reason(match,skip):
+            c.note('NEÚPLNÉ',c.last+" · prvek zmizel, je zakázaný nebo v jiném okně")
+            return
+        before=await p.evaluate(UI,dict(op='stamp'))
+        button=control_locator(p,match,screen["modal"])
+        timeout=5500 if c.run.cfg.workers>=3 else 3500
+        await button.evaluate("e=>e.scrollIntoView({block:'center',inline:'center',behavior:'instant'})",timeout=timeout)
+        await button.tap(timeout=timeout)
+        if i==len(path)-1:
+            c.row['tapped']=True
+        await p.wait_for_timeout(330)
+        if await p.evaluate(UI,dict(op='stamp'))==before:
+            await p.wait_for_timeout(540)
+            if await p.evaluate(UI,dict(op='stamp'))==before:
+                c.note("PROVĚŘIT",c.last+" · bez měřitelné odezvy po dotyku")
+        await c.audit()
+        previous=screen
+        screen=await p.evaluate(UI,dict(op='list'))
+    await c.layout()
+    if children is not None and (screen['modal'] or not previous['modal']):
+        children.extend(candidates(c.run,skip,name,path,screen,previous,count=not c.attempt))
+
+
+def options(argv, tabs):
+    parser=argparse.ArgumentParser(description="TestBot 3 · hloubkový offline test místní kopie Posledního přeživšího")
+    parser.add_argument("--workers",type=int,default=parallelism(),help="maximální počet souběžných profilů (1 až 6)")
+    parser.add_argument("--retry",type=int,default=1,help="kolikrát ověřovat nález v novém profilu (0 až 2)")
+    parser.add_argument("--bot",help="názvy specializací oddělené čárkami, viz --list")
+    parser.add_argument("--real-time",action="store_true",help="běžný hráč skutečně počká na cestu a sběr")
+    parser.add_argument("--deep",action="store_true",help="místní režim (výchozí)")
+    source=parser.add_mutually_exclusive_group()
+    source.add_argument("--root",type=Path,default=Path(__file__).resolve().parents[2],help="složka obsahující hra/index.html")
+    source.add_argument("--web",action="store_true",help="číst statické soubory pouze z "+GAME_URL)
+    parser.add_argument("--out",type=Path,help="nová složka reportu")
+    parser.add_argument("--seed",type=int,default=791,help="číslo pro opakování náhodných voleb")
+    parser.add_argument("--minutes",type=float,default=90,help="časový rozpočet v minutách")
+    parser.add_argument("--depth",type=int,default=3,help="počet navazujících dotyků (1 až 5)")
+    parser.add_argument("--limit",type=int,default=220,help="nejvyšší počet zkoušených cest na jednu záložku")
+    parser.add_argument("--shots",type=int,default=80,help="nejvyšší počet snímků problémů")
+    parser.add_argument("--only",help="jeden nebo více názvů oddělených čárkou, viz --list")
+    parser.add_argument("--list",action="store_true",help="vypsat dostupné testy bez spuštění hry")
+    parser.add_argument("--replay",type=Path,help="soubor findings.json z předchozího běhu")
+    parser.add_argument("--case",type=int,help="číslo případu pro --replay")
+    cfg=parser.parse_args(argv)
+    cfg.root=cfg.root.resolve()
+    cfg.settle=700
+    cfg.replay_row=None
+    available=list(scenarios())+list(tabs)
+    if cfg.list:
+        for k,(title,_) in ROLES.items():
+            print(k,"·",title,"·",", ".join(n for n in available if owner(n)==k))
+        print("Scénáře a záložky\n"+", ".join(available))
+        return cfg
+    if not 1<=cfg.workers<=6 or not 0<=cfg.retry<=2:
+        parser.error("Počet profilů musí být 1 až 6, počet opakování 0 až 2.")
+    if cfg.bot is not None:
+        roles=[v.strip() for v in cfg.bot.split(",")]
+        if cfg.only or cfg.replay or any(v not in ROLES for v in roles):
+            parser.error("Vyber platné specializace přes --bot bez --only a --replay.")
+        cfg.only=",".join(n for n in available if owner(n) in roles)
+    if not cfg.web and not (cfg.root/'hra/index.html').is_file():
+        parser.error("Chybí hra/index.html. Zadej --root se složkou místní kopie hry.")
+    if not (math.isfinite(cfg.minutes) and cfg.minutes>0 and 1<=cfg.depth<=5 and cfg.limit>0 and cfg.shots>=0):
+        parser.error("Neplatný čas, hloubka, počet cest nebo snímků.")
+    if bool(cfg.replay)!=(cfg.case is not None) or (cfg.replay and cfg.only):
+        parser.error("Použij současně --replay a --case, bez --only.")
+    if cfg.replay:
+        try:
+            old=json.loads(cfg.replay.read_text(encoding="utf-8"))
+            row=next(x for x in old["cases"] if x["id"]==cfg.case)
+            cfg.old_hash=old['game_sha256']
+            cfg.seed=int(old['seed'])
+            cfg.real_time=bool(old.get('real_time',False))
+            cfg.workers=1
+            if row["status"]=="NEÚPLNÉ" and not row.get("steps") and "seconds" not in row:
+                raise ValueError()
+            cfg.only=row["name"]
+            if not isinstance(row['path'],list) or len(row['path'])>5:
+                raise ValueError()
+            for item in row["path"]:
+                if not all(isinstance(item[k],str) for k in ("name","key")) or type(item['modal'])!=bool:
+                    raise ValueError()
+            cfg.replay_row=row
+        except (OSError,ValueError,TypeError,KeyError,StopIteration):
+            parser.error("Neplatný report nebo číslo případu.")
+    cfg.only=list(dict.fromkeys(x.strip() for x in cfg.only.split(","))) if cfg.only is not None else available
+    if not cfg.only or any(k not in available for k in cfg.only):
+        parser.error("Neznámý název pro --only, viz --list.")
+    if cfg.replay_row and len(cfg.only)!=1:
+        parser.error("Neplatný případ pro opakování.")
+    cfg.seed=cfg.seed%(2**32)
+    cfg.out=(cfg.out or Path("testbot-out")/time.strftime("%Y%m%d-%H%M%S")).resolve()
+    if cfg.out.exists() and (not cfg.out.is_dir() or any(cfg.out.iterdir())):
+        parser.error("Výstupní složka už obsahuje soubory. Použij jinou --out.")
+    if any(cfg.out.is_relative_to(cfg.root/k) for k in ("hra","postapo")):
+        parser.error("Výsledky patří mimo soubory hry.")
+    cfg.out.mkdir(parents=True,exist_ok=True)
+    return cfg
+
+
+async def execute(run,tabs,skip):
+    cfg=run.cfg
+    tasks=scenarios()
+    print("Výsledky",run.out,flush=True)
+    run.save()
+    try:
+        async with async_playwright() as pw:
+            await pw.selectors.register("ppcontrol",script=SELECTOR)
+            run.browser=await pw.chromium.launch(executable_path=os.environ.get("CHROMIUM"),
+                args=["--disable-background-networking","--disable-sync","--disable-component-update"])
+            try:
+                if cfg.replay_row and cfg.old_hash!=run.game_hash:
+                    print("Upozornění · obsah hry se od původního běhu změnil.",flush=True)
+                print("Nejvýše",cfg.workers,"souběžných profilů",flush=True)
+                await Coordinator(run,tabs,tasks,walk,skip).drive()
+            finally:
+                await run.browser.close()
+        run.interrupted=False
+    except Exception as e:
+        msg=f"{type(e).__name__} · {str(e)[:700]}"
+        print(msg,file=sys.stderr)
+        run.incomplete("Běhové prostředí",msg)
+    finally:
+        run.final_save=True
+        code=run.save()
+    print(f"Výstupní kód {code} · {run.out/'report.md'}",flush=True)
+    return code
+
+
+async def run_web(cfg,tabs,skip):
+    with tempfile.TemporaryDirectory(prefix="pp-testbot-") as tmp:
+        cfg.root=Path(tmp).resolve()
+        cfg.cache=Cache(cfg.root)
+        path=cfg.root/'hra/index.html'
+        try:
+            await cfg.cache.get(path)
+            if not path.exists():
+                raise FileNotFoundError("Nenalezeno hra/index.html")
+        except Exception as exc:
+            print("Hru z /hra/ se nepodařilo načíst. Test zastaven.",exc,file=sys.stderr)
+            return 2
+        return await execute(Run(cfg),tabs,skip)
+
+
+def main(argv,tab_pairs,skip):
+    tabs=dict(tab_pairs)
+    cfg=options(argv,tabs)
+    if cfg.list:
+        return 0
+    try:
+        if cfg.web:
+            return asyncio.run(run_web(cfg,tabs,skip))
+        return asyncio.run(execute(Run(cfg),tabs,skip))
+    except KeyboardInterrupt:
+        print("Test přerušen. Rozpracovaný report je ve složce",cfg.out)
+        return 2

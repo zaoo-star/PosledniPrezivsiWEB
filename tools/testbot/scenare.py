@@ -1,0 +1,663 @@
+"""Scénáře pro Poslední přeživší. Každý scénář pracuje v novém prohlížečovém profilu."""
+from functools import partial
+from pathlib import Path
+
+from beh import SIZE
+from hrac import player
+
+SCREENS = [(320,640),(360,800),SIZE,(430,932),(844,390)]
+TABS = ['map','inv','char','craft','base','multiplayer']
+WINDOWS = [
+    "showAuthModal()", "openShop()", "showBuyDialog('water')", "showHealthStatusUI()",
+    "showWeatherInfo()", "showCompanionsInfo()", "showCompanionSynergies()", "openAllQuests()",
+    "openSkillTree()", "showMapHelp()", "showAllSkills()", "showInventorySortMenu()",
+    "showSettlementHelp()", "showGuideModal()", "showGameHelp()", "showLootFilterSettings()",
+    "showFactionHelp()", "showUnvisitedLocations()", "showCraftDetail('craft_rope')", "showDungeonUI()"
+]
+
+SETUP = """kind => {
+  window.__tbXP=level=>Array.from({length:level-1},(_,i)=>
+      Math.floor(GAME_CONSTANTS.BASE_XP_REQUIREMENT*GAME_CONSTANTS.XP_MULTIPLIER**i))
+      .reduce((a,b)=>a+b,0);
+  Object.assign(state.char,{name:'TestBot',gender:'male',classId:'raider'});
+  Object.assign(state,{confirmed:true, starterToolChosen:true, money:3000, base:['market']});
+  state.inv=['gas_mask','leather_armor','food'].map(id=>{
+    const item=ITEMS.find(i=>i.id===id);
+    if (!item) throw Error('Neznámý předmět '+id);
+    return {...item};
+  });
+  state.resources.cloth=8; state.resources.rope=0;
+  Object.assign(state.status,{hunger:47,thirst:42,energy:65});
+  if (kind==='advanced') {
+    state.firstTravelDone=true;
+    state.inv.push(...ITEMS.filter(i=>['hazmat_suit','water'].includes(i.id)).map(i=>({...i})));
+    state.char.totalXP=Math.min(GAME_CONSTANTS.MAX_XP,__tbXP(25));
+    recalculateLevelFromTotalXP();
+    state.money=500000;
+    state.world.visitedLocations=WORLD_LOCATIONS.map(l=>l.id);
+    for (const k of Object.keys(state.resources)) if(typeof state.resources[k]==='number') state.resources[k]=400;
+    state.settlement.settlers=[{type:'farmer',name:'Pavel',level:1,hp:100}];
+    state.base=BUILDINGS.slice(0,6).map(b=>b.id);
+    if(!state.base.includes('market')) state.base.push('market');
+    state.settlement.buildings=BUILDINGS.slice(6).filter(b=>b.id!=='market').map(b=>b.id);
+  }
+  renderGame(); closeModal();
+}"""
+
+
+async def prepare(c, kind="normal"):
+    c.step("Příprava pokročilé postavy" if kind=="advanced" else "Příprava postavy na začátku hry")
+    await c.page.evaluate(SETUP,kind)
+    await c.page.wait_for_function("document.querySelector('#nav [data-tab]') && state.confirmed")
+    await c.page.wait_for_timeout(450)
+    await c.page.evaluate("closeModal()")
+
+
+async def tab(c, key, touch=True):
+    c.step("Otevření záložky "+key)
+    p=c.page
+    await p.evaluate("closeModal()")
+    if touch:
+        await p.locator('#nav [data-tab="'+key+'"]').first.tap()
+    else:
+        await p.evaluate("t=>switchTab(t)",key)
+    await p.wait_for_function("""t=>state.activeTab===t &&
+        !!document.querySelector('#tab'+t[0].toUpperCase()+t.slice(1)+'.active')""",arg=key)
+    await p.wait_for_timeout(290)
+    await p.evaluate("closeModal()")
+
+
+async def reload_save(c):
+    c.step("Uložení a nové načtení záložky prohlížeče")
+    p=c.page
+    await p.evaluate("saveGame(true)")
+    await p.wait_for_timeout(900)
+    await p.reload(wait_until="domcontentloaded",timeout=20000)
+    await p.wait_for_function("typeof state!=='undefined' && state.confirmed",polling=150,timeout=24000)
+    await p.wait_for_timeout(1800)
+
+
+async def start(c):
+    p=c.page
+    await c.check("Čistý profil nemá potvrzenou postavu","!state.confirmed")
+    await p.wait_for_timeout(1600)
+    await p.evaluate("state.char.name='TestBot791'")
+    for action in ["ccPickGender('male')","ccPickClass('survivor')","ccRollAttrs(false)"]:
+        await c.tap('[onclick="'+action+'"]')
+    await p.wait_for_timeout(950)
+    await p.evaluate("""()=>{for(let n=0;n<40 && state.char.points>0;n++) changeAttr('str',1)}""")
+    await c.check("Body rozděleny", "!(state.char.points>0)")
+    await c.tap('[onclick="confirmCharacter()"]')
+    await p.wait_for_function("state.confirmed",timeout=15000)
+    await p.wait_for_timeout(2400)
+    await p.evaluate("closeModal()")
+    await c.check("Jméno a povolání", "state.char.name==='TestBot791' && state.char.classId==='survivor'")
+    await reload_save(c)
+    await c.check("Jméno a povolání přežijí obnovení", "state.char.name==='TestBot791' && state.char.classId==='survivor'")
+
+
+async def travel(c, choice):
+    await prepare(c)
+    ev=c.page.evaluate
+    c.step("První cesta z úkrytu na okraj lesa")
+    await ev("confirmTravel('forest_edge')")
+    await c.check("Cesta trvá tři minuty, pes je naplánován ve 30 %", """()=>{
+      const w=state.world,d=w.scheduledEvents.find(e=>e.eventId==='stray_dog');
+      return w.traveling && state.map.traveling && w.travelTo==='forest_edge' &&
+        w.travelDuration===180000 && d?.triggerAt===w.travelStart+54000;
+    }""")
+    await ev("checkTravelComplete()")
+    await c.check("Hráč předčasně nedorazil","state.world.currentLocation==='shelter' && state.world.traveling")
+    if choice=="cancel":
+        await ev("closeModal();cancelTravel();checkTravelComplete()")
+        await c.check("Zrušení vyčistí cíl i čekající události",
+                      "!state.world.traveling && !state.map.traveling && !state.world.travelTo && !state.world.scheduledEvents.length && state.world.currentLocation==='shelter'")
+        return
+    c.step("Posun termínu setkání se psem")
+    await ev("""()=>{closeModal();state.world.scheduledEvents.find(e=>e.eventId==='stray_dog').triggerAt=Date.now()-1;checkScheduledEvents()}""")
+    if choice=="reject":
+        await c.tap('[onclick^="confirmLeaveCompanion"]')
+        await c.tap('[onclick^="leaveCompanionForever"]')
+        await c.check("Pes zůstal mimo tým a odmítnutí se zapsalo",
+                      "state.rejectedCompanions?.includes('dog') && !state.companions?.some(x=>x.id==='dog')")
+        return
+    if choice=="later":
+        await c.tap('[onclick^="postponeCompanionEvent"]')
+        await c.check("Odložení není trvalé odmítnutí",
+                      "!state.rejectedCompanions?.includes('dog') && !state.companions?.some(x=>x.id==='dog') && !state.world.scheduledEvents.some(e=>e.type==='companion')")
+        return
+    await c.tap('[onclick^="adoptCompanion"]')
+    dog = "state.companions.filter(x=>x.id==='dog').length===1"
+    await c.check("Přidán právě jeden pes",dog)
+    await ev("closeModal(); checkScheduledEvents(); state.world.travelStart=Date.now()-state.world.travelDuration-100; checkTravelComplete(); checkTravelComplete()")
+    await c.check("Dvojí kontrola příjezdu nevytvoří duplicitu",
+                  dog+" && !state.world.traveling && !state.map.traveling && state.world.currentLocation==='forest_edge' && state.world.visitedLocations.filter(x=>x==='forest_edge').length===1")
+    await reload_save(c)
+    await c.check("Pes a cílová lokace zůstanou po načtení",dog+" && state.world.currentLocation==='forest_edge'")
+
+
+async def supplies(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("openShop();showBuyDialog('water')")
+    await c.tap('[onclick="changeBuyAmount(1)"]')
+    await c.check("Vybrány dva kusy","window.currentBuyAmount===2 && currentBuyPrice>0")
+    # Úkol může současně vyplatit odměnu. Sledujeme proto samostatný pohyb peněz.
+    await ev("""()=>{const spend=removeMoney;
+       window.debits=[];window.want=currentBuyPrice*2;
+       removeMoney=function(...args){const old=getMoney(),r=spend.apply(this,args);debits.push([args[0],old-getMoney()]);return r};
+       window.waterCount=()=>state.inv.filter(i=>i.id==='water').reduce((n,i)=>n+(i.count??1),0);
+    }""")
+    await c.tap('button[onclick^="buyItem(window.currentBuyItem"]')
+    await c.check("Jediná platba ve správné výši za dva kusy",
+                  "debits.length===1 && debits[0].every(v=>v===want) && waterCount()===2")
+    await ev("closeModal();useItem('food');closeModal();useItem('water')")
+    await c.check("Jídlo a pití doplní potřeby a ubude přesně jeden kus",
+                  "state.status.hunger>65 && state.status.thirst>70 && waterCount()===1 && !state.inv.some(i=>i.id==='food')")
+    await reload_save(c)
+    await c.check("Spotřebované předměty se nevrátí po obnovení",
+                  "!state.inv.some(i=>i.id==='food') && state.inv.filter(i=>i.id==='water').reduce((n,i)=>n+(i.count??1),0)===1")
+
+
+async def poor(c):
+    await prepare(c)
+    await c.page.evaluate("state.money=0;buyItem('water',2);buyItem('water',2)")
+    await c.check("Opakovaný nákup bez peněz neprojde", "getMoney()===0 && !state.inv.some(i=>i.id==='water')")
+
+
+async def craft(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("state.resources.cloth=0;craftItem('craft_rope')")
+    await c.check("Výroba bez materiálu nic nepřidá","state.resources.cloth===0 && state.resources.rope===0")
+    await ev("closeModal();state.resources.cloth=8;craftItem('craft_rope',2)")
+    await c.check("Dvojitá výroba spotřebuje 8 látek a přidá 6 lan","state.resources.cloth===0 && state.resources.rope===6")
+    await ev("closeModal();craftItem('craft_rope')")
+    await c.check("Další pokus bez látek nic nezdvojí","state.resources.cloth===0 && state.resources.rope===6")
+
+
+async def equipment(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("""state.char.totalXP=__tbXP(5);recalculateLevelFromTotalXP();switchTab('inv');
+         equipItem('leather_armor','armor');closeModal();equipItem('gas_mask','helmet');closeModal()""")
+    worn = "state.equipped.armor?.id==='leather_armor' && state.equipped.helmet?.id==='gas_mask'"
+    await c.check("Oba kusy sedí ve správném slotu",worn)
+    if await c.page.locator('.pp-body').count():
+        await c.page.wait_for_function("document.querySelector('.pp-body canvas')?.getAttribute('aria-label')")
+        await c.tap(".pp-body")
+        await c.tap(".pp-zoom button")
+    await reload_save(c)
+    await c.check("Oblečení se načetlo",worn)
+    await ev("closeModal();unequipItem('helmet');unequipItem('helmet')")
+    await c.check("Dvojí sejmutí nezduplikuje přilbu",
+                  "!state.equipped.helmet && state.equipped.armor?.id==='leather_armor' && state.inv.filter(i=>i.id==='gas_mask').length===1")
+
+
+async def progress(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    # Při postupu na úroveň se vyplácejí i úspěchy za naspořené peníze.
+    # Pro přesné měření hranice začínáme pod první finanční odměnou.
+    await ev("state.money=200;state.char.totalXP=0;recalculateLevelFromTotalXP();addXP(__tbXP(2)-1,{raw:true})")
+    await c.check("Těsně před první hranicí", "state.char.level===1 && state.char.totalXP===__tbXP(2)-1")
+    await ev("addXP(1,{raw:true})")
+    await c.check("Přesně na hranici", "state.char.level===2 && state.char.xp===0")
+    await ev("addXP(-4,{raw:true})")
+    await c.check("Záporné XP se ignorují", "state.char.totalXP===__tbXP(2)")
+    await ev("addXP(__tbXP(3)-__tbXP(2),{raw:true})")
+    await c.check("Přesně na hranici třetí úrovně","state.char.level===3 && state.char.totalXP===__tbXP(3) && state.char.xp===0")
+
+
+async def rest(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("state.status.energy=80;startResting()")
+    await c.check("Odpočinek má dvacet minut", "state.isResting && state.restEndTime-state.restStartTime===1200000")
+    await ev("craftItem('craft_rope')")
+    await c.check("Během odpočinku nelze vyrábět","state.resources.rope===0 && state.resources.cloth===8")
+    # Tři odečty v jedné úloze. Mezi dokončením a kontrolou neproběhne další tik přežití.
+    c.step("Dokončení se započítá pouze jednou, energie nepřeteče")
+    values=await ev("""()=>{
+        closeModal();state.restEndTime=Date.now()-1;
+        const read=()=>[state.status.energy,state.status.hunger,state.status.thirst,state.isResting];
+        const before=read();finishResting();const once=read();finishResting();
+        return [before,once,read()];
+    }""")
+    before,once,twice=values
+    expected=[min(100,before[0]+30),max(0,before[1]-10),max(0,before[2]-10),False]
+    if once!=twice or once!=expected:
+        raise AssertionError(f"Stav před odpočinkem a po obou dokončeních · {values}")
+
+
+
+async def storage(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("state.settlement.resources.cloth=0;transferResource('cloth','toSettlement',5)")
+    await c.check("Část materiálu se přesunula do osady","state.resources.cloth===3 && state.settlement.resources.cloth===5")
+    await ev("closeModal();transferResource('cloth','toPlayer',500)")
+    await c.check("Výběr nad zásobu nic nevytvoří","state.resources.cloth===8 && state.settlement.resources.cloth===0")
+    await ev("closeModal();state.world.currentLocation='forest_edge';transferResource('cloth','toSettlement',4)")
+    await c.check("Mimo osadu nejde ukládat","state.resources.cloth===8 && state.settlement.resources.cloth===0")
+
+
+async def windows_race(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    await ev("""state.pendingModal={title:'Staré okno',message:'test',timestamp:Date.now()};
+              checkPendingModal();delete state.pendingModal;showModal('Nové okno','Nová zpráva')""")
+    await c.page.wait_for_timeout(850)
+    await c.check("Staré okno nepřepíše novou zprávu","document.querySelector('#modal.show #modalContent')?.textContent.includes('Nová zpráva')")
+    await ev("closeModal();state.pendingModal={title:'Obnovení',message:'Pokus',timestamp:Date.now()};checkPendingModal()")
+    await c.page.wait_for_timeout(850)
+    await c.check("Oprávněné obnovení se naopak zobrazí","document.querySelector('#modal.show #modalContent')?.textContent.includes('Pokus')")
+
+
+async def enter_combat(c):
+    p=c.page
+    c.step("Příprava a otevření bojiště")
+    await p.wait_for_function("document.querySelector('#modal.show select,#modal.show #cv2c')",timeout=9500)
+    choose=p.locator('#modal select:visible').first
+    if await choose.count():
+        await choose.select_option(index=1)
+        await p.locator('#modal button:visible').filter(has_text='Do boje').first.tap()
+    await p.wait_for_function("window.combatState?.units?.length && document.querySelector('#modal.show #cv2c')",timeout=12000)
+    await p.wait_for_timeout(2200)
+    await c.check("Na bojišti je hráč a protivník",
+                  "combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
+
+
+async def abyss(c):
+    await prepare(c)
+    await c.page.evaluate("""state.pendingModal={title:'Staré okno',message:'test',timestamp:Date.now()};
+              checkPendingModal();state.abyss={inProgress:true,currentFloor:5,activeModifiers:[],loot:[]};startAbyssCombat()""")
+    await enter_combat(c)
+    await c.check("Páté patro obsahuje bosse","combatState.units.some(u=>u.isBoss || u.enemyId?.startsWith('abyss_boss_'))")
+    await reload_save(c)
+    await c.page.wait_for_function("window.combatState && document.querySelector('#modal.show #cv2c')",timeout=9500)
+    await c.check("Po obnovení probíhá boj na stejném patře",
+                  "state.abyss?.currentFloor===5 && combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
+
+
+async def field(c,only_loot=False):
+    await prepare(c)
+    p=c.page
+    ev=p.evaluate
+    c.step("Řízené podmínky v lese s jedním protivníkem, dvěma bednami a psem")
+    await ev("""()=>{
+        state.world.currentLocation='forest_edge';
+        state.companions=[{id:'dog',uniqueId:'dog',name:'Pes',hp:50,maxHp:50,level:1,damage:3,defense:1,inCombat:true}];
+        show3DExploration();
+        const E=window._explore3D;
+        if(!E?.enemies.length || E.lootItems.length<2) throw Error('V lese chybí protivník nebo bedny');
+        E.enemies.slice(1).forEach(e=>e.alive=false);
+        Object.assign(E.enemies[0],{enemyId:'mutant_rat',name:'Mutantní krysa',_diceMet:true});
+        E.lootItems=E.lootItems.slice(0,2);E.lootRemaining=2;
+        E.lootItems.forEach((v,i)=>{v.cell=ve2At(i?4:-4,6);v.locked=false});
+        ve2Status();ve2Kick();
+    }""")
+    await p.wait_for_timeout(900)
+    for u,r in [(-1,9),(-4,6)]:
+        c.step(f"Dotyk na mapě průzkumu ({u}, {r})")
+        xy=await ev("""([u,r])=>{const el=document.querySelector('#ve2c'),cell=ve2At(u,r),x=_ve2Xf(el),b=el.getBoundingClientRect();
+           return [b.x+x.ox+cell.x*x.s,b.y+x.oy+(cell.y-(r===6?21:0))*x.s]}""",[u,r])
+        await p.touchscreen.tap(*xy)
+        await p.wait_for_function("([u,r])=>_explore3D.ve2.hero===ve2At(u,r) && !_explore3D.ve2.busy",arg=[u,r])
+    await c.check("Vybrána právě jedna bedna","_explore3D.lootRemaining===1 && _explore3D.lootItems[0].collected")
+    if only_loot:
+        await c.check("Druhá bedna zůstala nedotčená","!_explore3D.lootItems[1].collected")
+        xy=await ev("""()=>{const el=document.querySelector('#ve2c'),cell=ve2At(-4,6),x=_ve2Xf(el),b=el.getBoundingClientRect();
+           return [b.x+x.ox+cell.x*x.s,b.y+x.oy+(cell.y-21)*x.s]}""")
+        await p.touchscreen.tap(*xy)
+        await p.wait_for_timeout(600)
+        await c.check("Opakovaný dotyk nesebere bednu podruhé",
+                      "_explore3D.lootRemaining===1 && _explore3D.lootItems[0].collected && !_explore3D.lootItems[1].collected")
+        return
+    await ev("ve2Engage(_explore3D,_explore3D.enemies[0])")
+    await enter_combat(c)
+    await c.check("Společník je v boji","combatState.units.some(u=>u.isCompanion)")
+    c.step("Kontrolovaný poslední tah vedle oslabeného protivníka")
+    await ev("""()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer),t=cs.units.find(a=>a.team==='enemy');
+        cs.combatModifier=null;cs.terrain=cs.terrain.map(row=>row.map(()=>({type:'empty'})));
+        cs.selectedUnit=u;u.actionsLeft=2;u.x=2;u.y=7;cs._turnLocked=false;cs._actionInProgress=false;
+        t.x=3;t.y=6;t.hp=1;const dog=cs.units.find(a=>a.isCompanion);dog.x=1;dog.y=7;
+        renderHeroesCombatUI()
+    }""")
+    await c.tap('.cv2-act button[onclick*="attack"]')
+    await c.check("Hra nabídla platný cíl","combatState.selectedAction==='attack' && combatState.validTargets.length>0")
+    xy=await ev("""()=>{const r=document.querySelector('#cv2c').getBoundingClientRect(),
+        c=combatState._cv2G.center(3,6);return [r.x+c.x,r.y+c.y]}""")
+    c.step("Dotyk na protivníka a návrat k průzkumu")
+    await p.touchscreen.tap(*xy)
+    await p.wait_for_timeout(2400)
+    for _ in range(5):
+        if await p.locator('#ve2c:visible').count():
+            break
+        nxt=p.locator('#modalContent button:visible').filter(has_text="Pokračovat").first
+        if await nxt.count():
+            await nxt.tap()
+        await p.wait_for_timeout(1150)
+    await c.check("Po výhře zmizel protivník, stejná bedna zůstala vybraná",
+                  """!!document.querySelector('#modal.show #ve2c') && !window.combatState &&
+                  _explore3D.killedEnemies.includes('mutant_rat') && !_explore3D.enemies[0].alive &&
+                  _explore3D.lootItems[0].collected && _explore3D.lootRemaining===1""")
+
+
+async def quests(c):
+    await prepare(c,"advanced")
+    await c.page.evaluate("openAllQuests()")
+    keys=await c.page.locator('.quest-tab[id^="tab-btn-"]:visible').evaluate_all("els=>els.map(e=>e.id.slice(8))")
+    if len(keys)<2 or "daily" not in keys or "story" not in keys:
+        raise AssertionError("Chybí záložky denních nebo příběhových úkolů")
+    for key in keys:
+        await c.tap("#tab-btn-"+key)
+        if not await c.page.locator("#quest-"+key+".active:visible").count():
+            c.note('CHYBA',"Chybí panel úkolů "+key)
+        await c.layout(True)
+
+
+async def town(c):
+    await prepare(c,"advanced")
+    await tab(c,'base')
+    await c.tap('.rez-open')
+    f=c.page.frame_locator('.rez-town iframe')
+    await f.locator('#summary').wait_for()
+    for i in range(4):
+        c.step(f"Osada · přepnutí pohledu {i+1}")
+        await f.locator('nav button').nth(i).tap()
+        await f.locator('.lot img').first.wait_for()
+        await f.locator('.lot img').evaluate_all("imgs=>Promise.all(imgs.map(im=>im.decode()))")
+    c.step("Osada · světlo, počasí a správa budovy")
+    for sel in ['#light','#weather','.lot','#change']:
+        await f.locator(sel).first.tap()
+    await c.page.locator('#modal.show').wait_for()
+
+
+ONLINE_AUDIT = r"""async () => {
+    await document.fonts.ready;
+    const buttons = [...document.querySelectorAll('#tabMultiplayer .ol2-t')];
+    const seen = new Map(), bad = [], review = [];
+    if (!buttons.length) bad.push('Chybí nabídka Online');
+    const icons = buttons.filter(e=>e.querySelector(':scope > img')).length;
+    await Promise.all(buttons.map(async e => {
+        const label = e.querySelector('b')?.textContent?.trim() || 'Bez názvu';
+        const bg = getComputedStyle(e,'::before').backgroundImage;
+        const src = bg.match(/url\(["']?([^"')]+)["']?\)/)?.[1];
+        const icon = e.querySelector(':scope > img');
+        // V ostré verzi 7.92 má každá dlaždice vlastní PNG nad sdíleným pozadím.
+        if (icons && !icon) bad.push('Chybí ikona · '+label);
+        if (!src && !icon) bad.push('Chybí obrázek · '+label);
+        if (src) {
+            const id = src.split(/[?#]/)[0];
+            if (seen.has(id)) review.push('Stejné pozadí · '+seen.get(id)+' a '+label);
+            else seen.set(id,label);
+        }
+        if (/\p{Extended_Pictographic}/u.test(e.textContent))
+            review.push('Emoji v textu · '+label);
+        if (!e.getAttribute('onclick') || label==='Bez názvu') bad.push('Chybí název nebo akce · '+label);
+        for (const t of e.querySelectorAll('b,small')) {
+            // Oswald může vyčnívat mimo řádek, aniž by se kresba ořízla.
+            const range=document.createRange();
+            range.selectNodeContents(t);
+            const ink=range.getBoundingClientRect();
+            for (let box=t;box;box=box.parentElement) {
+                const s=getComputedStyle(box), r=box.getBoundingClientRect();
+                const clipX=/^(hidden|clip)$/.test(s.overflowX);
+                const clipY=/^(hidden|clip)$/.test(s.overflowY);
+                if ((clipX && (ink.left<r.left-2 || ink.right>r.right+2)) ||
+                    (clipY && (ink.top<r.top-2 || ink.bottom>r.bottom+2))) {
+                    bad.push('Oříznutý text · '+label);
+                    break;
+                }
+                if (box===e) break;
+            }
+        }
+        if (icon) {
+            try { await icon.decode(); }
+            catch { bad.push('Nečitelná ikona · '+label); }
+        }
+        if (src) {
+            try { const im=new Image();im.src=src;await im.decode(); }
+            catch { bad.push('Nečitelné pozadí · '+label); }
+        }
+    }));
+    return {tiles:buttons.length, images:seen.size, icons, bad:bad.sort(), review:review.sort()};
+}"""
+
+
+async def mobile(c):
+    await prepare(c,"advanced")
+    p=c.page
+    if await p.locator('#statusBars .guide-row>div:visible').count():
+        await c.tap('#statusBars .guide-row>div')
+        await c.check("Stavové ukazatele se rozbalí","!!window._hudExpanded")
+        await c.tap('#statusBars .guide-row>div')
+        await c.check("Stavové ukazatele se sbalí","!window._hudExpanded")
+    for key in TABS+WINDOWS:
+        try:
+            if key in TABS:
+                await tab(c,key)
+            else:
+                c.step("Okno "+key)
+                await p.evaluate("closeModal()")
+                if key=='showDungeonUI()':
+                    await p.evaluate("state.dungeon={active:'old_cellar',floor:3,cleared:{},loot:[]}")
+                await p.evaluate(key)
+                await p.wait_for_timeout(320)
+            await c.layout(key not in TABS)
+            if key=='multiplayer':
+                result=await p.evaluate(ONLINE_AUDIT)
+                c.row['online']=result
+                for issue in result['review']:
+                    c.note('PROVĚŘIT',issue)
+                for issue in result['bad']:
+                    c.note('CHYBA',issue)
+        except Exception as e:
+            c.note("CHYBA",key+" · "+str(e)[:160])
+
+
+def classify_loot(data, resolver):
+    """Rozliš suroviny a kategorie od chybějících položek dle kódu použité verze hry."""
+    import re
+    # Jen čtení textu funkce. Při změně formátu zůstane nerozpoznaný typ k prověření.
+    stock=re.search(r"\bresourceTypes\s*=\s*\[([^\]]*)\]",resolver)
+    resources=set(re.findall(r"""['"]([a-z0-9_]+)['"]""",stock[1])) if stock else set()
+    groups=set(re.findall(r"""\blootType\s*===\s*['"]([a-z0-9_]+)['"]""",resolver))
+    grouped={"weapon","armor","armor_heavy","vest","legendary","legendary_armor","legendary_item",
+             "legendary_weapon","rare","rare_weapon","rare_armor","rare_item","unique","unique_artifact",
+             "rifle","shotgun","pistol","pistole","kladivo","laser","gems","documents","meat"}
+    known=resources|(groups & grouped)
+    if re.search(r"else\s*\{\s*totalMoney\s*\+=",resolver):
+        known.add("money")
+    review=[]
+    data["loot_categories"]=[]
+    for msg in data['review']:
+        if not msg.startswith('Kořist mimo běžný katalog · '):
+            review.append(msg)
+            continue
+        token=msg.split(' · ')[-1]
+        if token in known:
+            data["loot_categories"].append(msg)
+        elif token in groups:
+            review.append(msg.replace("Kořist mimo běžný katalog","Prověřit předmět odměny v katalogu"))
+        else:
+            review.append(msg.replace("Kořist mimo běžný katalog","Prověřit zpracování typu odměny"))
+    data["review"]=review
+
+
+async def catalogue(c):
+    await prepare(c)
+    c.step("Kontrola světa a dekódování obrázků")
+    data=await c.page.evaluate(Path(__file__).with_name('obsah.js').read_text(encoding="utf-8"))
+    resolver=await c.page.evaluate("typeof exitDungeon==='function' ? Function.prototype.toString.call(exitDungeon) : ''")
+    classify_loot(data,resolver)
+    c.row['catalogue']=data
+    c.note("OK",", ".join(f"{label} {n}" for label,n in data['counts'].items()))
+    for kind,issues in [("CHYBA",data['errors']),("PROVĚŘIT",data['review'])]:
+        if issues:
+            c.note(kind,' · '.join(issues[:6])+f" (celkem {len(issues)})")
+
+
+async def dungeons(c):
+    await prepare(c)
+    p=c.page
+    floors=await p.evaluate("Object.entries(DUNGEON_FLOORS).flatMap(([k,d])=>d.floors.map(f=>[k,f.floor,!!f.boss]))")
+    if not floors:
+        raise AssertionError("Seznam pater je prázdný")
+    bad=[]
+    for i in range(0,len(floors),10):
+        c.step(f"Podzemí · patra {i+1} až {min(i+10,len(floors))} z {len(floors)}")
+        bad.extend(await p.evaluate("""fs=>{
+          const bad=[];
+          for (const [id,floor,boss] of fs){
+            try {
+              state.dungeon={active:id,floor,cleared:{},loot:[]};showDungeonUI();
+              const hud=document.querySelector('#modal.show .depthHero'),panel=document.querySelector('#modalContent');
+              if (!hud || !hud.style.backgroundImage.includes('dng_'+id+'.webp') ||
+                 !!hud.querySelector('img')!==boss || panel.scrollWidth>panel.clientWidth+3 ||
+                 !panel.querySelector('[onclick="exploreDungeonFloor()"]')) bad.push([id,floor]);
+            } catch (e) { bad.push([id,floor,e.message]); }
+          }
+          return bad;
+        }""",floors[i:i+10]))
+        await p.wait_for_timeout(75)
+    c.row['floors']=dict(total=len(floors),bosses=sum(b for _,_,b in floors),bad=bad)
+    c.note("OK",f"Zkontrolováno {len(floors)} obrazovek pater, z toho {c.row['floors']['bosses']} s bossem.")
+    if bad:
+        c.note("CHYBA","Chybné zobrazení pater "+str(bad[:6]))
+    await p.evaluate("showDungeonRestPhase()")
+    await p.locator(".depthCamp").first.wait_for()
+
+
+def scenarios():
+    tests={
+        "hrac":player,"bedny":partial(field,only_loot=True),
+        "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
+        "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
+        "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vybava":equipment,
+        "urovne":progress,"odpocinek":rest,"sklad":storage,"okna":windows_race,
+        "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"katalog":catalogue,
+        "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,
+        "boss":dungeon_boss,"sestavy":groups,
+    }
+    out={k:(fn,SIZE) for k,fn in tests.items()}
+    for w,h in SCREENS:
+        out[f"mobil-{w}"]=(mobile,(w,h))
+        out[f"podzemi-{w}"]=(dungeons,(w,h))
+    return out
+
+
+
+async def long_storage(c):
+    """Nezávislý model dvou skladů. Po každé operaci kontrola obou zůstatků."""
+    import random
+    rnd=random.Random(c.run.cfg.seed)
+    await prepare(c)
+    p=c.page
+    model={"cloth":[32,4],"wood":[8,15],"metal":[11,0]}
+    await p.evaluate("""m=>{for(const [k,[a,b]] of Object.entries(m)){
+       state.resources[k]=a;state.settlement.resources[k]=b;
+    }}""",model)
+    read="""keys=>Object.fromEntries(keys.map(k=>[k,[state.resources[k]||0,state.settlement.resources[k]||0]]))"""
+    for n in range(1,81):
+        k=rnd.choice(list(model))
+        src=rnd.randrange(2)
+        qty=rnd.choice([0,1,2,7,50,model[k][src]])
+        direction='toSettlement' if src==0 else 'toPlayer'
+        c.step(f"{n}/80 · {k} · {direction} · {qty}")
+        await p.evaluate("args=>{closeModal();transferResource(...args);closeModal()}",[k,direction,qty])
+        moved=min(model[k][src],qty)
+        model[k][src]-=moved
+        model[k][1-src]+=moved
+        if n%20==0:
+            await reload_save(c)
+        actual=await p.evaluate(read,list(model))
+        if actual!=model:
+            raise AssertionError(f"Krok {n}, očekáváno {model}, zjištěno {actual}")
+        await c.audit()
+    c.note("OK","80 přesunů, 4 opakovaná načtení, kontrola tří surovin na obou stranách.")
+
+
+async def travel_reload(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    c.step("Spuštění cesty a uložení před událostí")
+    await ev("confirmTravel('forest_edge')")
+    read="""()=>[state.world.travelStart,state.world.travelDuration,state.world.travelTo,
+                state.world.scheduledEvents.filter(e=>e.eventId==='stray_dog').map(e=>e.triggerAt)]"""
+    before=await ev(read)
+    if not before[0] or before[2]!='forest_edge' or len(before[3])!=1:
+        raise AssertionError("Cesta se nespustila správně")
+    await reload_save(c)
+    after=await ev(read)
+    if before!=after:
+        raise AssertionError(f"Časy cesty, cíl nebo setkání se změnily · {before} → {after}")
+    await c.check("Během načítání pokračoval odpočet a postava nedorazila předčasně",
+                  "state.world.traveling && state.world.currentLocation==='shelter' && Date.now()-state.world.travelStart>=1500")
+
+
+async def sale(c):
+    await prepare(c)
+    ev=c.page.evaluate
+    c.step("Zamčené zboží a peníze na obou stranách obchodu")
+    await ev("""()=>{
+      const item=state.inv.find(i=>i.id==='food');item.count=3;
+      state.lockedItems=['food'];window.oldCash=getMoney();window.shopCash=getShopMoney();
+      window.priceFood=calculateNpcSellPrice(item.price);sellItem('food',2)
+    }""")
+    await c.check("Zamčené zásoby se neprodají",
+                  "getMoney()===oldCash && getShopMoney()===shopCash && state.inv.find(i=>i.id==='food')?.count===3")
+    await ev("closeModal();state.lockedItems=[];sellItem('food',2)")
+    await c.check("Po odemčení ubyly dva kusy a obchodník zaplatil přesně jejich cenu",
+                  """priceFood>0 && getMoney()>=oldCash+2*priceFood && getShopMoney()===shopCash-2*priceFood &&
+                     state.inv.find(i=>i.id==='food')?.count===1""")
+
+
+async def dungeon_boss(c):
+    await prepare(c,"advanced")
+    p=c.page
+    c.step("Vstup do posledního patra Starého sklepa")
+    await p.evaluate("""()=>{
+       const f=DUNGEON_FLOORS.old_cellar.floors.find(f=>f.boss);
+       window.expectedBoss=f.boss;state.world.currentLocation='old_cellar';
+       state.dungeon={active:'old_cellar',floor:f.floor,cleared:{},loot:[]};showDungeonUI();
+    }""")
+    await c.tap('[onclick="exploreDungeonFloor()"]')
+    await enter_combat(c)
+    await c.check("Bojiště obsahuje správného strážce patra",
+                  "combatState.units.some(u=>u.team==='enemy' && u.enemyId===expectedBoss && u.hp>0)")
+
+
+async def groups(c):
+    await prepare(c,"advanced")
+    c.step("Sestavení protivníků všech pater bez spuštění soubojů")
+    # Pozorovací bod na předání sestavy do boje. Zůstává pouze v tomto dočasném profilu.
+    data=await c.page.evaluate("""()=>{
+      const orig=startCombatWithGroup, results=[],bad=[];
+      let group;
+      try {
+        startCombatWithGroup=(units,mode)=>{group={units,mode}};
+        for (const [id,d] of Object.entries(DUNGEON_FLOORS)) for(const f of d.floors) {
+          const key=id+' / '+f.floor;
+          try {
+            group=null;
+            state.dungeon={active:id,floor:f.floor,cleared:{},loot:[]};
+            exploreDungeonFloor();
+            if(group?.mode!=='dungeon' || !group.units.length)throw Error('prázdná sestava');
+            const units=group.units;
+            if(units.some(u=>!u.id || !(u.hp>0) || !Number.isFinite(u.hp) || !Number.isFinite(u.damage)))
+              bad.push([key,'neplatná jednotka']);
+            if(f.boss && !units.some(u=>u.id===f.boss && u.isBoss))bad.push([key,'chybí boss '+f.boss]);
+            for(const e of f.enemies) if(!ENEMIES.some(x=>x.id===e))bad.push([key,'neznámý protivník '+e]);
+            results.push({id,floor:f.floor,units:units.map(u=>u.id),boss:f.boss||null});
+          } catch(e) {bad.push([key,e.message])}
+        }
+      } finally { startCombatWithGroup=orig;window.isDungeonCombat=false }
+      return {results,bad};
+    }""")
+    c.row["groups"]=data
+    c.note("OK",f"Sestav pro souboje v podzemí {len(data['results'])}.")
+    if not data["results"] or data["bad"]:
+        c.note("CHYBA","Neplatné sestavy "+str(data["bad"][:8]))

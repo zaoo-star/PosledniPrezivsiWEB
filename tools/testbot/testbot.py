@@ -1,5 +1,8 @@
 """TestBot pro Poslední Přeživší.
 
+Bez argumentů nebo s --deep spustí hloubkové testy místní kopie hry.
+Následující popis platí pro původní režim se zadanou webovou adresou.
+
 Fáze 1 (kontrola): projde web a hru jako host, vytvoří postavu a otevře hlavní záložky.
 Fáze 2 (průzkumník): postavu nadopuje (level, peníze, suroviny) a v každé záložce
 proklikne každé tlačítko a okna o úroveň hlouběji. Hledá JS chyby, zamrznutí a
@@ -22,7 +25,6 @@ MAX_CLICKS = int(os.environ.get("TESTBOT_MAX_CLICKS", "1500"))
 MAX_MIN = float(os.environ.get("TESTBOT_MAX_MIN", "45"))
 LANG = os.environ.get("TESTBOT_LANG", "cs")   # "en" = hra v angličtině + seznam nepřeložených textů
 I18N_MISSING = {}
-os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
 
 TABS = [("map", "Mapa"), ("inv", "Výbava"), ("char", "Postava"),
@@ -504,4 +506,14 @@ async def finish(browser):
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(run()) or 0)
+    # Stávající naplánovaná úloha předává pouze doménu. Tým se v ní automaticky nespustí.
+    if len(sys.argv)==2 and sys.argv[1].rstrip("/")=="https://posledniprezivsi.cz":
+        os.makedirs(OUT,exist_ok=True)
+        sys.exit(asyncio.run(run()) or 0)
+
+    from hloubka import main
+    from zdroj import GAME_URL
+    argv=sys.argv[1:]
+    if argv and argv[0].rstrip("/")==GAME_URL.rstrip("/"):
+        argv[0]="--web"
+    sys.exit(main(argv,TABS,SKIP))
