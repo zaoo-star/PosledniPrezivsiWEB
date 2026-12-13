@@ -177,6 +177,39 @@ async def craft(c):
     await c.check("Další pokus bez látek nic nezdvojí","state.resources.cloth===0 && state.resources.rope===6")
 
 
+async def craft_materials(c):
+    """Inventář, suroviny a sklad se musí při odečtu shodovat s náhledem receptu."""
+    await prepare(c)
+    await c.page.evaluate("""()=>{
+        state.base.push('workshop');
+        state.char.attrs.int=5;
+    }""")
+    for bag,stock,base in [(0,2,0),(0,0,2),(1,1,0),(1,0,1),(0,1,1),(3,2,4),(0,0,1)]:
+        c.step(f"Zlatý amulet · v batohu {bag}, v surovinách {stock}, ve skladu {base}")
+        result=await c.page.evaluate("""([bag,stock,base])=>{
+            closeModal();
+            state.inv=state.inv.filter(i=>i.id!=='gold' && i.id!=='golden_amulet');
+            if (bag) state.inv.push({...ITEMS.find(i=>i.id==='gold'),count:bag});
+            Object.assign(state.resources,{gold:stock,electronics:2,leather:1});
+            Object.assign(state.settlement.resources,{gold:base,electronics:0,leather:0});
+            const available=getTotalResource('gold');
+            craftItem('golden_amulet');
+            const balances=[state.inv.filter(i=>i.id==='gold').reduce((n,i)=>n+(i.count||1),0),
+                            state.resources.gold,state.settlement.resources.gold];
+            return [available,...balances,state.resources.electronics,state.resources.leather,
+                    state.inv.filter(i=>i.id==='golden_amulet').length];
+        }""",[bag,stock,base])
+        available=bag+stock+base
+        if available<2:
+            expected=[available,bag,stock,base,2,1,0]
+        else:
+            expected=[available,max(0,bag-2),max(0,stock-max(0,2-bag)),
+                      base-max(0,2-bag-stock),0,0,1]
+        if result!=expected:
+            c.note('CHYBA',f"{c.last} · výsledek {result}, očekáváno {expected}")
+    await c.page.evaluate("closeModal()")
+
+
 async def equipment(c):
     await prepare(c)
     ev=c.page.evaluate
@@ -688,7 +721,7 @@ def scenarios():
         "hrac":player,"bedny":partial(field,only_loot=True),
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
-        "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vybava":equipment,
+        "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vyroba-zasoby":craft_materials,"vybava":equipment,
         "urovne":progress,"denik":journal,"odpocinek":rest,"sklad":storage,"sklad-vse":bulk_storage,"okna":windows_race,
         "ukoly":quests,"pruzkum-boj":field,"propast":abyss,"osada":town,"nazev-osady":town_name,"katalog":catalogue,
         "prodej":sale,"dlouhy-sklad":long_storage,"ulozena-cesta":travel_reload,

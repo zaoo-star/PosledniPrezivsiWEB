@@ -20,7 +20,7 @@ Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se
 | pruzkum | Průzkum a ochranu před opětovným vybráním bedny |
 | podzemi | Patra, bossy, Propast a předání kořisti do batohu |
 | inventar | Výbavu, postavu, úrovně a shodu deníku s otevřenými detaily při střídání událostí hráče a osady |
-| obchod | Nákup, prodej a výrobu |
+| obchod | Nákup, prodej a výrobu včetně odečtení materiálu z batohu, surovin hráče a skladu osady |
 | osada | Budovy a sklad |
 | druzina | Společníky a úkoly |
 | online | Místní rozhraní záložky Online |
