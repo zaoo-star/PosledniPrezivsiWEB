@@ -54,6 +54,8 @@ Scénář `sber-boj` ověří dokončení sběru při boji, návrat do průzkumu
 
 Scénář `svet-mapy` kontroluje dostupnost a odlišnost všech map průzkumu včetně čtyř hlídek a pěti nálezů. Scénář `svet-chuze` ověřuje fáze kroku a směry skutečně vykreslené při dotyku.
 
+Scénáře `mesto-*` ověřují celé Bučovice, dosažitelnost všech míst a obyvatel, výběr kolemjdoucího dotykem, odpovědi v rozhovoru, tržiště i Rosu, přechod přes Litavu a návrat beze ztráty peněz nebo průzkumu.
+
 Scénáře `les-*` ověřují v Okraji lesa vstup do hájovny, otevření skříně, přechod do boje, šest směrů pohybu, kryt, cenu kroku a návrat s kořistí.
 
 Scénář `taktika` kontroluje cenu akcí, značku pro družinu, oslabení a kryt z různých směrů.

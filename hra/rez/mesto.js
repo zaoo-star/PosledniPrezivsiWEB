@@ -1,0 +1,305 @@
+// Městská procházka používá vlastní dočasný stav. Inventář, dialogy a ceny spravuje původní hra.
+window.PPMesto=(()=>{
+    'use strict';
+    const {create,services,district,distance}=PPMestoPlan;
+    const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
+    const here=()=>state.world?.currentLocation==='bucovice'&&!state.world.traveling&&state.char?.hp>0&&!state.isSleeping;
+    const modal=()=>!!(document.getElementById('modal')?.classList.contains('show')||document.getElementById('npcModalOverlay')||document.getElementById('postApoModalOverlay'));
+    let active=null;
+    const glyph={
+        mapa:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17',
+        lide:'M12 9a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21v-2a6 5 0 0 1 12 0v2 M16 5a4 4 0 0 1 0 8 M17 15q5 0 5 6',
+        stred:'M12 4a8 8 0 1 0 .1 0 M12 1v6 M12 17v6 M1 12h6 M17 12h6 M11 12h2',
+        zpet:'M10 3H3v18h7 M9 12h13 M17 7l5 5-5 5',
+        zavrit:'M5 5l14 14 M19 5L5 19'
+    };
+    const icon=k=>'<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+glyph[k]+'"/></svg>';
+    const button=(key,title)=>'<button data-cmd="'+key+'">'+icon(key)+title+'</button>';
+    function open(){
+        if(active||!here())return;
+        if(modal())closeModal();
+        if(modal())return;
+        const m=create(),root=document.createElement('section');
+        root.id='ppCity';root.setAttribute('aria-label','Procházka po Bučovicích');
+        root.innerHTML='<header><div><strong>BUČOVICE</strong><span id="bcDistrict"></span></div><time></time>'+
+            '<button aria-label="Zavřít město" data-cmd="zpet">'+icon('zavrit')+'</button></header>'+
+            '<div class="bc-view"><canvas aria-label="Ulice Bučovic"></canvas><div class="bc-toast" role="status"></div></div>'+
+            '<footer>'+button('mapa','Plán města')+button('lide','Lidé')+button('stred','Ke mně')+button('zpet','Odejít')+'</footer>'+
+            '<div class="bc-panel" hidden></div>';
+        const $=q=>root.querySelector(q),canvas=$('canvas'),hero=m.hero;
+        Object.assign(m,{root,$,canvas,g:canvas.getContext('2d',{alpha:false}),panel:$('.bc-panel'),toast:$('.bc-toast'),
+            camera:{x:hero.x,y:hero.y-58},follow:true,since:0,z:1,targets:[],walk:false,tab:state.activeTab,
+            signal:new AbortController(),person:null,opened:document.activeElement});
+        PPMestoArt.init(m);
+        document.body.appendChild(root);active=m;
+        size(m,true);
+        m.observer=new ResizeObserver(()=>size(m,false));m.observer.observe(canvas);
+        root.addEventListener('click',e=>{
+            const b=e.target.closest('button');
+            if(b)command(m,b.dataset);
+            else if(e.target===m.panel)hide(m);
+        });
+        document.addEventListener('keydown',e=>keys(m,e),{signal:m.signal.signal,capture:true});
+        controls(m);
+        note(m,'Klepni, kam jít, nebo koho oslovit',4800);
+        tick(m,performance.now());
+    }
+    function close(){
+        const m=active;
+        if(!m)return;
+        active=null;cancelAnimationFrame(m.raf);m.signal.abort();m.observer.disconnect();m.root.remove();
+        if(!modal()&&m.opened?.isConnected)m.opened.focus({preventScroll:true});
+    }
+    function size(m,first){
+        const {canvas:c}=m,w=c.clientWidth,h=c.clientHeight;
+        if(!w||!h)return;
+        const dpr=clamp(window.devicePixelRatio,1,2);
+        if(first)m.z=clamp(Math.min(w/420,h/620),.73,1.15);
+        m.w=w;m.h=h;m.dpr=dpr;
+        c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
+    }
+    function note(m,text,ms=2000){
+        m.toast.textContent=text;m.expire=performance.now()+ms;
+    }
+    function hide(m){
+        m.panel.hidden=true;m.panel.replaceChildren();m.person=null;m.mode=null;
+        if(!m.walk)m.target=null;
+    }
+    function sheet(m,title,body,sub=''){
+        m.panel.innerHTML='<article><div class="bc-title"><div><strong>'+title+'</strong><small>'+sub+'</small></div>'+
+            '<button aria-label="Zavřít panel" data-cmd="zavrit">'+icon('zavrit')+'</button></div>'+body+'</article>';
+        m.panel.hidden=false;m.toast.textContent='';
+    }
+    function browse(m,mode){
+        hide(m);m.mode=mode;
+        const persons=mode==='lide',list=persons?m.people:m.sites;
+        const rows=list.map(o=>'<button data-go="'+o.id+'"><b>'+o.name+'</b><small>'+
+            (persons?o.role+' · ':'')+district(o.cell||o)+'</small></button>').join('');
+        sheet(m,persons?'Lidé v ulicích':'Plán města',
+            (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas>')+
+            '<div class="bc-grid">'+rows+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
+        if(!persons){
+            const map=m.$('#bcMap');PPMestoArt.drawPlan(m,map);
+            map.onclick=e=>{
+                const r=map.getBoundingClientRect();
+                const x=(680*(e.clientX-r.left)/r.width-340)*5,y=(360*(e.clientY-r.top)/r.height-20)*5;
+                const d=o=>Math.hypot(o.x-x,o.y-y);
+                const best=[...m.sites,...m.people].sort((a,b)=>d(a)-d(b))[0];
+                if(d(best)<75)go(m,best);else terrain(m,x,y);
+            };
+        }
+    }
+    function meet(m,p,answer=false){
+        m.mode='dialog';m.person=p;m.target=p;m.call=null;
+        if(p.route)p.frame=0;
+        const people=!!p.route;
+        const service=people?p.service:p.action;
+        const primary=people?(service==='rosa'?'Promluvit s Rosou':m.byId[service]?.verb):p.verb;
+        const dest=m.byId[p.dest];
+        const intro=people?(answer?p.reply:p.greeting):p.desc;
+        const actions=(people&&!answer?'<button data-cmd="zeptat">'+p.question+'</button>':'')+
+            (service?'<button class="bc-primary" data-cmd="sluzba">'+primary+'</button>':'')+
+            (dest&&answer?'<button data-go="'+dest.id+'">Dojít – '+dest.name+'</button>':'')+
+            '<button data-cmd="zavrit">'+(people?'Rozloučit se':'Zpět do ulic')+'</button>';
+        sheet(m,p.name,'<div class="bc-talk">'+(people?'<canvas width="86" height="91"></canvas>':'')+
+            '<p>'+intro+'</p></div><div class="bc-options">'+actions+'</div>',people?p.role:district(p));
+        if(people){
+            const img=PPLes.art.load('les-obcane');
+            if(img)m.panel.querySelector('canvas').getContext('2d').drawImage(img,23,p.style*600+8,54,57,0,0,86,91);
+        }
+    }
+    function command(m,{cmd,go:id}){
+        if(!here()||modal())return;
+        if(id&&m.byId[id]){go(m,m.byId[id]);return;}
+        switch(cmd){
+            case 'zpet':close();break;
+            case 'zavrit':hide(m);break;
+            case 'stred':hide(m);m.follow=true;center(m);break;
+            case 'mapa':case 'lide':browse(m,cmd);break;
+            case 'zeptat':meet(m,m.person,true);break;
+            case 'sluzba':{
+                const p=m.person,action=services[p?.service||p?.action];
+                hide(m);
+                if(action)action();
+                break;
+            }
+        }
+    }
+    function center(m,dt=1000){
+        const wide=m.w>=640&&m.h<455&&m.mode==='dialog';
+        const x=m.hero.x+(wide?Math.min(m.w*.26,218)/m.z:0);
+        const y=m.hero.y-(m.mode==='dialog'? -m.h*.08:Math.min(58,m.h*.1))/m.z;
+        const k=1-Math.exp(-dt/85);
+        m.camera.x+=(x-m.camera.x)*k;m.camera.y+=(y-m.camera.y)*k;
+    }
+    function nearest(m,x,y,free=false){
+        let t,score=Infinity;
+        for(const a of m.cells){
+            if(free&&a.blocked)continue;
+            const d=Math.abs(x-a.x)+Math.abs(y-a.y)*2;
+            if(d<score){t=a;score=d;}
+        }
+        return t;
+    }
+    function terrain(m,x,y){
+        const t=nearest(m,x,y);
+        if(t.building?.id){go(m,t.building);return;}
+        if(t.river&&!t.bridge){note(m,'Litava • přejdi přes jeden ze tří mostů');return;}
+        go(m,null,t.blocked?nearest(m,x,y,true):t);
+    }
+    function go(m,p,ground){
+        const a=m.hero,base=a.to||a.cell;
+        // Při změně cíle dokončit rozběhnutý krok, aby postava neposkočila.
+        let ends;
+        if(p?.route)ends=(p.to||p.cell).next;
+        else if(p){
+            const front=p.entries.filter(t=>t.y>=p.y);
+            ends=front.length?front:p.entries;
+        }else ends=[ground];
+        const occupied=new Set();
+        for(const n of m.people){occupied.add(n.cell);if(n.to)occupied.add(n.to);}
+        const path=m.path(base,ends,occupied)||m.path(base,ends);
+        if(!path){note(m,'Sem cesta nevede');return;}
+        hide(m);m.call=null;m.target=p;m.walk=true;m.end=path.at(-1)||base;
+        if(!m.follow)center(m);
+        m.follow=true;a.path=path;
+        note(m,p?'Cíl • '+p.name:'',p?12000:0);
+    }
+    function arrived(m){
+        const p=m.target,h=m.hero;
+        m.walk=false;m.end=null;note(m,'',0);
+        if(p){
+            h.dir=PPLes.art.facing(h,p,h.dir);
+            if(p.route){p.dir=PPLes.art.facing(p,h,p.dir);p.wait=1700;}
+            meet(m,p);
+        }
+    }
+    function step(a,dt){
+        const {turn,facing}=PPLes.art;
+        if(!a.to&&a.path.length){
+            a.to=a.path.shift();a.from=a.dir;a.heading=facing(a.cell,a.to,a.dir);
+            const straight=a.to.x===a.cell.x||a.to.y===a.cell.y;
+            a.duration=(a.speed||292)*(straight?1.32:1);
+        }
+        if(!a.to)return;
+        const k=Math.min(1,a.progress+=dt/a.duration);
+        a.dir=turn(a.from,a.heading,k);
+        a.x=a.cell.x+(a.to.x-a.cell.x)*k;a.y=a.cell.y+(a.to.y-a.cell.y)*k;
+        a.frame=1+Math.min(11,Math.floor(k*12));
+        if(k>=1){
+            a.cell=a.to;a.to=null;a.progress=0;a.frame=a.path.length?1:0;
+        }
+    }
+    const calls={
+        ela:'Jablka z Maref!',rosa:'Karty nelžou…',jan:'Klidnou cestu!',otakar:'Polívka je hotová!',
+        milena:'Všechno v pořádku?',karla:'Pozor na záhon!',vitek:'Něco na opravu?',lea:'Máme volno!',
+        urban:'Dveře jsou otevřené.',sara:'Neseš dopis?',tibor:'Dneska fouká!',rada:'Zdravím tě!',
+        zora:'Pozor u kolejí!',boris:'Neboj, nebodnou.',kuba:'Zdravím na mostě!'
+    };
+    // Oslovení cestou nikdy nezastaví chůzi ani neotevře nabídku.
+    function greet(m,now){
+        if(now<m.nextCall)return;
+        const p=m.people.find(q=>!q.greeted&&distance(m.hero.cell,q.cell)<=2);
+        if(!p)return;
+        p.greeted=true;m.nextCall=now+6200;
+        m.call={p,text:calls[p.id],until:now+2100};
+    }
+    function update(m,dt){
+        const h=m.hero;
+        const occupied=new Set([h.cell,h.to,...h.path]);
+        for(const a of m.people){occupied.add(a.cell);if(a.to)occupied.add(a.to);}
+        for(const p of m.people){
+            if(p.to){
+                step(p,dt);
+                if(!p.to&&!p.path.length)p.wait=1300+2300*m.rand();
+                if(!p.to&&p===m.target)p.frame=0;
+                continue;
+            }
+            if(m.target===p||p.wait>0){p.frame=0;p.wait-=dt;continue;}
+            if(!p.path.length){
+                p.stop=(p.stop+1)%p.route.length;
+                p.path=m.path(p.cell,[p.route[p.stop]],occupied)||[];
+                if(!p.path.length){p.wait=690;continue;}
+            }
+            if(occupied.has(p.path[0])){
+                p.path=[];p.wait=640;p.frame=0;continue;
+            }
+            occupied.add(p.path[0]);step(p,dt);
+        }
+        if(m.walk){
+            step(h,dt);
+            if(!h.to&&!h.path.length&&!m.target?.to)arrived(m);
+        }
+        if(m.follow)center(m,dt);
+        if(m.walk&&m.follow&&!m.target?.route)greet(m,performance.now());
+    }
+    function tick(m,now){
+        if(active!==m)return;
+        if(!here()||state.activeTab!==m.tab){close();return;}
+        m.raf=requestAnimationFrame(t=>tick(m,t));
+        const elapsed=now-m.since;
+        if(elapsed<25)return;
+        m.since=now;
+        if(modal()||document.hidden){m.paused=true;return;}
+        if(m.paused){m.paused=false;size(m,false);}
+        if(now>m.expire&&m.toast.textContent)m.toast.textContent='';
+        if(!m.mode||m.mode==='dialog')update(m,Math.min(elapsed,80));
+        const name=district(m.hero.cell);
+        if(name!==m.place){m.$('#bcDistrict').textContent=name;m.place=name;}
+        const hh=[state.time.hours,state.time.mins].map(x=>String(x).padStart(2,'0')).join(':');
+        if(m.hour!==hh){m.hour=hh;m.$('time').textContent=hh;}
+        PPMestoArt.draw(m,now);
+    }
+    function keys(m,e){
+        if(modal()||e.altKey||e.ctrlKey||e.metaKey)return;
+        if(e.key==='Escape'){
+            e.stopPropagation();e.preventDefault();
+            if(m.mode)hide(m);else close();return;
+        }
+        if(m.mode)return;
+        const d={ArrowUp:[-1,-1],ArrowDown:[1,1],ArrowLeft:[-1,1],ArrowRight:[1,-1],
+            w:[-1,-1],s:[1,1],a:[-1,1],d:[1,-1],q:[-1,0],e:[0,-1],z:[0,1],c:[1,0]}[e.key];
+        if(!d)return;
+        e.preventDefault();e.stopPropagation();
+        const t=m.hero.to||m.hero.cell,next=m.cell(t.i+d[0],t.j+d[1]);
+        if(next&&t.next.includes(next))go(m,null,next);
+    }
+    function controls(m){
+        const c=m.canvas,pts=new Map();
+        let start,len;
+        const span=()=>{const [a,b]=pts.values();return Math.hypot(a.x-b.x,a.y-b.y);};
+        const zoom=z=>{m.z=clamp(z,.53,1.63);};
+        c.onpointerdown=e=>{
+            if(e.button!==0)return;
+            c.setPointerCapture(e.pointerId);
+            const p={x:e.clientX,y:e.clientY};pts.set(e.pointerId,p);
+            if(pts.size===1)start={...p,pan:false};
+            else{start.pan=true;len=span();}
+        };
+        c.onpointermove=e=>{
+            const prev=pts.get(e.pointerId);if(!prev)return;
+            const x=e.clientX,y=e.clientY;
+            pts.set(e.pointerId,{x,y});
+            if(pts.size>=2){
+                const l=span();if(len>0)zoom(m.z*l/len);len=l;return;
+            }
+            if(!start.pan&&Math.hypot(x-start.x,y-start.y)<7)return;
+            start.pan=true;m.follow=false;
+            const cx=clamp(m.camera.x-(x-prev.x)/m.z,-1596,1596);
+            const cy=clamp(m.camera.y-(y-prev.y)/m.z,Math.abs(cx)*.5-40,1630-Math.abs(cx)*.5);
+            m.camera={x:cx,y:cy};
+        };
+        c.onpointercancel=c.onlostpointercapture=e=>pts.delete(e.pointerId);
+        c.onpointerup=e=>{
+            if(!pts.delete(e.pointerId)||start.pan||pts.size||modal())return;
+            const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+            const hit=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
+            const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);
+            hit.sort((a,b)=>weight(a)-weight(b));
+            if(hit.length)go(m,hit[0].p);
+            else terrain(m,m.camera.x+(x-m.w/2)/m.z,m.camera.y+(y-m.h/2)/m.z);
+        };
+        c.onwheel=e=>{e.preventDefault();zoom(m.z*Math.exp(-e.deltaY*.0012));};
+    }
+    return {open,close};
+})();

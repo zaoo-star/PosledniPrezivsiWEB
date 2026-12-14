@@ -474,6 +474,94 @@ async def walk(c):
                   "__frames.size>=6 && [1,2,3,5,6,7].every(d=>__dirs.has(d))")
 
 
+async def city(c):
+    await prepare(c)
+    p=c.page
+    c.step("Bučovice, kontrola cest, chůze a rozhovorů v ulicích")
+    await p.evaluate("""()=>{
+        state.world.currentLocation='bucovice';switchTab('map');renderGame();closeModal();
+        checkAchievements(); // Připsat odměny za vybavení připravené v SETUP před měřením.
+        // Během procházky dál běží regenerace a přepočet maxima podle vybavení.
+        window.__cityHp=state.char.hp;
+        window.__before=()=>JSON.stringify([getMoney(),state.inv.map(x=>[x.id,x.count,x.quantity]),
+            checkDailyActionLimit('explore3d','bucovice',EXPLORE3D_DAILY).remaining]);
+        window.__cityStart=__before();
+        window.__draw=PPMestoArt.draw;
+        PPMestoArt.draw=(m,now)=>{window.__city=m;__draw(m,now);};
+    }""")
+    await c.tap('.bc-enter')
+    await p.wait_for_function('window.__city?.targets.length>0')
+    await c.check("Celé město je průchodné a všechny cíle jsou dostupné", """()=>{
+        const m=__city,seen=new Set([m.hero.cell]);
+        for(const cell of seen)cell.next.forEach(t=>seen.add(t));
+        return m.people.length===15&&m.sites.length===16&&m.sites.every(b=>b.entries.some(e=>seen.has(e)))&&
+            m.cells.every(t=>t.blocked||seen.has(t))&&m.people.every(p=>p.route.every(t=>seen.has(t)));
+    }""")
+    await c.check("Městská mapa nepřesahuje okno", """()=>{
+        const root=__city.root;
+        return root.scrollWidth<=innerWidth+2&&root.scrollHeight<=innerHeight+2;
+    }""")
+    c.step("Oslovení trhovkyně na ulici skutečným klepnutím")
+    await p.wait_for_function("PPLes.art.load('les-obcane')&&PPLes.art.load('les-poutnik')")
+    pt=await p.evaluate("""()=>{
+        const m=__city,r=m.canvas.getBoundingClientRect();
+        const t=m.targets.find(t=>t.p.id==='ela'&&t.label)||m.targets.find(t=>t.p.id==='ela');
+        return [r.x+t.x,r.y+t.y];
+    }""")
+    await p.touchscreen.tap(*pt)
+    await p.wait_for_function("__city.person?.id==='ela'",timeout=5000)
+    await c.check("Obě postavy se zastavily vedle sebe", """()=>{
+        const m=__city;
+        window.__position=m.hero.cell;
+        return !m.hero.to&&!m.person.to&&m.hero.cell.next.includes(m.person.cell);
+    }""")
+    await c.tap('[data-cmd=zeptat]')
+    await c.check("Odpověď nabízí cestu do Maref","!!__city.$('[data-go=zapad]')")
+    await c.tap('[data-cmd=sluzba]')
+    await c.check("Otevření skutečného tržiště","!!document.querySelector('#modal.show [onclick*=openBucoviceToolShop]')")
+    await p.evaluate("closeModal()")
+    await p.wait_for_timeout(300)
+    await c.check("Návrat k prodavačce na stejné místo","__city.hero.cell===__position")
+    c.step("Ověření peněz, inventáře a dostupného průzkumu po otevření tržiště")
+    before,after=await p.evaluate("[__cityStart,__before()]")
+    if before!=after:
+        raise AssertionError(f"Změna při otevření trhu {before} → {after}")
+    await c.check("Oba obchody dodržují uzavření tržiště", """()=>{
+        const saved=areShopsClosed;
+        areShopsClosed=()=>({closed:true,minutesLeft:90});
+        try{
+            return ['lek','dilna'].every(key=>{
+                PPMestoPlan.services[key]();
+                const ok=document.getElementById('modalContent').innerText.toLowerCase().includes('karanténa');
+                closeModal();return ok;
+            });
+        }finally{areShopsClosed=saved;}
+    }""")
+    await c.tap('[data-cmd=lide]')
+    await c.tap('[data-go=rosa]')
+    await p.wait_for_function("__city.person?.id==='rosa'",timeout=7500)
+    await c.tap('[data-cmd=sluzba]')
+    await c.check("Rosa má původní dialog","document.querySelector('#npcModalOverlay')?.innerText.toLowerCase().includes('rosa')")
+    await p.evaluate("document.getElementById('npcModalOverlay').click()")
+    await c.tap('[data-cmd=mapa]')
+    await c.tap('[data-go=jih]')
+    await p.wait_for_function("__city.person?.id==='jih'",timeout=18000)
+    await c.check("Hráč přešel řeku a zůstává v Bučovicích", """()=>{
+        const m=__city;
+        return PPMestoPlan.district(m.hero.cell)==='Kloboučky'&&state.world.currentLocation==='bucovice'&&!m.hero.to;
+    }""")
+    await c.tap('[data-cmd=zavrit]')
+    await c.tap('#ppCity footer [data-cmd=zpet]')
+    await c.check("Při procházce nekleslo zdraví","state.char.hp>=__cityHp")
+    await c.check("Zavření města neodečítá peníze ani průzkum","!document.querySelector('#ppCity')&&__before()===__cityStart")
+    await p.evaluate("showBucoviceWelcome()")
+    await c.tap('#modal .bc-enter')
+    await c.check("Vstup z uvítání po příjezdu","!!document.querySelector('#ppCity')&&!document.querySelector('#modal.show')")
+    await p.evaluate("state.world.currentLocation='shelter'")
+    await p.wait_for_function("!document.querySelector('#ppCity')")
+
+
+
 async def forest(c):
     await prepare(c)
     p=c.page
@@ -1350,6 +1438,7 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
+        out[f"mesto-{w}"]=(city,(w,h))
         out[f"les-{w}"]=(forest,(w,h))
         out[f"vyprava-{w}"]=(expedition,(w,h))
         out[f"kostky-{w}"]=(dice_ui,(w,h))

@@ -225,16 +225,92 @@ light((-.75,2.4,3.1),410,2.2,(1,.67,.34))
 bpy.ops.object.camera_add(location=(0,-9,4.35))
 cam=bpy.context.object;cam.rotation_euler=aim(cam.location,(0,0,1.01))
 cam.data.type='ORTHO';cam.data.ortho_scale=2.49;scene.camera=cam
-frames=[]
-for row,degrees in enumerate([0,30,90,150,180,210,270,330]):
-    root.rotation_euler.z=radians(degrees)
-    for f in range(17):
-        if '--test' in sys.argv and (row not in [0,2,3,4] or f not in [0,1,4,15]):continue
-        name=str(out/f'{row}-{f:02d}.png')
-        frames.append(name)
-        pose(f)
-        scene.render.filepath=name
-        bpy.ops.render.render(write_still=True)
-if '--test' not in sys.argv:
-    path=Path(__file__).resolve().parents[2]/'hra'/'rez'/'les-poutnik.webp'
-    subprocess.run(['montage',*frames,'-background','none','-tile','17x8','-geometry','+0+0','-quality','92',str(path)],check=True)
+def citizen(style):
+    # Vlastní podoby obyvatel na kostře poutníka. Zrcadlíme jen tři boční směry.
+    jacket,hair,collar,skin=[
+        ('1b787b','49251b','e9b547','eaab73'),
+        ('884121','d5b894','394d47','cc8757'),
+        ('d7d2b7','49352b','b72322','ecaa80'),
+        ('535f2e','322019','252f39','bb7858'),
+        ('692b52','1d1b1a','bd5741','edb692'),
+        ('325079','bd632b','efd9a4','edb17b')
+    ][style]
+    face=material(skin)
+    locks=material(hair)
+    suit=material(jacket)
+    neck=material(collar)
+    for a in list(scene.objects):
+        if a.parent==head or a.parent==tail or (a.parent==trunk and a.location.y>.18):
+            a.hide_render=True
+        if a.type=='MESH' and a.active_material in [coat,scarf,red]:
+            a.active_material=suit if a.active_material==coat else neck
+    ell(head,(0,-.035,.007),(.154,.151,.199),face)
+    ell(head,(0,-.186,-.014),(.029,.033,.039),face)
+    ell(head,(0,.032,.066),(.168,.164,.171),locks)
+    ell(head,(0,-.026,.144),(.164,.169,.103),locks,(.15,0,0))
+    for sign in [-1,1]:
+        ell(head,(sign*.065,-.17,.019),(.024,.017,.018),shadow)
+        ell(head,(sign*.065,-.17,.056),(.048,.011,.012),locks)
+        ell(head,(sign*.146,-.015,0),(.026,.039,.045),face)
+    if style in [0,2,4,5]:
+        trunk.scale.x=.9
+        for sign in [-1,1]:
+            ell(head,(sign*.138,0,-.014),(.048,.125,.186),locks)
+        if style in [0,5]:
+            ell(head,(0,.18,.121),(.111,.118,.115),locks)
+        if style==4:
+            ell(head,(0,.039,.093),(.221,.205,.211),suit)
+            cone(head,(0,0,.109),.041,.217,.22,neck)
+            for s in [-1,1]:ell(head,(s*.164,-.062,-.074),(.04,.04,.05),gold)
+            cone(trunk,(0,0,-.258),.335,.33,.204,suit,.8)
+        if style==2:
+            cone(head,(0,.002,.215),.124,.176,.198,suit)
+            for w,h in [(.09,.022),(.022,.09)]:box(head,(0,-.191,.22),(w,.014,h),neck)
+    else:
+        ell(head,(0,-.091,-.117),(.143,.119,.122),locks)
+        for s in [-1,1]:ell(head,(s*.061,-.175,-.06),(.081,.042,.032),locks,(0,s*.27,0))
+        if style==1:
+            cone(head,(0,.002,.139),.027,.294,.29,bark)
+            cone(head,(0,.014,.219),.167,.183,.143,bark)
+            cone(head,(0,.014,.169),.046,.186,.181,trim)
+        else:
+            ell(head,(0,.012,.123),(.195,.206,.173),suit)
+            cone(head,(0,0,.086),.038,.216,.204,iron)
+    return suit
+
+def render_rows(out,style=None):
+    if style is not None:
+        citizen(style)
+        scene.render.resolution_x=100
+        scene.render.resolution_y=120
+        scene.cycles.samples=16
+    angles=[0,30,90,150,180,210,270,330]
+    frames=[]
+    for row,degrees in enumerate(angles if style is None else angles[:5]):
+        root.rotation_euler.z=radians(degrees)
+        for f in range(17 if style is None else 13):
+            if '--test' in sys.argv and (row not in [0,2,3,4] or f not in [0,1,4,15]):continue
+            name=str(out/f'{row}-{f:02d}.png')
+            frames.append(name)
+            pose(f)
+            scene.render.filepath=name
+            bpy.ops.render.render(write_still=True)
+    return frames
+
+# blender -b -t 5 -P postava.py -- /tmp/obcane --mesto
+town='--mesto' in sys.argv
+path=Path(__file__).resolve().parents[2]/'hra'/'rez'
+if town:
+    frames=[]
+    for style in range(6):
+        folder=out/str(style)
+        if not (folder/'4-12.png').exists():
+            subprocess.run([bpy.app.binary_path,'-b','-t','5','-P',__file__,'--',str(folder),'--obcan',str(style)],check=True)
+        frames.extend(str(folder/f'{row}-{f:02d}.png') for row in range(5) for f in range(13))
+    subprocess.run(['montage',*frames,'-background','none','-tile','13x30','-geometry','+0+0','-quality','91',str(path/'les-obcane.webp')],check=True)
+elif '--obcan' in sys.argv:
+    render_rows(out,int(sys.argv[-1]))
+else:
+    frames=render_rows(out)
+    if '--test' not in sys.argv:
+        subprocess.run(['montage',*frames,'-background','none','-tile','17x8','-geometry','+0+0','-quality','92',str(path/'les-poutnik.webp')],check=True)

@@ -789,7 +789,7 @@ window.PPLes = (() => {
         map.fight(cs,E);
         fields.set(cs,map);
     }
-    const api={dist,ready,actor,fight,terrain};
+    const api={dist,ready,actor,fight,terrain,art:{load,player,turn,facing}};
     for(const action of ['init','bind','draw','group','exit','point','radar','finish','bindFight','board','aiPath','cover']){
         api[action]=(owner,...args)=>forState(owner)[action](owner,...args);
     }
