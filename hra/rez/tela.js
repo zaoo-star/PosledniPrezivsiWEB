@@ -17,7 +17,8 @@ window.PPTela=(()=>{
     const reduced=detail?{matches:false}:matchMedia('(prefers-reduced-motion: reduce)');
     const eco=()=>typeof fieldArt!=='undefined'&&fieldArt.eco();
     const ready=()=>{window.ve2Kick?.(240);window._cv2Kick?.(240);};
-    let gl,canvas,program,uniform,failed=!window.DecompressionStream||!window.WebGL2RenderingContext,serial=0;
+    const preview=!!window.DecompressionStream;
+    let gl,canvas,program,uniform,soft,failed=!preview||(!detail&&!window.WebGL2RenderingContext),serial=0;
     const models=new Map(),actors=new WeakMap();
     const vs=`#version 300 es
     precision highp float;
@@ -70,10 +71,21 @@ window.PPTela=(()=>{
     }`;
     function init(){
         if(failed)return false;
+        if(soft)return true;
         if(gl)return !!program&&!gl.isContextLost();
+        try{
+            if(hardware())return true;
+        }catch(e){console.warn('3D bez grafického zrychlení',e);}
+        if(detail&&window.PPProjekce){
+            soft=PPProjekce(size);
+            return true;
+        }
+        failed=true;return false;
+    }
+    function hardware(){
         canvas=document.createElement('canvas');canvas.width=canvas.height=size;
         gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,powerPreference:'low-power'});
-        if(!gl){failed=true;return false;}
+        if(!gl)return false;
         canvas.addEventListener('webglcontextlost',e=>{
             e.preventDefault();program=null;models.clear();reading.clear();
         });
@@ -111,6 +123,8 @@ window.PPTela=(()=>{
         const off=12+frames*count*20;
         if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6)throw Error('Neplatná síť');
         const pose=new Int16Array(bytes,12,count*frames*10);
+        const model={count,frames,hand,head,trunk,pose,mat:new Float32Array(count*16)};
+        if(soft)return Object.assign(model,soft.mesh(bytes,off,nv,nt));
         const vao=gl.createVertexArray(),vb=gl.createBuffer(),ib=gl.createBuffer();
         gl.bindVertexArray(vao);
         gl.bindBuffer(gl.ARRAY_BUFFER,vb);
@@ -121,7 +135,7 @@ window.PPTela=(()=>{
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(bytes,off+nv*16),gl.STATIC_DRAW);
-        return {count,frames,hand,head,trunk,pose,vao,vb,ib,indices:nt*3,mat:new Float32Array(count*16)};
+        return Object.assign(model,{vao,vb,ib,indices:nt*3});
     }
     async function read(id){
         try{
@@ -136,7 +150,7 @@ window.PPTela=(()=>{
             // Malá společná paměť i při častém přecházení mezi oblastmi.
             if(models.size>24){
                 const first=models.keys().next().value,o=models.get(first);
-                gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);
+                if(!soft){gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);}
                 models.delete(first);reading.delete(first);
             }
             ready();return true;
@@ -232,6 +246,7 @@ window.PPTela=(()=>{
     }
     function part(m,color,alpha){
         const tint=color?parseInt(color.slice(1),16):0;
+        if(soft)return soft.part(m,tint,color?alpha:0);
         gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
         gl.uniformMatrix4fv(uniform.bone,false,m.mat);
         gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);
@@ -291,8 +306,11 @@ window.PPTela=(()=>{
                 s.skin=skin;s.mode=mode;
                 const drop=reduced.matches?0:ease(clamp((step.fall||0)*1.4));
                 const lift=anim.lift+.14*drop;
-                gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-                gl.uniform4f(uniform.view,c,sn,lift,1.48*drop);
+                if(soft)soft.frame(c,sn,lift);
+                else{
+                    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+                    gl.uniform4f(uniform.view,c,sn,lift,1.48*drop);
+                }
                 matrices(body,anim.pair,s.parts[0],blend);
                 part(body,kit?.body?PPSatna.color(kit.body):model.color,kit?.body ? .19 : .25);
                 if(head){
@@ -302,7 +320,8 @@ window.PPTela=(()=>{
                 if(boot){matrices(boot,anim.pair,s.parts[1],blend);part(boot,PPSatna.color(kit.boot),.24);}
                 if(glove){matrices(glove,anim.pair,s.parts[2],blend);part(glove,PPSatna.color(kit.glove),.22);}
                 s.hand=grip(body,c,sn,lift);
-                s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,0);
+                if(soft)soft.paint(s.ctx);
+                else{s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,0);}
                 s.stamp=now;s.last=signature;s.moving=move;s.reduced=reduced.matches;
             }
             const w=h*(model.scale||1)*(kit?2.06:2.03);
@@ -327,5 +346,5 @@ window.PPTela=(()=>{
             if(cv.isConnected&&cv.clientWidth&&!document.hidden)kick();
         },eco()?240:96));
     }
-    return {add,draw,request,angle,idle,get supported(){return !failed;},get count(){return models.size;}};
+    return {add,draw,request,angle,idle,preview,get supported(){return !failed;},get count(){return models.size;}};
 })();

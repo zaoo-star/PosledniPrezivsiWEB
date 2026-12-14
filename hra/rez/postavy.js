@@ -205,7 +205,7 @@
     }
     function warn(){
         info.hidden=false;
-        info.textContent='Pro atlas je potřeba WebGL 2 a podpora načítání modelů. Ve hře můžeš pokračovat i se základní grafikou.';
+        info.textContent='Model se nepodařilo načíst. Zkontroluj připojení nebo otevři atlas v aktuálním prohlížeči.';
     }
     async function change(){
         const [id,title,extra]=roster[group.value][actor.selectedIndex];

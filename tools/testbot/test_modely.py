@@ -150,3 +150,29 @@ class Modely(unittest.TestCase):
         self.assertFalse(view.locator('#next').is_visible())
         p.locator('.pp-atlas > button').tap()
         self.assertEqual(self.js('state.stats.killsByType'),{'raider':1,'commander':2})
+
+    def test_atlas_bez_webgl(self):
+        p=self.page
+        p.add_init_script("""{
+            const get=HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext=function(k,...args){
+                return k==='webgl2'?null:get.call(this,k,...args)
+            };
+        }""")
+        p.goto((base.HRA / 'rez/postavy.html').as_uri()+'#rad_hydra')
+        p.wait_for_function("document.querySelector('#info').hidden")
+        self.js("""()=>{
+            window.obraz=()=>{
+                const c=document.querySelector('canvas'),x=Math.floor(c.width/2);
+                const pix=c.getContext('2d').getImageData(x-42, Math.floor(c.height*.47)-50,84,100).data;
+                let hash=0,n=0;
+                for(let i=3;i<pix.length;i+=4)if(pix[i]===255){hash=(hash*31+pix[i-2])|0;n++}
+                return n>90?hash:0;
+            };
+        }""")
+        p.wait_for_function("obraz()!==0")
+        before=self.js('obraz()')
+        p.wait_for_function('prev=>obraz()!==0&&obraz()!==prev',arg=before)
+        p.locator('#group').select_option(value='Hráč')
+        p.locator('#actor').select_option(value='oblek-z')
+        p.wait_for_function("document.querySelector('#info').hidden&&obraz()!==0")
