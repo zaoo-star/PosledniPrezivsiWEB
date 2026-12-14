@@ -56,7 +56,7 @@ window.PPPopel=(()=>{
         g.restore();
     }
     // Přidělit efekty jen existujícím překážkám. Kolem východů a dveří nevzniká žádná nová kolize.
-    function dress(props,zone,first,random){
+    function dress(props,zone,first,random,area=false){
         const flames=[];
         const wild=['zem','pole','hrbitov','mocal'].includes(zone);
         for(const p of props){
@@ -67,15 +67,15 @@ window.PPPopel=(()=>{
                 if(p.i===3&&x===192&&y===480)p.i=33;
                 if(p.i===5&&x===352&&y===450)p.i=34;
                 if(p.i===3&&x===672&&y===270)p.i=35;
-            }else if(p.i===5&&r<.65){
+            }else if(!area&&p.i===5&&r<.65){
                 p.i=r<.2?35:34;
-            }else if([2,3,4,16,17].includes(p.i)&&r<(wild?.21:.35)){
+            }else if(!area&&[2,3,4,16,17].includes(p.i)&&r<(wild?.21:.35)){
                 p.i=r<.1?33:32;
             }
             const pit=p.i==='firepit';
             if(p.i==='forge'||p.i==='foundry'||p.i==='generator'){p.smoke=true;continue;}
             if(!pit&&![7,6,35,17,22].includes(p.i))continue;
-            if(!pit&&!(near&&p.i===7)&&random()>(zone==='sopka'?.52:p.i===7?.47:.19))continue;
+            if(!pit&&!(near&&p.i===7)&&random()>(area?.13:zone==='sopka'?.52:p.i===7?.47:.19))continue;
             if(flames.some(f=>Math.hypot((x-f.x)*.69,y-f.y)<294))continue;
             p.fire=.79+random()*.46;
             if(near&&p.i===7)p.fire=1.24;
@@ -169,6 +169,7 @@ window.PPPopel=(()=>{
                 stroke(a,5,'#2b221d');stroke(a,2.8,'#895d40');stroke(a,1,'#c7ae8c');
             }
         });
+        g.resetTransform();
         return cv;
     }
     function air(g,G,zone,now){

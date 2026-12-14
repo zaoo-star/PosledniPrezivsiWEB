@@ -3,7 +3,7 @@ window.oblasti = function(layer,{plate,rand,R,pick,poly,line,dot,glow,grain,fir,
 const pi=Math.PI;
 const palette={
     pole:[[73,78,43],[172,136,82]],snih:[[61,90,116],[188,206,206]],
-    mesto:[[53,51,48],[129,121,107]],tovarna:[[48,48,44],[142,119,94]],
+    areal:[[43,43,38],[139,121,99]],mesto:[[53,51,48],[129,121,107]],tovarna:[[48,48,44],[142,119,94]],
     pustina:[[117,69,42],[190,146,91]],dul:[[30,27,30],[111,95,78]],
     sopka:[[42,28,29],[90,75,66]],mocal:[[30,49,33],[109,111,57]],
     pristav:[[27,59,64],[154,123,83]],laborator:[[29,48,57],[91,124,134]],
@@ -13,7 +13,7 @@ function floor(){
     const g=plate(1520,1340);
     const [dark,lit]=palette[layer],table=Float32Array.from({length:65536},rand);
     const clamp=n=>Math.min(1,Math.max(0,n)), cos=Math.cos,sin=Math.sin;
-    const urban=['mesto','pevnost','tovarna','laborator'].includes(layer);
+    const urban=['areal','mesto','pevnost','tovarna','laborator'].includes(layer);
     const ash=layer==='sopka',mine=layer==='dul',cold=layer==='snih';
     function noise(x,y,d){
         const s=x/d,t=y/d,i=Math.floor(s),j=Math.floor(t),u=s-i,v=t-j;
@@ -62,7 +62,9 @@ function floor(){
                 }
             }
         }
-        if(!['laborator','tovarna'].includes(layer)){
+        if(layer==='areal'){
+            // V areálu se koleje, pruhy a cesty řídí skutečnou polohou budov.
+        }else if(!['laborator','tovarna'].includes(layer)){
             g.fillStyle='#16171765';g.fillRect(-1350,-117,2700,224);
             for(const y of [-118,107])line('#ffd56982',4,-1300,y,1300,y);
             for(let x=-1300;x<=1300;x+=86)line('#ede1ae94',6,x,0,x+47,0);

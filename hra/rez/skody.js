@@ -58,7 +58,7 @@ window.PPSkody=(()=>{
     const fieldFor=cs=>cs.les?PPLes.scenery(cs):plain(cs);
     const volatile=o=>!!o&&(o.t?o.t.explode===true:[6,17,20].includes(o.i));
     const remaining=o=>thick(o.i)&&!(o.p||o.t).chipped?2:1;
-    const name=o=>o.t?.name||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
+    const name=o=>o.t?.name||window.PPDvur?.names[o.p?.sprite]||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
         16:'Cihlová zeď',17:'Nádrže',19:'Zátaras',20:'Chemické nádrže',21:'Pouliční lampa',
         23:'Křoví',31:'Vozík',32:'Zbytky zdi',33:'Sloup vedení',34:'Výstražná tabule',35:'Hromada pneumatik'})[o.i]||'Strom';
     // Náhled i zásah používají stejný výpočet nad dosud nezměněným terénem.

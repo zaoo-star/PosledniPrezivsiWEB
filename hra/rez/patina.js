@@ -200,10 +200,10 @@ window.PPPatina=(()=>{
         g.drawImage(spr,-146,-197,292,280);g.restore();
     }
     // Průjezd po starém asfaltu ve zničených průmyslových oblastech.
-    function lanes(canvas,zone){
+    function lanes(canvas,zone,straight=false){
         const g=canvas.getContext('2d'),r=rng(43);
         g.save();g.translate(80,80);
-        if(['mesto','pevnost','tovarna','laborator','pristav'].includes(zone)){
+        if(!straight&&['mesto','pevnost','tovarna','laborator','pristav'].includes(zone)){
             for(const y of [546,1443])street(g,r,0,y,2472,0,96,26);
             for(const x of [902,1982])street(g,r,x,0,0,1680,66,21);
         }
@@ -263,7 +263,7 @@ window.PPPatina=(()=>{
                 if(i%6===0){
                     const a=(i*.417+time*1.35)%1;
                     g.strokeStyle='rgba(200,218,237,'+(.34*(1-a))+')';
-                    g.beginPath();g.ellipse(left+(i*363)%W,top+i*561%H,2+9*a,1+3*a,0,7);g.stroke();
+                    g.beginPath();g.ellipse(left+(i*363)%W,top+i*561%H,2+9*a,1+3*a,0,0,2*Math.PI);g.stroke();
                 }
             }
         }
@@ -340,5 +340,5 @@ window.PPPatina=(()=>{
             if(night){shade(g,x,y+4,13,13,'#ffaa44ce');oval(g,'#fff4bf',x,y+3,1.3,1.5);}
         }
     }
-    return {barrel,street,city,room,lanes,light,shadow,camp,shade};
+    return {barrel,street,city,room,lanes,light,shadow,camp,shade,fence};
 })();

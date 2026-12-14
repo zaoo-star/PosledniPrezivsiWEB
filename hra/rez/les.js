@@ -130,10 +130,11 @@ window.PPLes = (() => {
         laborator: [[29,30],[21,20,17,6,21,16],[16,17,21,20],['medbay','cryo']],
         hrbitov:   [[24,25],[18,18,3,5,16,18],[0,1,3,18],['chapel','monument']]
     };
-    function build(loc){
+    function build(loc,revision){
         const first=loc.id==='forest_edge',zone=terrain(loc);
         const [building,small,border,landmarks]=themes[zone];
-        const ground='les-'+zone;
+        const area=revision>=2&&PPDvur.paved(zone),yard=area&&PPDvur.scrap(loc);
+        const ground=area?PPDvur.ground(zone):'les-'+zone;
         let seed=585;
         if(!first)for(const ch of loc.id)seed=Math.imul(seed^ch.charCodeAt(0),16777619)>>>0;
         const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -168,7 +169,7 @@ window.PPLes = (() => {
             if(!h.inside(p)&&near(p).some(h.inside)&&!eq(p,h.door))walls.add(id(p));
         }
         // Na hlavních cestách musí zůstat dost místa pro obejití hlídky.
-        const lane=p=>Math.abs(p.y-18-Math.round(Math.sin(p.x*.27)*3))<=1||
+        const lane=area?PPDvur.lane:p=>Math.abs(p.y-18-Math.round(Math.sin(p.x*.27)*3))<=1||
             Math.abs(p.x-14-Math.round(Math.sin(p.y*.25)*3))<=1||
             Math.abs(p.y-48+Math.round(Math.sin(p.x*.23)*3))<=1||
             Math.abs(p.x-31+Math.round(Math.sin(p.y*.18)*3))<=1;
@@ -178,6 +179,10 @@ window.PPLes = (() => {
         function populate(){
             props.length=0;blocked.clear();obscured.clear();
             walls.forEach(i=>{blocked.add(i);obscured.add(i);});
+            if(area){
+                PPDvur.arrange({loc,zone,at,all,valid,block,solid,prop,props,random,pick,dist,houses,gates,home,reserved});
+                return;
+            }
             if(first){
                 for(const [x,y] of [[8,14],[9,14],[9,16],[10,16],[4,18],[4,19],[5,20],[8,6],[9,6],[11,7]])block(x,y);
                 prop(7,9,15,.98,-10);prop(6,8,14,.91);prop(6,3,13);prop(6,10,5);
@@ -192,6 +197,7 @@ window.PPLes = (() => {
                 if(x>=1&&x<cols-1&&y>=0&&y<rows)continue;
                 if(valid(at(x,y)))block(x,y);
                 if(zone==='pristav'&&random()<.70)continue;
+                if(revision>=2&&random()>.32)continue;
                 if(random()<.62&&(!city||(x+y)%3!==0))prop(pick(border),x,y,.75+random()*.48,random()*36-18,random()*24-12);
             }
             for(const g of gates)prop(11,g.x-1,g.y,.97);
@@ -212,6 +218,11 @@ window.PPLes = (() => {
                 const dense=Math.sin(p.x*.46+p.y*.23)+Math.sin(p.y*.55-p.x*.21)>0;
                 if(random()>(dense?.29:.13)||near(p).filter(solid).length>=3)continue;
                 const i=pick(small);
+                if(revision>=2){
+                    const gap=[6,17,20,21,7].includes(i)?6:2;
+                    if(props.some(o=>o.i===i&&dist(o.cell,p)<gap))continue;
+                    if(i===21&&(props.filter(o=>o.i===21).length>=4||!near(p).some(lane)))continue;
+                }
                 prop(i,p.x,p.y,i===7?.65:.7+random()*.4);
             }
         }
@@ -231,7 +242,11 @@ window.PPLes = (() => {
         for(const p of all)if(!reachable.has(id(p)))blocked.add(id(p));
         const free=all.filter(p=>!solid(p)&&!inner(p)&&houses.every(h=>dist(p,h.door)>1)&&gates.every(g=>dist(p,g)>1));
         const used=new Set(),allowedCells=new Set(free.map(id));
-        const allowed=p=>valid(p)&&allowedCells.has(id(p))&&!used.has(id(p))&&dist(p,home)>=4;
+        const allowed=p=>valid(p)&&allowedCells.has(id(p))&&!used.has(id(p))&&dist(p,home)>=4&&
+            (!area||houses.every(h=>{
+                const q=pos(p);
+                return Math.abs(q.x-h.centre.x)>160||q.y<h.centre.y-195||q.y>h.centre.y+54;
+            }));
         const loops=free.map(p=>[p,at(p.x+1,p.y),at(p.x+1,p.y+1),at(p.x,p.y+1)]);
         const closest=(list,point,get=a=>a)=>list.reduce((best,p)=>!best||dist(get(p),point)<dist(get(best),point)?p:best,null);
         const patrols=[];
@@ -248,13 +263,13 @@ window.PPLes = (() => {
             cycle.forEach(p=>used.add(id(p)));patrols.push(cycle);
         }
         const lootCells=[];
-        for(const point of [at(7,19),houses[0].cab,houses[1].cab,houses[2].cab,houses[3].cab,houses[4].cab,
+        for(const point of [area?at(7,21):at(7,19),houses[0].cab,houses[1].cab,houses[2].cab,houses[3].cab,houses[4].cab,
             at(33,28),at(17,49),at(17,11),at(4,27)]){
-            const p=inner(point)?point:closest(free.filter(a=>!used.has(id(a))&&dist(a,home)>=2),point);
+            const p=inner(point)?point:closest(free.filter(a=>!used.has(id(a))&&dist(a,home)>=2&&(!area||!lane(a))),point);
             used.add(id(p));lootCells.push(p);
         }
-        window.PPPopel?.dress(props,zone,first,random);
-        for(const p of props)if(p.i===32){
+        window.PPPopel?.dress(props,zone,first,random,area);
+        for(const p of props)if(p.i===32||p.sprite>=6){
             const r=Math.round(p.y/30);
             obscured.add(id(at(Math.round((p.x-32*(r&1))/64),r)));
         }
@@ -309,7 +324,7 @@ window.PPLes = (() => {
         }
         function init(E) {
             const v=E.ve2;
-            E.les={locationId:loc.id,gates,damage};v.hero=home;v.facing=4;v.route=[];
+            E.les={locationId:loc.id,revision,gates,damage};v.hero=home;v.facing=4;v.route=[];
             E.enemies.forEach((e,i)=>{e.cell=patrols[i][0];e.patrol=0;e.facing=facing(pos(e.cell),pos(home));});
             E.lootItems.forEach((o,i)=>{
                 o.cell=lootCells[i];
@@ -567,7 +582,7 @@ window.PPLes = (() => {
             const foes=[E._pendingEnemy,...(E._pendingGroup||[])];
             const away=E.enemies.filter(e=>e.alive&&!foes.includes(e));
             cs.gridW=cs.gridCols=cols;cs.gridH=cs.gridRows=rows;
-            cs.les={locationId:loc.id,damage,loot:E.lootItems.filter(o=>!o.collected).map(o=>({kind:o.kind,cell:o.cell,art:o.art||null})),away:away.map(e=>({cell:e.cell,enemyId:e.enemyId,facing:e.facing}))};
+            cs.les={locationId:loc.id,revision,damage,loot:E.lootItems.filter(o=>!o.collected).map(o=>({kind:o.kind,cell:o.cell,art:o.art||null})),away:away.map(e=>({cell:e.cell,enemyId:e.enemyId,facing:e.facing}))};
             if(E===window._explore3D){
                 const v=E.ve2;
                 cs.les.trip={enemies:E.enemies,group:foes.map(e=>E.enemies.indexOf(e)),boxes:E.lootItems,
@@ -611,6 +626,8 @@ window.PPLes = (() => {
                 if(u.isPlayer)u.facing=E.ve2.facing;
             }
             s.units=cs.units;s.auto=true;
+            const centre=pos(E.ve2.hero);
+            s.cx=centre.x;s.cy=centre.y-42;s.z=Math.min(s.z,1.15);
             if(E._pendingOpening){
                 cs._pendingOpening=true;cs._openingObject=E._openingObject||null;
                 E._pendingOpening=false;delete E._openingObject;
@@ -625,7 +642,7 @@ window.PPLes = (() => {
             if(group.some(e=>!e?.cell||!valid(e.cell)))return null;
             const E=ve2Create(loc);
             Object.assign(E,{
-                les:{locationId:loc.id,gates,damage},running:false,inCombat:true,_pendingEnemy:group[0],
+                les:{locationId:loc.id,revision,gates,damage},running:false,inCombat:true,_pendingEnemy:group[0],
                 _pendingGroup:group.slice(1),_wonEncounter:!!won,enemies:save.enemies,
                 loot:save.loot||[],lootItems:save.boxes,killedEnemies:save.killed||[],
                 lootRemaining:save.boxes.filter(o=>!o.collected).length
@@ -668,7 +685,9 @@ window.PPLes = (() => {
         function view(s,w,h) {
             const sc=Math.min(1.15,Math.max(.72,w/524),Math.max(.63,h/565));
             const z=s.scale=clamp(sc*s.z,Math.max(w/2980,h/2240,.42),Math.max(w/2980,h/2240,1.78));
-            const left=clamp(s.cx-w/2/z,-295,cols*64+260-w/z), top=clamp(s.cy-h/2/z,-335,rows*30+302-h/z);
+            const marginX=Math.max(121,(w/z-(cols-1)*64)/2),marginY=Math.max(150,122/z,(h/z-(rows-1)*30)/2);
+            const left=clamp(s.cx-w/2/z,-marginX,(cols-1)*64+marginX-w/z);
+            const top=clamp(s.cy-h/2/z,-marginY,(rows-1)*30+marginY-h/z);
             const point=(x,y)=>at((x-left)*z,(y-top)*z);
             function center(x,y){
                 // Při animaci kroku se sudý a lichý posun plynule vystřídají.
@@ -776,7 +795,7 @@ window.PPLes = (() => {
         }
         function badge(g,x,y,text,c='#ffdf97'){
             g.save();const scale=g.getTransform().a;
-            const size=scale<.9?15:14;
+            const size=clamp(12.4*(g.canvas.width/g.canvas.clientWidth||1)/scale,13,22);
             g.font='600 '+size+'px "PA Oswald", sans-serif';g.textAlign='center';
             g.lineJoin='round';g.lineWidth=3.5;g.strokeStyle='#130e0b';g.strokeText(text,x,y+.5);
             g.shadowColor='#080603';g.shadowBlur=3;
@@ -817,7 +836,8 @@ window.PPLes = (() => {
                 if(Math.abs(follow.x-s.cx)+Math.abs(follow.y-clamp(h*.085,25,60)-s.cy)>1)(cs?_cv2Kick:ve2Kick)(160);
             }
             const G=s.G=view(s,w,h),{left,top,z}=G;
-            const list=[],labels=[],add=(y,paint)=>list.push({y,paint});
+            const list=[],figures=[],labels=[],add=(y,paint)=>list.push({y,paint});
+            const salvage=yard?load("les-srot"):null;
             const light=load(ground),atlas=load('les-objekty'),extra=load('les-svet');
             const ruins=load('les-ruiny'),decay=load('les-trosky'),fire=load('les-ohen'),fx=window.PPPopel;
             let flame=false;const lamps=[];
@@ -834,13 +854,23 @@ window.PPLes = (() => {
                     }
                 }
             }else{g.fillStyle='#615634';g.fillRect(left,top,w/z,h/z);}
+            if(area){
+                // Stín za plotem odlišuje konec oblasti i při oddálení.
+                g.fillStyle='#100f0ce0';
+                g.fillRect(-500,-600,3520,586);g.fillRect(-500,1710,3520,620);
+                g.fillRect(-500,-14,526,1724);g.fillRect(2458,-14,630,1724);
+            }
             // Příčné cesty pomáhají přečíst rozložení delších tras.
             if(!s.roads){
-                s.roads=PPPopel.tracks(tracks,zone,loc.id);
-                PPPatina.lanes(s.roads,zone);
+                s.roads=PPPopel.tracks(area?[]:tracks,zone,loc.id);
+                if(area){
+                    let seed=8735;
+                    PPDvur.surface(s.roads,zone,gates,()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296));
+                }
+                PPPatina.lanes(s.roads,zone,area);
             }
             g.drawImage(s.roads,-80,-80);
-            for(const line of tracks){
+            if(!area)for(const line of tracks){
                 g.save();g.lineCap='round';g.lineJoin='round';
                 g.beginPath();for(const p of line)g.lineTo(p.x,p.y);
                 g.lineWidth=44;g.strokeStyle='#40341e0c';g.stroke();
@@ -875,7 +905,13 @@ window.PPLes = (() => {
                     x-a*scale,y-b*scale,2*a*scale,(b+c)*scale);
             }
             const items=cs?cs.les.loot:E.lootItems;
-            const actors=cs?cs.units.filter(u=>u.alive).map(pos):[hero,...E.enemies.filter(e=>e.alive).map(e=>pos(e.cell))];
+            const patrol=cs?cs.les.away:E.enemies;
+            const actors=cs?cs.units.filter(u=>u.alive).map(pos):[hero];
+            for(const e of patrol)if(e.alive!==false){
+                const k=e.move?clamp((now-e.move.t)/620,0,1):1;
+                actors.push(k===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),k));
+            }
+            const people=actors.length;
             actors.push(...items.filter(o=>!o.collected).map(o=>pos(o.cell)));
             for(const m of damage.marks){
                 const p=pos(m);
@@ -899,16 +935,17 @@ window.PPLes = (() => {
                     }
                     continue;
                 }
-                const tree=i<=4||i===12||i===33,big=tree||i>=32||typeof i==='string'||[14,16,17,20,21,22].includes(i);
-                const fade=actors.some(a=>Math.abs(a.x-x)<(big?74:i===7?84:40)*size&&a.y<=y+6&&y-a.y<(tree?221:big?161:72)*size);
+                const tree=i<=4||i===12||i===33,big=tree||prop.sprite>=6||i>=32||typeof i==='string'||[14,16,17,20,21,22].includes(i);
+                const obstruction=prop.sprite!=null?[61,73,60,48,54,39,113,99,98][prop.sprite]:tree?221:big?161:72;
+                const fade=actors.some(a=>Math.abs(a.x-x)<(big?74:i===7?68:40)*size&&a.y<=y+6&&y-a.y<obstruction*size);
                 g.save();g.translate(x,y);g.scale(size,size);
                 if(big){g.rotate(.26);dot(g,46,0,70,19,'#1018134d');dot(g,24,0,51,13,'#12140d4d');}
                 dot(g,3,3,tree?20:29,tree?7:13,'#110f0b5c');g.restore();
                 if(prop.fire){flame=true;lamps.push([x,y,128*size,true]);}
-                if(i===21)lamps.push([x+16,y-30,108*size,false]);
+                if(i===21)lamps.push([x+(prop.cell.x===11||prop.cell.x===22?25:-25),y-30,105*size,false]);
                 add(y,()=>{
                     g.globalAlpha=fade?([6,17,20].includes(i)?.62:i===7?.34:.16):1;
-                    art(i,x,y,size);
+                    if(!PPDvur.paint(g,prop,salvage))art(i,x,y,size);
                     if(prop.chipped)PPSkody.marked(g,prop);
                     if(prop.fire||prop.smoke)fx?.draw(g,fire,prop,now);
                     g.globalAlpha=1;
@@ -933,18 +970,23 @@ window.PPLes = (() => {
                     else art(parts[i],0,0);
                     g.restore();
                 }
-                structure(0);
+                // Zprůhlednit jen tehdy, když silueta budovy skutečně zasahuje
+                // do postavy. Protivník projíždějící za rohem neodkryje celý dům.
+                const behind=actors.slice(0,people).some(p=>{
+                    const dx=Math.abs(p.x-centre.x),dy=p.y-centre.y;
+                    return dx<150&&dy>-178+dx*.42&&dy<62-dx*.48&&
+                        dx/142+Math.abs(dy)/78>=.78;
+                });
+                g.save();if(behind)g.globalAlpha=.54;structure(0);g.restore();
                 if(open||s.roofs[index]<1){
                     PPPatina.room(g,centre.x,centre.y,zone,flip,index);
                     lamps.push([centre.x,centre.y,134,false]);
                 }else lamps.push([entry.x,entry.y,73,false]);
-                const behind=actors.slice(0,cs?cs.units.filter(u=>u.alive).length:1).some(p=>Math.abs(p.x-centre.x)<132&&p.y>=centre.y-165&&p.y<centre.y-2&&
-                    Math.abs(p.x-centre.x)/142+Math.abs(p.y-centre.y)/78>=.78);
-                add(centre.y+65,()=>{g.globalAlpha=s.roofs[index]*(behind?.25:1);structure(1);g.globalAlpha=1;});
+                add(centre.y+65,()=>{g.globalAlpha=s.roofs[index]*(behind?.18:1);structure(1);g.globalAlpha=1;});
                 if(fire&&!open&&s.roofs[index]>.9&&index===3&&!['laborator','dul'].includes(zone)){
                     add(centre.y+66,()=>fx.smoke(g,fire,centre.x+(flip?51:-51),centre.y-205,.82,now/1000+index));
                 }
-                if(!cs&&!open&&s.roofs[index]>.92)labels.push(()=>badge(g,entry.x+(flip?9:-9),entry.y-39,'Vstoupit'));
+                if(!cs&&!open&&!behind&&s.roofs[index]>.92&&Math.abs(entry.x-hero.x)+Math.abs(entry.y-hero.y)<520)labels.push(()=>badge(g,entry.x+(flip?9:-9),entry.y-39,'Vstoupit'));
             });
             if(cs){
                 const current=cs.selectedUnit, moves=new Set((cs.validMoves||[]).map(id));
@@ -973,7 +1015,7 @@ window.PPLes = (() => {
             for(const end of gates){
                 const exit=pos(end);
                 dot(g,exit.x,exit.y,28,12,'#8dc24261','#bcf280',2);
-                if(!cs)badge(g,exit.x,exit.y-18,'VÝCHOD','#c2ee86');
+                if(!cs)badge(g,exit.x,exit.y-32,'VÝCHOD','#c2ee86');
             }
             for(const o of items){
                 if(o.collected||o.kind==='Skříň'&&s.roofs[roofAt(o.cell)]>.5)continue;
@@ -987,11 +1029,11 @@ window.PPLes = (() => {
                     if(!cs)labels.push(()=>badge(g,x,y-(cab?65:corpse?25:44),o.locked?'Zamčeno':o.kind));
                 });
             }
-            for(const e of (cs?cs.les.away:E.enemies)){
+            for(const e of patrol){
                 if(e.alive===false)continue;
                 const f=e.move?clamp((now-e.move.t)/620,0,1):1;
                 const {x,y}=f===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),f);
-                add(y,()=>{
+                figures.push({y,paint:()=>{
                     PPPatina.shadow(g,x,y,60);
                     dot(g,x,y,23,9,'#280f09a6','#f46446',1.8);
                     g.save();g.translate(x,y);
@@ -1000,23 +1042,38 @@ window.PPLes = (() => {
                         image(g,_cv2Img('enemy_'+e.enemyId),0,3-Math.abs(Math.sin(f*12))*3,57);
                     }
                     g.restore();
-                    if(!cs)labels.push(()=>badge(g,x,y-(PPTvorove.model(e.enemyId)?.scale>1.1?92:76),e.name,'#ff9877'));
-                });
+                    if(!cs)labels.push(()=>{
+                        const h=PPTvorove.model(e.enemyId)?.scale>1.1?92:76;
+                        const exit=gates.some(o=>Math.abs(pos(o).x-x)<96&&Math.abs(pos(o).y-32-y+h)<21);
+                        badge(g,x,y-h-(exit?25:0),e.name,'#ff9877');
+                    });
+                }});
             }
             if(!cs){
                 const {x,y}=hero;
-                add(y,()=>{
+                figures.push({y,paint:()=>{
                     PPPatina.shadow(g,x,y,76);
                     dot(g,x,y,22,9,'#161007ab','#ccfc77',2);
                     const frame=s.shot||s.aim&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(k*12)):PPTvorove.idle(now,3);
                     const dir=walk?turn(walk.was,v.facing,k):v.facing;
                     if(walk&&!fieldArt.eco())footfall(g,walk,k);
                     if(!player(g,x,y,80,dir,frame))image(g,_cv2Img('figurka0'),x,y,82);
-                });
+                }});
             }
             list.sort((a,b)=>a.y-b.y);for(const l of list)l.paint();
-            PPPatina.light(g,G,zone,now,hero,lamps);
-            fx?.air(g,G,zone,now);
+            // Postavy nepatří pod střechu ani do vrstvy kulis.
+            figures.sort((a,b)=>a.y-b.y);for(const actor of figures)actor.paint();
+            // Kreslení počasí je oddělené od postav a navigace.
+            if(!s.fxFailed){
+                g.save();
+                try{
+                    PPPatina.light(g,G,zone,now,hero,lamps);
+                    fx?.air(g,G,zone,now);
+                }catch(err){
+                    s.fxFailed=true;
+                    console.warn('Efekty počasí se nepodařilo zobrazit',err);
+                }finally{g.restore();}
+            }
             fx?.tick(s,E,cs,flame);
             if(!cs){
                 for(const label of labels)label();
@@ -1076,6 +1133,8 @@ window.PPLes = (() => {
             for(const g of gates)marker(g,'#b3ff6f',big?9:11,'exit');
             for(const item of E.lootItems)if(!item.collected)marker(item.cell,'#ffc156',big?6:8,'loot');
             for(const foe of E.enemies)if(foe.alive)marker(foe.cell,'#ff553a',big?8:10);
+            const here=point(E.ve2.hero);
+            dot(g,here.x,here.y,big?13:18,big?13:18,'#22241cb0','#bced6d',big?2:4);
             marker(E.ve2.hero,'white',big?8:10);
             if(big)cv.onclick=e=>{
                 const b=cv.getBoundingClientRect(),x=(e.clientX-b.left)*420/b.width,y=(e.clientY-b.top)*340/b.height;
@@ -1135,21 +1194,23 @@ window.PPLes = (() => {
         if(!map){
             const name=key.locationId||key.les?.locationId||'forest_edge';
             const loc=WORLD_LOCATIONS.find(x=>x.id===name)||{id:name};
-            map=build(loc);
+            // Při načtení starší bitvy musí zůstat souřadnice, terén i poškození shodné.
+            map=build(loc,key.les?(key.les.revision||1):2);
             if(key.les?.damage)map.reapply(key);
             fields.set(key,map);
         }
         return map;
     }
     function ready(loc){
-        const ground='les-'+terrain(loc);
+        const ground=PPDvur.ground(terrain(loc));
+        if(PPDvur.scrap(loc))load('les-srot');
         const layers=[ground,'les-objekty','les-poutnik'];
         layers.push('les-svet');
         load('les-trosky');load('les-ohen');load('les-ruiny');
         window.PPSatna?.preload(load);
         // Nenechávej v telefonu dekódované podklady všech předešlých oblastí.
         for(const name of caches.keys()){
-            if(name.startsWith('les-')&&themes[name.slice(4)]&&name!==ground)caches.delete(name);
+            if(name.startsWith('les-')&&(themes[name.slice(4)]||name==='les-areal'||name==='les-srot'&&!PPDvur.scrap(loc))&&name!==ground)caches.delete(name);
         }
         if(layers.every(k=>caches.has(k)&&load(k)))return true;
         if(document.querySelector('#modal.show #les-loading'))return false;
