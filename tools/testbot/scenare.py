@@ -855,9 +855,9 @@ async def dice_ui(c):
             const old=Math.random;
             try {Math.random=()=>values.length?(values.shift()-.5)/20:old();fn()} finally {Math.random=old}
         };
-        window.__roll=values=>window.__throw(values,()=>{
+        window.__roll=(values,noHelp=false)=>window.__throw(values,()=>{
             window.__result=null;
-            diceRoll({attr:'per',label:'Odhadnout sílu',dc:13}).then(r=>window.__result=r);
+            diceRoll({attr:'per',label:'Odhadnout sílu',dc:13,noHelp}).then(r=>window.__result=r);
         });
     }""")
     async def landed(numbers, result):
@@ -890,7 +890,7 @@ async def dice_ui(c):
     if not r["crit"] or not r["adv"] or not r["success"] or calc!=[20,abs(r["mod"]),r["total"],13]:
         raise AssertionError("Výsledek hodu nesouhlasí se zobrazeným součtem")
     c.step("Kritický neúspěch a dvojitý dotyk při přehození")
-    await p.evaluate("()=>{state.companions=[];__roll([1])}")
+    await p.evaluate("__roll([1],true)")
     await landed([1],"fumble")
     check=await p.evaluate("""()=>{
         const re=document.querySelector('.dice-re'),luck=diceLuckLeft();
@@ -921,9 +921,137 @@ async def dice_ui(c):
 
 
 
+async def expedition(c):
+    """Průzkum a volba cíle na dotykovém displeji včetně režimu naležato."""
+    await prepare(c)
+    p=c.page
+    fits="""()=>[...document.querySelectorAll('#cv2 .cv2-act button,#cv2 .cv2-more,#cv2 .cv2-sub button')].every(b=>{
+        const r=b.getBoundingClientRect(), z=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return r.width>=38 && r.height>=32 && r.left>=0 && r.right<=innerWidth+.5 &&
+               r.top>=0 && r.bottom<=innerHeight+.5 && z && b.contains(z);
+    })"""
+    await p.evaluate("""()=>{
+        state.diceHelpSeen=1;
+        // Prověř obě větve přípravy boje, se společníkem i bez něj.
+        if (innerWidth>=390) state.companions=[{id:'dog',uniqueId:'dog',name:'Pes',hp:50,maxHp:50,level:1,damage:3,defense:1,inCombat:true}];
+        state.world.currentLocation='forest_edge';
+        show3DExploration();
+        const E=_explore3D;
+        E.enemies=E.enemies.slice(0,2);
+        E.enemies.forEach((v,i)=>Object.assign(v,{cell:i?ve2At(1,3):ve2At(-2,2),enemyId:'mutant_rat',name:'Mutantní krysa'}));
+        E.lootItems=E.lootItems.slice(0,2);E.lootRemaining=2;
+        E.lootItems.forEach((v,i)=>Object.assign(v,{cell:ve2At(i?4:-4,6),locked:false}));
+        ve2Status();ve2Kick();
+    }""")
+    await p.wait_for_timeout(600)
+    await c.check("Celé ovládání průzkumu reaguje na dotyk",fits)
+    await c.check("Cesta vlevo je bezpečná, východ střeží nepřítel","""()=>{
+        const E=_explore3D;
+        const path=ve2Plan(E,ve2At(-4,6));
+        return path.steps.length===4 && !path.contact && path.steps.every(c=>!_ve2Threat(E,c)) &&
+            !!ve2Plan(E,VE2_GATE).contact;
+    }""")
+    await c.tap('.ve2-radar')
+    point=await p.evaluate("""()=>{
+        const b=document.getElementById('ve2big').getBoundingClientRect(), p=ve2RadarPoint(ve2At(-4,6));
+        return [b.x+p.x*b.width/420,b.y+p.y*b.height/340];
+    }""")
+    await p.touchscreen.tap(*point)
+    await c.check("Náhled z radaru neodebral kořist ani neposunul hráče",
+        "_explore3D.ve2.preview?.goal===ve2At(-4,6) && _explore3D.ve2.hero===ve2At(0,8) && _explore3D.lootRemaining===2")
+    await c.tap('#ve2choice button')
+    await p.wait_for_function("!_explore3D.ve2.busy && _explore3D.ve2.hero===ve2At(-4,6)")
+    await c.check("Cesta otevřela jen vybranou bednu","_explore3D.lootRemaining===1")
+    await c.tap('.cv2-act [onclick="ve2ExitBtn()"]')
+    await c.check("Varování před střetem čeká na potvrzení",
+        "!!_explore3D.ve2.preview?.contact && !_explore3D._diceBusy && !window.combatState")
+    await c.tap('#ve2choice button:last-child')
+    await c.check("Zrušení náhledu ponechá pozici","!_explore3D.ve2.preview && _explore3D.ve2.hero===ve2At(-4,6)")
+    await p.evaluate("""()=>{_explore3D.enemies[1].alive=false;state.char.level=10;
+        ve2Engage(_explore3D,Object.assign(_explore3D.enemies[0],{_diceMet:true}))}""")
+    await enter_combat(c)
+    await c.check("Osamělého protivníka hra nezdvojila ani nad 3. úrovní",
+        "combatState.units.filter(t=>t.team==='enemy').length===1")
+    await p.evaluate("""()=>{
+        const cs=combatState,u=cs.units.find(t=>t.isPlayer),foe=cs.units.find(t=>t.team==='enemy');
+        cs.terrain=cs.terrain.map(row=>row.map(()=>({type:'empty'})));
+        cs.terrain[5][2]={type:'wall',blocked:true};
+        cs.terrain[5][1]={type:'fire',damage:5,name:'Oheň'};
+        Object.assign(u,{actionsLeft:2,x:2,y:6,acted:false});
+        Object.assign(foe,{x:4,y:2});
+        cs.units.filter(t=>t.isCompanion).forEach(t=>Object.assign(t,{x:0,y:8}));
+        Object.assign(cs,{selectedUnit:u,_turnLocked:false,_actionInProgress:false,combatModifier:null});
+        renderHeroesCombatUI();selectAction('move');
+    }""")
+    await c.check("Ovládání boje není oříznuté",fits)
+    await c.check("Karta ukazuje skutečné HP a cesta vynechá překážku i oheň","""()=>{
+        const cs=combatState, foe=cs.units.find(t=>t.team==='enemy');
+        const path=cv2Route(cs,{x:2,y:3});
+        return document.querySelector('#cv2focus strong').textContent===Math.ceil(foe.hp)+' / '+Math.ceil(foe.maxHp)+' HP'
+            && path.length===3 && path[0].x===3 && path[0].y===5;
+    }""")
+    async def at(x,y):
+        return await p.evaluate("""([x,y])=>{const b=document.getElementById('cv2c').getBoundingClientRect(),
+            m=combatState._cv2G.center(x,y); return [b.x+m.x,b.y+m.y]}""",[x,y])
+    xy=await at(2,3)
+    await p.mouse.move(*xy)
+    # Na jednom displeji musí náhled fungovat i se zpožděným časovačem.
+    if p.viewport_size["width"]==430:
+        await p.evaluate("""()=>{
+            window.__originalTimeout=window.setTimeout;
+            window.setTimeout=(fn,ms,...a)=>window.__originalTimeout(fn,ms===320?2000:ms,...a);
+        }""")
+    try:
+        await p.mouse.down()
+        await p.wait_for_timeout(500)
+        await p.mouse.up()
+    finally:
+        await p.evaluate("()=>{if(window.__originalTimeout)window.setTimeout=window.__originalTimeout}")
+    await c.check("Podržení jen ukáže trasu","combatState.selectedUnit.actionsLeft===2 && cv2Detail(combatState).path?.length===3")
+    await p.touchscreen.tap(*await at(1,5))
+    await c.check("První dotyk ohně nezpůsobí zranění ani pohyb",
+                  "combatState.selectedUnit.actionsLeft===2 && combatState.selectedUnit.x===2 && cv2Detail(combatState).path?.[0]?.x===1")
+    await p.touchscreen.tap(*xy)
+    await c.check("Dotyk na dálku odečte jednu akci a obejde překážku",
+                  "combatState.selectedUnit.actionsLeft===1 && combatState.selectedUnit.x===3 && combatState.selectedUnit.y===5")
+    await p.evaluate("endCombat();closeModal()")
+    await p.wait_for_function("!!document.querySelector('#modal.show #ve2c') && !window.combatState")
+    await c.check("Ukončení bez výhry nesmaže nepřítele ani historii beden",
+                  "_explore3D.enemies[0].alive && !_explore3D.killedEnemies.length && _explore3D.lootRemaining===1 && document.getElementById('exploreLog').textContent.includes('Prohledal')")
+    await c.audit()
+
+
+async def field_hp(c):
+    await prepare(c)
+    await c.check("Úroveň a elita se započtou právě jednou","""()=>{
+        const rat=ENEMIES.find(a=>a.id==='mutant_rat'), hp=fieldEnemyHP;
+        return rat.hp===120 && hp(rat,'explore3d',1)===78 && hp(rat,'normal',1,2)===156 &&
+            hp({...rat,tier:2},'normal',1)===90 && hp({...rat,tier:3},'normal',1)===96 &&
+            hp(rat,'explore3d',fieldLevelScale(5))===Math.round(Math.floor(120*1.24)*.65);
+    }""")
+    await c.check("Předlohy, bossové a speciální režimy zůstaly beze změny","""()=>{
+        const e={hp:100,tier:1}, hp=fieldEnemyHP;
+        return ['abyss','settlement_raid','dungeon','horde','territory_guard','war_zone'].every(t=>hp(e,t,1.3,2)===260)
+            && ['isRaidBoss','isWorldBoss','isBoss','isPreScaled','dungeonGuardian'].every(k=>hp({...e,[k]:true},'normal',1)===100)
+            && ENEMIES.filter(a=>a.tier>=4||a.id.includes('boss')).every(a=>hp(a,'normal',1)===a.hp);
+    }""")
+    await tab(c,'map')
+    await c.page.evaluate("confirmTravel('forest_edge')")
+    await c.page.wait_for_selector('#journey')
+    await c.check("Odpočet, procenta a utajený cíl cesty","""()=>{
+        const w=state.world,j=document.getElementById('journey');
+        w.travelStart=Date.now()-w.travelDuration/2;updateJourney();
+        return j.querySelector('[data-progress]').textContent==='50 %' &&
+          j.querySelector('[data-left]').textContent.includes('1:30') &&
+          j.textContent.includes('Neznámá lokace') && !j.textContent.includes(getLocName(w.travelTo));
+    }""")
+    await c.tap('#journey [onclick="cancelTravel()"]')
+    await c.check("Vrátit se ukončí cestu","!state.world.traveling && !state.world.travelTo")
+
+
 def scenarios():
     tests={
-        "hrac":player,"bedny":partial(field,only_loot=True),
+        "hrac":player,"odolnost":field_hp,"bedny":partial(field,only_loot=True),
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),
         "obchod":supplies,"bez-penez":poor,"vyroba":craft,"vyroba-zasoby":craft_materials,"vybava":equipment,
@@ -934,6 +1062,7 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
+        out[f"vyprava-{w}"]=(expedition,(w,h))
         out[f"kostky-{w}"]=(dice_ui,(w,h))
         out[f"mobil-{w}"]=(mobile,(w,h))
         out[f"podzemi-{w}"]=(dungeons,(w,h))

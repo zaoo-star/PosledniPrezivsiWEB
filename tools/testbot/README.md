@@ -16,8 +16,8 @@ Koordinátor střídá 13 specializací a jednoho běžného hráče. Jakmile se
 | --- | --- |
 | hrac | První kapitolu od založení postavy až po načtení uložené hry |
 | cesty | Mapu, cestu a její zrušení |
-| boj | Průběh střetu a sestavy nepřátel |
-| pruzkum | Průzkum a ochranu před opětovným vybráním bedny |
+| boj | Průběh střetu, sestavy nepřátel a životy podle stupně nebezpečí |
+| pruzkum | Trasy z radaru, varování před střetem, bedny a dotykové ovládání průzkumu i boje |
 | podzemi | Patra, bossy, Propast a předání kořisti do batohu |
 | inventar | Výbavu, postavu, úrovně a shodu deníku s otevřenými detaily při střídání událostí hráče a osady |
 | obchod | Nákup, prodej a výrobu včetně odečtení materiálu z batohu, surovin hráče a skladu osady |
@@ -43,6 +43,14 @@ python -m pip install -r tools/testbot/requirements.txt
 python -m playwright install chromium
 python tools/testbot/testbot.py --list
 ```
+
+Kontrola průzkumu na pěti velikostech displeje včetně orientace naležato
+
+```sh
+python tools/testbot/testbot.py --only odolnost,vyprava-320,vyprava-360,vyprava-390,vyprava-430,vyprava-844
+```
+
+Scénář `odolnost` ověřuje životy nepřátel, ochranu bossů před úpravou obtížnosti a odpočet cesty. Scénáře `vyprava` projdou od volby cíle na radaru přes první bednu až po návrat z boje bez vítězství. Zkoušejí také podržení prstu, pohyb kolem překážek a varování před vstupem do ohně.
 
 Jen kontrola samotného bota na umělé stránce bez hry
 
