@@ -7,7 +7,7 @@ window.PPSkody=(()=>{
     const basic={tree:0,bush:23,log:5,car:7,wall:16,barrel:6,sandbag:5,machine:31,crate:5,fence:19,barricade:19,pipe:19,wreckage:7,wire:19};
     const wood=i=>i<=4||[11,12,19,23,33,34].includes(i);
     const thick=i=>[0,1,7,12,16,31,32].includes(i);
-    const label=i=>i===6?'sudy':i===7?'vrak':i===16||i===32?'zdivo':i===21||i===33?'sloup':i===11||i===34?'značka':wood(i)?'dřevo':'harampádí';
+    const label=i=>i===36?'stěna domu':i===6?'sudy':i===7?'vrak':i===16||i===32?'zdivo':i===21||i===33?'sloup':i===11||i===34?'značka':wood(i)?'dřevo':'harampádí';
     const eco=()=>reduced.matches||fieldArt.eco();
     // Vedlejší bojiště mají malou obdélníkovou mapu. Nikdy neměnit cíle scénářů ani zvláštní terén.
     function plain(cs){
@@ -57,19 +57,23 @@ window.PPSkody=(()=>{
     }
     const fieldFor=cs=>cs.les?PPLes.scenery(cs):plain(cs);
     const volatile=o=>!!o&&(o.t?o.t.explode===true:[6,17,20].includes(o.i));
-    const remaining=o=>thick(o.i)&&!(o.p||o.t).chipped?2:1;
-    const name=o=>o.t?.name||window.PPDvur?.names[o.p?.sprite]||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
+    const remaining=o=>o.wall?2-o.wall.level:thick(o.i)&&!(o.p||o.t).chipped?2:1;
+    const name=o=>o.wall?o.wall.name+' · stěna':o.t?.name||window.PPDvur?.names[o.p?.sprite]||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
         16:'Cihlová zeď',17:'Nádrže',19:'Zátaras',20:'Chemické nádrže',21:'Pouliční lampa',
         23:'Křoví',31:'Vozík',32:'Zbytky zdi',33:'Sloup vedení',34:'Výstražná tabule',35:'Hromada pneumatik'})[o.i]||'Strom';
     // Náhled i zásah používají stejný výpočet nad dosud nezměněným terénem.
     // První výbuch zasahuje kulisy dle rádiusu události, další přeskakují jen na sousední pole.
     function plan(cs,field,target,radius=1){
         const waves=[{p:target,radius,delay:0}],broken=new Map(),cells=new Map();
-        const scheduled=new Set();
+        const scheduled=new Set(),sections=new Set();
         for(const wave of waves){
             const {p,radius:r,delay}=wave;
             for(const q of field.targets){
                 if(q.gone||broken.has(q)||field.dist(p,q)>r||!field.clear(p,q))continue;
+                if(q.wall){
+                    if(sections.has(q.wall))continue;
+                    sections.add(q.wall);
+                }
                 broken.set(q,delay);
                 if(!volatile(q))continue;
                 const id=q.x+','+q.y;

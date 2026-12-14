@@ -282,6 +282,7 @@ window.PPLes = (() => {
                 walls.has(id(q))||inner(q)||atGate(q)||[13,14,15,18,22].includes(p.i))continue;
             objects.push({...q,i:p.i,p,key:'p'+id(q)+'i'+p.i});
         }
+        if(revision>=4)PPDomy.attach(houses,zone,all.filter(q=>walls.has(id(q))),pos,objects);
         // Na první mapě mají vrak, věž a sklad větší půdorys než jedno pole.
         const footprint=o=>first&&o.i===7&&o.x===9&&o.y===15?[o,at(9,14),at(9,16),at(10,16)]:[o];
         function remove(cs,o){
@@ -289,13 +290,19 @@ window.PPLes = (() => {
             for(const q of footprint(o)){
                 if(o.i===11||walls.has(id(q))||props.some(a=>!a.gone&&a.i!==11&&eq(a.cell,q)))continue;
                 blocked.delete(id(q));obscured.delete(id(q));
-                if(cs?.terrain?.[q.y]?.[q.x]&&!cs.les.away.some(a=>eq(q,a.cell)))cs.terrain[q.y][q.x]={type:'empty'};
+                if(cs?.terrain?.[q.y]?.[q.x]&&!cs.les.away?.some(a=>eq(q,a.cell)))cs.terrain[q.y][q.x]={type:'empty'};
             }
+        }
+        function freeWall(cs,o){
+            walls.delete(id(o));
+            remove(cs,o);
         }
         function reapply(cs){
             const saved=cs.les.damage;
             if(!saved)return;
+            PPDomy.restore(houses,saved.objects,damage.objects,o=>freeWall(cs,o));
             for(const o of objects){
+                if(o.wall)continue;
                 const value=saved.objects?.[o.key];
                 if(value===1)o.p.chipped=true;
                 else if(value===2)remove(cs,o);
@@ -307,13 +314,24 @@ window.PPLes = (() => {
         }
         function scenery(cs){
             cs.les.damage=damage;
-            return {targets:objects,dist,clear,valid,point:p=>{
+            return {targets:objects,dist,clear,valid,
+                wallAt:(G,p,u)=>PPDomy.pick(houses,G,p,u,clear,dist),point:p=>{
                 const v=pos(p);return {x:v.x,y:v.y*1.84};
             },scorch(p){
                 if(!damage.marks.some(q=>eq(p,q)))damage.marks.push(at(p.x,p.y));
                 if(damage.marks.length>40)damage.marks.shift();
             },breakAt(o,blast){
                 if(o.gone)return false;
+                if(o.wall){
+                    const h=houses[o.wall.house],m=h.model;
+                    const breach=PPDomy.change(h,o.wall,blast?2:o.wall.level+1,damage.objects,q=>freeWall(cs,q));
+                    if(breach){
+                        const s=session(cs.les);
+                        s.radar=null;s.roofs[o.wall.house]=0;
+                        cs.log?.push(m.fallen?'Budova se zřítila. Sutinami se dá projít.':'Ve zdi vznikl průchod.');
+                    }
+                    return breach;
+                }
                 if(!blast&&PPSkody.thick(o.i)&&!o.p.chipped){
                     o.p.chipped=true;damage.objects[o.key]=1;return false;
                 }
@@ -503,8 +521,8 @@ window.PPLes = (() => {
             const flagged=screen&&PPOkoli.hazardAt(E,session(E.les).G,screen.x,screen.y);
             if(flagged&&PPOkoli.explore(E,session(E.les),flagged))return;
             if(foe)return choose(E,foe);
-            if(!loot&&screen&&state.equipped?.weapon?.ammoType){
-                const s=session(E.les),o=PPOkoli.pick(E,s.G,screen.x,screen.y);
+            if(!loot&&screen&&!inner(p)&&!houses.some(h=>eq(p,h.door))&&state.equipped?.weapon?.ammoType){
+                const s=session(E.les),o=p.wall?p:PPOkoli.pick(E,s.G,screen.x,screen.y);
                 if(o&&PPOkoli.explore(E,s,o))return;
             }
             go(E,p,loot);
@@ -731,8 +749,13 @@ window.PPLes = (() => {
                         if(Math.abs(p.x-c.x)<Math.max(17,24*G.z)&&p.y>=c.y-(o.enemyId||o.kind==='Skříň'?73:53)*G.z&&p.y<c.y+10*G.z)return o.cell;
                     }
                     for(const h of houses){
+                        if(h.model?.gaps)continue;
                         const d=G.center(h.door.x,h.door.y);
                         if(!h.inside(E.ve2.hero)&&Math.abs(p.x-d.x)<31*G.z&&p.y>d.y-63*G.z&&p.y<d.y+14*G.z)return h.cell;
+                    }
+                    if(state.equipped?.weapon?.ammoType){
+                        const wall=PPDomy.pick(houses,G,p,E.ve2.hero,clear,dist);
+                        if(wall)return wall;
                     }
                 }
                 return G.hit(p.x,p.y);
@@ -785,7 +808,7 @@ window.PPLes = (() => {
             cv.parentNode.appendChild(focus);
             if(E){
                 cancel(E);
-                ve2Hint(isUnitRanged({isPlayer:true})?'První výstřel • vyber nepřítele nebo sud':'Klepni, kam jít • táhni mapu');
+                ve2Hint(isUnitRanged({isPlayer:true})?'Klepni na protivníka, sud nebo zeď':'Klepni, kam jít • táhni mapu');
             }
         }
         function dot(g,x,y,w,h,fill,stroke,sz=1.5){
@@ -953,15 +976,18 @@ window.PPLes = (() => {
             }
             const roofAt=p=>houses.findIndex(h=>h.inside(p));
             const shown=new Set();
-            houses.forEach(({cell,centre,entry,inside,door,art:parts,flip},index)=>{
-                const open=inside(lead)||eq(lead,door)||cs?.units.some(a=>a.alive&&inside(a));
+            houses.forEach((house,index)=>{
+                const {cell,centre,entry,inside,door,art:parts,flip,model}=house;
+                const entered=inside(lead)||eq(lead,door)||cs?.units.some(a=>a.alive&&inside(a));
+                const open=entered||model?.gaps>0;
                 if(open)shown.add(index);
                 s.roofs[index]=clamp(s.roofs[index]+(open?-1:1)*elapsed/210,0,1);
-                if(centre.x<left-180||centre.x>left+w/z+180||centre.y<top-104||centre.y>top+h/z+230)return;
+                if(centre.x<left-180||centre.x>left+w/z+180||centre.y<top-104||centre.y>top+h/z+258)return;
                 g.save();g.translate(centre.x+19,centre.y+2);g.scale(1,.54);
                 const shade=g.createRadialGradient(0,0,35,0,0,168);
                 shade.addColorStop(0,'#1a120ad9');shade.addColorStop(.51,'#170e08a2');shade.addColorStop(1,'#0c090300');
                 dot(g,0,0,168,168,shade);g.restore();
+                const atlasHouse=model&&load('les-dum-'+model.model);
                 function structure(i){
                     g.save();g.translate(centre.x,centre.y);if(flip)g.scale(-1,1);
                     const pair=parts[0]===8?(zone==='snih'?[0,7]:index===3?[2,3]:[0,1]):
@@ -972,17 +998,24 @@ window.PPLes = (() => {
                 }
                 // Zprůhlednit jen tehdy, když silueta budovy skutečně zasahuje
                 // do postavy. Protivník projíždějící za rohem neodkryje celý dům.
-                const behind=actors.slice(0,people).some(p=>{
+                const occluded=actors.slice(0,people).filter(p=>{
                     const dx=Math.abs(p.x-centre.x),dy=p.y-centre.y;
-                    return dx<150&&dy>-178+dx*.42&&dy<62-dx*.48&&
+                    return dx<151&&dy>-(model?.model===3?230:184)+dx*.42&&dy<62-dx*.48&&
                         dx/142+Math.abs(dy)/78>=.78;
                 });
-                g.save();if(behind)g.globalAlpha=.54;structure(0);g.restore();
+                const behind=occluded.length>0;
+                if(atlasHouse)PPDomy.draw(g,house,atlasHouse,false,s.roofs[index],occluded,entered,now);
+                else if(!model?.fallen){g.save();if(behind)g.globalAlpha=.54;structure(0);g.restore();}
+                if(model?.fallen){
+                    if(atlasHouse&&model.drop)add(centre.y+65,()=>PPDomy.draw(g,house,atlasHouse,true,0,occluded,entered,now));
+                    return;
+                }
                 if(open||s.roofs[index]<1){
                     PPPatina.room(g,centre.x,centre.y,zone,flip,index);
                     lamps.push([centre.x,centre.y,134,false]);
                 }else lamps.push([entry.x,entry.y,73,false]);
-                add(centre.y+65,()=>{g.globalAlpha=s.roofs[index]*(behind?.18:1);structure(1);g.globalAlpha=1;});
+                if(atlasHouse)add(centre.y+65,()=>PPDomy.draw(g,house,atlasHouse,true,s.roofs[index],occluded,entered,now));
+                else add(centre.y+65,()=>{g.globalAlpha=s.roofs[index]*(behind?.18:1);structure(1);g.globalAlpha=1;});
                 if(fire&&!open&&s.roofs[index]>.9&&index===3&&!['laborator','dul'].includes(zone)){
                     add(centre.y+66,()=>fx.smoke(g,fire,centre.x+(flip?51:-51),centre.y-205,.82,now/1000+index));
                 }
@@ -1104,7 +1137,13 @@ window.PPLes = (() => {
                     c.fillRect(q.x-5.3,q.y-2.9,10.6,5.8);
                 }
                 for(const h of houses){
-                    const a=point(h.cell);c.strokeStyle='#e2b875';c.lineWidth=1.5;
+                    const a=point(h.cell);
+                    if(h.model?.fallen){
+                        c.fillStyle='#504438';c.fillRect(a.x-19,a.y-13,38,26);
+                        c.strokeStyle='#aa8970';c.beginPath();c.moveTo(a.x-17,a.y-11);c.lineTo(a.x+17,a.y+11);
+                        c.moveTo(a.x+17,a.y-11);c.lineTo(a.x-17,a.y+11);c.stroke();continue;
+                    }
+                    c.strokeStyle=h.model?.gaps?'#ef9652':'#e2b875';c.lineWidth=1.5;
                     c.strokeRect(a.x-19,a.y-13,38,26);
                 }
                 s.radar=cache;
@@ -1195,7 +1234,7 @@ window.PPLes = (() => {
             const name=key.locationId||key.les?.locationId||'forest_edge';
             const loc=WORLD_LOCATIONS.find(x=>x.id===name)||{id:name};
             // Při načtení starší bitvy musí zůstat souřadnice, terén i poškození shodné.
-            map=build(loc,key.les?(key.les.revision||1):3);
+            map=build(loc,key.les?(key.les.revision||1):4);
             if(key.les?.damage)map.reapply(key);
             fields.set(key,map);
         }
@@ -1204,7 +1243,9 @@ window.PPLes = (() => {
     function ready(loc){
         const ground=PPDvur.ground(terrain(loc));
         if(PPDvur.scrap(loc))load('les-srot');
-        const layers=[ground,'les-objekty','les-poutnik'];
+        const models=PPDomy.textures(terrain(loc));
+        for(const name of caches.keys())if(name.startsWith('les-dum-')&&!models.includes(name))caches.delete(name);
+        const layers=[ground,'les-objekty','les-poutnik',...models];
         layers.push('les-svet');
         load('les-trosky');load('les-ohen');load('les-ruiny');
         window.PPSatna?.preload(load);

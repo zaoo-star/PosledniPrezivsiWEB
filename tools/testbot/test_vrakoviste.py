@@ -86,7 +86,7 @@ class Vrakoviste(unittest.TestCase):
         # Jen pro test zpřístupníme výsledky generátoru bez dalších dat v uložené hře.
         src=(base.HRA/'rez/les.js').read_text()
         src=src.replace('window.PPLes =','window.testles =').replace(
-            'return {point,init,scenery','window.plan={houses,props,gates,home,reachable,lootCells,patrols,valid,dist};return {point,init,scenery')
+            'return {point,init,scenery','window.plan={houses,props,gates,home,reachable,lootCells,patrols,valid,dist,solid};return {point,init,scenery')
         self.js("(()=>{"+src+"})()")
         bad=self.js("""()=>{
             const failures=[];
@@ -97,11 +97,80 @@ class Vrakoviste(unittest.TestCase):
                 const lights=q.props.filter(o=>o.i===21);
                 const inside=q.props.filter(o=>[32,33,34,35].includes(o.i)&&q.valid(o.cell));
                 const tooClose=(items,gap)=>items.some(a=>items.some(b=>a!==b&&a.i===b.i&&q.dist(a.cell,b.cell)<gap));
-                if(ex.les.revision!==3||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
+                if(ex.les.revision!==4||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
                     lights.length>6||lights.some(o=>!q.valid(o.cell))||tooClose(lights,6)||
                     inside.filter(o=>o.i===33).length>3||inside.filter(o=>o.i===34).length>4||
                     tooClose(inside,2))failures.push(loc.id);
+                const field=testles.scenery(ex);
+                for(const h of q.houses){
+                    const m=h.model;
+                    if(m.parts.length!==13||m.walls.some(w=>!m.parts.some(o=>o.wall===w))){
+                        failures.push(loc.id);continue;
+                    }
+                    for(const wall of m.walls.slice(0,2))field.breakAt(m.parts.find(o=>o.wall===wall),true);
+                    if(!m.fallen||m.parts.some(o=>!o.gone||q.solid(o)))failures.push(loc.id);
+                }
             }
             return failures;
         }""")
         self.assertEqual(bad,[])
+
+    def test_dotyk_na_stenu_a_pruchod(self):
+        # Skutečné dotyky na fasádu, včetně zrušení bez útraty a zásahu druhé stěny.
+        self.js("E.enemies.forEach(e=>e.alive=false)")
+        self.page.wait_for_function("!!PPLes.point(E,E.ve2.hero)")
+        def tap_wall(x):
+            xy=self.js("""x=>{
+                const a=PPLes.point(E,{x:5,y:8}),b=document.getElementById('ve2c').getBoundingClientRect();
+                return [b.x+a.x+a.z*x,b.y+a.y+a.z*(40-Math.abs(x)*.51)];
+            }""",x)
+            self.page.touchscreen.tap(*xy)
+            self.assertIn('Plechová dílna',self.page.locator('#ve2choice').inner_text())
+        tap_wall(-63)
+        self.page.locator('#ve2choice .ok-off').tap()
+        self.assertEqual(self.js("getAmmoCount('arrow')"),45)
+        for i,x in enumerate([-63,-63,36,36]):
+            tap_wall(x)
+            if i==3:
+                self.assertIn('zřítí',self.page.locator('#ve2choice').inner_text())
+            self.page.locator('#ve2choice .ok-fire').tap()
+            self.page.wait_for_function('!E.ve2.busy')
+            self.assertEqual(self.js("getAmmoCount('arrow')"),44-i)
+        self.assertTrue(self.js('PPLes.scenery(E).targets.filter(o=>o.wall?.house===0).every(o=>o.gone)'))
+        self.assertTrue(self.js("E.lootItems.some(o=>o.kind==='Skříň'&&!o.collected&&o.cell.x===5&&o.cell.y===7)"))
+        xy=self.js("""()=>{
+            const a=PPLes.point(E,{x:5,y:11}),b=document.getElementById('ve2c').getBoundingClientRect();
+            return [a.x+b.x,a.y+b.y];
+        }""")
+        self.page.touchscreen.tap(*xy)
+        self.page.wait_for_function("E.ve2.hero.x===5&&E.ve2.hero.y===11")
+
+    def test_poskozena_stena_po_obnoveni_boje(self):
+        result=self.js("""()=>{
+            E._pendingEnemy=E.enemies[0];
+            const cs={units:[{isPlayer:true,alive:true},{team:'enemy',alive:true}],log:[]};
+            PPLes.fight(cs,E);
+            const f=PPLes.scenery(cs),a=f.targets.find(o=>o.wall?.key==='d0s0');
+            const initial=cs.terrain[a.y][a.x].blocked;
+            const from={x:4,y:12},into={x:5,y:8};
+            const before=f.clear(from,into);
+            const chip=f.breakAt(a,false), part=JSON.parse(JSON.stringify(cs));
+            const test=PPLes.scenery(part);
+            const cracked=test.targets.find(o=>o.key===a.key);
+            const left=PPSkody.remaining(cracked);
+            const breach=test.breakAt(cracked,false);
+            const next=JSON.parse(JSON.stringify(part));
+            const opened=PPLes.scenery(next);
+            const gone=opened.targets.filter(o=>o.wall?.key===a.wall.key);
+            const free=gone.every(o=>o.gone&&!next.terrain[o.y][o.x].blocked);
+            const impact=opened.targets.find(o=>o.wall?.key==='d0s1');
+            const plan=PPSkody.plan(next,opened,impact,1);
+            const sections=[...plan.broken.keys()].map(o=>o.wall).filter(Boolean);
+            opened.breakAt(impact,true);
+            const rubble=JSON.parse(JSON.stringify(next));
+            const parts=PPLes.scenery(rubble).targets.filter(o=>o.wall?.house===0);
+            return [initial,before,chip,left,breach,free,test.clear(from,into),sections.length===new Set(sections).size,
+                parts.length,parts.every(o=>o.gone&&!rubble.terrain[o.y][o.x].blocked),
+                PPLes.scenery({locationId:'junkyard',les:{revision:3}}).targets.some(o=>o.wall)];
+        }""")
+        self.assertEqual(result,[True,False,False,1,True,True,True,True,13,True,False])

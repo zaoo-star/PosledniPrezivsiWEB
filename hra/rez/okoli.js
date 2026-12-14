@@ -49,11 +49,16 @@ window.PPOkoli=(()=>{
             const sx=Math.max(16,(o.i===7?55:23)*a.scale),sy=Math.max(15,(o.i===7?25:22)*a.scale);
             let d=Math.hypot(dx/sx,dy/sy);
             const direct=same(tile,o);
+            if(o.wall&&!all&&!direct)continue;
             if(danger&&onIcon(a,x,y))d=.12;
             if(direct)d=Math.min(d,.86);
             if(d>1||(!all&&body&&!direct&&d>.53))continue;
             if(!all&&!danger&&!direct&&cs.selectedAction!=='attack'&&(o.i!==7||d>.74))continue;
             if(d<score){score=d;best=o;}
+        }
+        if(!cs.ve2&&all&&(!best||best.wall)){
+            const face=field.wallAt?.(G,{x,y},cs.selectedUnit);
+            if(face)return face;
         }
         return best;
     }
@@ -71,6 +76,11 @@ window.PPOkoli=(()=>{
         const name=D.name(o);
         let effect=charge?(charge>1?'Řetězec ×'+charge:'Výbuch')+' · dosah 2 pole':
             !pattern&&D.remaining(o)>1?'Poškodíš kryt · vydrží 2 zásahy':'Zničíš kryt';
+        if(o.wall&&!charge){
+            const another=p.field.targets.some(a=>a.wall?.house===o.wall.house&&a.gone);
+            effect=!pattern&&!o.wall.level?'První zásah poškodí zeď. Druhý otevře průchod.':
+                another?'Budova se zřítí. Sutinami projdeš.':'Ve zdi vznikne průchod.';
+        }
         if(charge)effect+=foes.length?' · nepřátelé '+foes.length:' · bez nepřátel';
         if(!outside)effect+=' · zásah '+Math.round(100*(1-manualMissChance(p.u,p.w)))+' %';
         const cost=outside?'1 rána':p.u.isCompanion?'1 akce':'1 akce · 1 rána';
@@ -195,7 +205,9 @@ window.PPOkoli=(()=>{
             }else{
                 if(!consumeAmmo(p.w.ammoType,1))return ve2Hint('Chybí munice');
                 const result=D.impact(E,check.field,o,check.pattern,check.u);
-                ve2Hint((result?'Zničeno':'Poškozeno')+' • '+D.name(o));
+                const fallen=o.wall&&check.field.targets.every(a=>a.wall?.house!==o.wall.house||a.gone);
+                ve2Hint(o.wall?(fallen?'Dům se zřítil • sutinami projdeš':o.gone?'Ve zdi je průchod':'Zeď praskla • ještě jeden zásah'):
+                    (result?'Zničeno':'Poškozeno')+' • '+D.name(o));
                 E.ve2.busy=true;
                 setTimeout(()=>{E.ve2.busy=false;if(E===window._explore3D)ve2Kick();},420);
                 ve2Status();ve2Kick(1800);
@@ -248,11 +260,16 @@ window.PPOkoli=(()=>{
         if(cs.ve2?!canShoot(state.equipped?.weapon):!cv2CanAct(cs)||!canShoot(getUnitWeapon(cs.selectedUnit)))return;
         const field=p?.field||D.fieldFor(cs);
         const w=G.w||cs._cv2W,h=G.h||cs._cv2H;
+        const marked=new Set();
         for(const o of field.targets){
             if(o.gone)continue;
             const danger=D.volatile(o),focus=p?.o&&key(p.o)===key(o);
             if(!focus&&!danger&&(!p||p.o||cs.ve2))continue;
             const a=anchor(o,G);if(a.x<13||a.x>w-13||a.y<(cs.ve2?14:56)||a.y>h-10)continue;
+            if(o.wall&&!focus){
+                if(marked.has(o.wall)||!field.clear(cs.selectedUnit,o))continue;
+                marked.add(o.wall);
+            }
             marker(g,a,focus,danger,now);
         }
         if(p?.pattern)for(const {u,p:pos,amount} of p.pattern.hits){
