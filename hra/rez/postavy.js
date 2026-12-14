@@ -263,8 +263,13 @@
         if(!w||!h)return;
         const air=['vran','dron','netopyr'].includes(m.name);
         const animal=['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra','ryba','pavouk','had','stroj','vez'].includes(m.name);
-        const unit=Math.min(w*(air?.48:animal?.51:.58),h*(air?.66:animal?.85:.69));
-        const y=h*.5+unit*(air?.25:animal?.27:.45);
+        // Celý rozsah při otočení a pohybu, včetně vztyčených křídel,
+        // rohů, zdviženého ocasu a nohou v popředí. Kamera během kroku nemění měřítko.
+        const tall=['hydra','kocka','stroj','vez'].includes(m.name);
+        const offset=air?.53:tall?.38:m.name==='pavouk'?.19:animal?.31:.46;
+        const limit=air?.57:tall?.62:animal?.71:.66;
+        const unit=Math.min(w*(air?.44:animal?.46:.57),h*limit);
+        const y=h*.5+unit*offset;
         const radius=Math.min(.402*w,unit*.68);
         g.clearRect(0,0,w,h);g.save();g.translate(w/2,y);
         g.save();g.scale(radius,radius*.32);
