@@ -5,7 +5,7 @@ let seed=827, g, cv;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 const R=(a,b)=>a+(b-a)*rand(),pick=l=>l[Math.floor(rand()*l.length)],sin=Math.sin,cos=Math.cos,pi=Math.PI;
 function plate(w,h,s=1){
-    cv=document.createElement('canvas');cv.width=w*s;cv.height=h*s;g=cv.getContext('2d');g.scale(s,s);
+    cv=document.createElement('canvas');cv.width=w*s;cv.height=h*s;g=cv.getContext('2d');g.scale(s,s);return g;
 }
 function poly(c,...p){
     g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);
@@ -309,6 +309,8 @@ function objects(){
     }
     grain(26);
 }
-if(vrstva==='zem')earth();else objects();
-return cv.toDataURL('image/webp',vrstva==='zem'?.81:.93).split(',')[1];
+if(vrstva==='zem')earth();
+else if(vrstva==='objekty')objects();
+else oblasti(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,fir,cabin,barrel,stone,grass});
+return cv.toDataURL('image/webp',['svet','objekty'].includes(vrstva)?.93:vrstva==='zem'?.81:.76).split(',')[1];
 };

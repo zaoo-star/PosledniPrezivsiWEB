@@ -409,6 +409,71 @@ async def abyss(c):
                   "state.abyss?.currentFloor===5 && combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
 
 
+async def world_maps(c):
+    await prepare(c)
+    c.step("Kontrola každého místa, které na mapě nabízí průzkum")
+    result=await c.page.evaluate("""()=>{
+        const locs=WORLD_LOCATIONS.filter(l=>l.enemies?.length);
+        const maps=new Set(),zones=new Set();
+        for(const loc of locs){
+            const E={locationId:loc.id,ve2:{},enemies:Array.from({length:4},()=>({alive:true})),
+                lootItems:Array.from({length:5},()=>({}))};
+            PPLes.init(E);
+            E._pendingEnemy=E.enemies[0];E._pendingGroup=E.enemies.slice(1);
+            const cs={units:[...E.enemies.map(()=>({team:'enemy',alive:true})),{isPlayer:true,team:'player',alive:true}]};
+            PPLes.fight(cs,E);
+            const u=cs.units.at(-1), destinations=[...E.enemies,...E.lootItems].map(o=>o.cell);
+            const bad=destinations.some(t=>cs.terrain[t.y][t.x].blocked||PPLes.dist(t,u)<1);
+            if(bad||new Set(destinations.map(t=>t.x+','+t.y)).size!==9)throw Error('Kolize v '+loc.name);
+            if(E.enemies.some(e=>PPLes.dist(e.cell,u)<=2))throw Error('Začátek v dosahu protivníka v '+loc.name);
+            const free=cs.terrain.flatMap((row,y)=>row.flatMap((t,x)=>t.blocked?[]:[{x,y}]));
+            const key=p=>p.y*cs.gridCols+p.x;
+            const todo=[u],seen=new Set([key(u)]);
+            for(const tile of todo)for(const p of free){
+                if(seen.has(key(p))||PPLes.dist(tile,p)!==1)continue;
+                seen.add(key(p));todo.push(p);
+            }
+            if(seen.size!==free.length)throw Error('Nepřístupná políčka v '+loc.name);
+            if(cs.les.locationId!==loc.id)throw Error('Boj změnil lokaci '+loc.name);
+            maps.add(free.map(key).join(','));zones.add(PPLes.terrain(loc));
+        }
+        return [locs.length,maps.size,zones.size];
+    }""")
+    if result[0]!=result[1] or result[2]<13:
+        raise AssertionError('Počet lokací, map a prostředí '+str(result))
+    c.step(f"Ověřeno {result[0]} různých map ve {result[2]} prostředích")
+
+
+async def walk(c):
+    await prepare(c)
+    p=c.page
+    c.step("Šest směrů přímo na mapě, kontrola vykreslených kroků")
+    await p.evaluate("""()=>{
+        state.world.currentLocation='forest_edge';
+        show3DExploration('forest_edge',true);
+    }""")
+    await p.wait_for_function("window._explore3D?.les && PPLes.point(_explore3D,_explore3D.ve2.hero)")
+    await p.evaluate("""()=>{
+        _explore3D.enemies.forEach(e=>e.alive=false);
+        const ctx=document.querySelector('#ve2c').getContext('2d'),draw=ctx.drawImage.bind(ctx);
+        window.__frames=new Set();window.__dirs=new Set();
+        ctx.drawImage=function(img,x,y,...args){
+            if(img.src?.includes('les-poutnik.webp') && x>0){ __frames.add(x/160);__dirs.add(y/192); }
+            return draw(img,x,y,...args);
+        };
+    }""")
+    for x,y in [(6,16),(7,16),(7,15),(7,16),(7,17),(7,16)]:
+        await p.wait_for_timeout(175)
+        point=await p.evaluate("""([x,y])=>{
+            const b=document.querySelector('#ve2c').getBoundingClientRect(),a=PPLes.point(_explore3D,{x,y});
+            return [b.x+a.x,b.y+a.y];
+        }""",[x,y])
+        await p.touchscreen.tap(*point)
+        await p.wait_for_function("([x,y])=>_explore3D.ve2.hero.x===x&&_explore3D.ve2.hero.y===y",arg=[x,y],timeout=3000)
+    await c.check("Krok mění polohu rukou i nohou a používá všech šest směrů pole",
+                  "__frames.size>=6 && [1,2,3,5,6,7].every(d=>__dirs.has(d))")
+
+
 async def forest(c):
     await prepare(c)
     p=c.page
@@ -1272,6 +1337,7 @@ async def field_hp(c):
 
 def scenarios():
     tests={
+        "svet-mapy":world_maps, "svet-chuze":walk,
         "sber-boj":partial(field,gather=True),"sber-obnova":timed_reload,"osada-limit":settlement_limit,
         "hrac":player,"taktika":tactics,"odolnost":field_hp,"bedny":partial(field,only_loot=True),
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),

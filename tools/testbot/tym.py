@@ -10,7 +10,7 @@ ROLES = {
     "hrac": ("Běžný hráč", ("hrac",)),
     "cesty": ("Mapa a cestování", ("map","cesta","zruseni")),
     "boj": ("Boj a nepřátelé", ("pruzkum-boj","sestavy","dobeh-tahu","odolnost","taktika")),
-    "pruzkum": ("Průzkum a kořist", ("bedny","les-*","vyprava-*","sber-boj")),
+    "pruzkum": ("Průzkum a kořist", ("bedny","svet-*","les-*","vyprava-*","sber-boj")),
     "podzemi": ("Podzemí a bossové", ("boss","propast","podzemi-*")),
     "inventar": ("Výbava a postava", ("inv","char","vybava","urovne","denik")),
     "obchod": ("Výroba a obchod", ("craft","obchod","prodej","vyroba","vyroba-zasoby")),

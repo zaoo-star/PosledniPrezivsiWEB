@@ -52,6 +52,8 @@ python tools/testbot/testbot.py --only odolnost,vyprava-320,vyprava-360,vyprava-
 
 Scénář `sber-boj` ověří dokončení sběru při boji, návrat do průzkumu, okno s kořistí a následné připsání surovin. `sber-obnova` ověří stejný denní limit po načtení hry. `osada-limit` místně simuluje opakované doručení zprávy o uprchlíkovi a kontroluje i starší osadu s osmi lidmi na první úrovni.
 
+Scénář `svet-mapy` kontroluje dostupnost a odlišnost všech map průzkumu včetně čtyř hlídek a pěti nálezů. Scénář `svet-chuze` ověřuje fáze kroku a směry skutečně vykreslené při dotyku.
+
 Scénáře `les-*` ověřují v Okraji lesa vstup do hájovny, otevření skříně, přechod do boje, šest směrů pohybu, kryt, cenu kroku a návrat s kořistí.
 
 Scénář `taktika` kontroluje cenu akcí, značku pro družinu, oslabení a kryt z různých směrů.
