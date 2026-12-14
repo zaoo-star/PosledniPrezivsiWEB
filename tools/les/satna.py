@@ -14,11 +14,16 @@ model=runpy.run_path(str(folder/'postava.py'))
 globals().update({k:v for k,v in model.items() if not k.startswith('_')})
 scene.render.resolution_x=112
 scene.render.resolution_y=136
-scene.cycles.samples=22
+scene.cycles.samples=28
+scene.world.color=(.24,.26,.29)
+scene.view_settings.look='AgX - High Contrast'
+light((3,1.8,2.2),225,2.5,(.63,.8,1))
+head.scale=(.855,)*3
+FRAMES=23
 DIRECTIONS=[0,32,90,148,180,212,270,328]
 def render(name,files):
     path=assets/('les-'+name+'.webp')
-    subprocess.run(['montage',*files,'-background','none','-tile',('8x' if name=='hlavy' else '18x')+str(len(files)//(8 if name=='hlavy' else 18)),'-geometry','+0+0','-quality','92',str(path)],check=True)
+    subprocess.run(['montage',*files,'-background','none','-tile',('8x' if name=='hlavy' else str(FRAMES)+'x')+str(len(files)//(8 if name=='hlavy' else FRAMES)),'-geometry','+0+0','-quality','92',str(path)],check=True)
     print('Vytvořeno',path.name,flush=True)
 def save(name):
     file=out/(name+'.png')
@@ -38,8 +43,8 @@ grey=material('8e897a',.26)
 sheet=material('adb2aa',.65)
 oil=material('39453b',.33)
 canvas=material('808377')
-wool=material('667b80')
-honey=material('b75b21')
+wool=material('626a61')
+honey=material('834124')
 blue=material('364655')
 flame=material('ffc652')
 base=set(scene.objects)
@@ -123,6 +128,7 @@ def body(mode,female):
             if a.location.y>.18 and mode in ['kosile','oblek','plat']:continue
             if mode=='kosile' and (a.location.z<-.06 or a.location.z>.14 and a.location.z<.47 and a.type!='CURVE'):continue
             if a.active_material==coat:a.active_material=jacket
+            if a.active_material==scarf:a.active_material=red
             if mode in ('vesta','plat') and a.active_material==scarf:a.active_material=cloth
             if mode=='oblek' and a.active_material==scarf:a.active_material=black
             visible.add(a)
@@ -169,12 +175,63 @@ def body(mode,female):
                 ell(fore,(0,-.026,-.308),(.102,.108,.122),iron)
                 for j in range(3):cone(fore,(0,0,-.257+j*.072),.026,.12,.12,bark)
                 box(fore,(s*.08,-.021,-.305),(.06,.138,.127),sheet,.026)
+    if mode not in ('boty','ruce'):
+        # Opotřebené lemy, asymetrický řemen, vysprávky na látce a náklad.
+        for s,hip,shin,foot,arm,fore in rig:
+            if mode not in ('plat','oblek'):
+                for j in range(3):
+                    cone(arm,(0,0,-.157-.052*j),.027,.108,.11,brown if j==0 else cloth,1,(s*.11,0,0))
+                box(arm,(s*.106,0,-.128),(.031,.153,.127),iron if s==1 else jacket,.013)
+                box(arm,(s*.127,0,-.118),(.019,.074,.025),sand,.004)
+                for j in range(2):
+                    box(hip,(s*.115,-.049,-.27+j*.039),(.04,.137,.018),brown,.005)
+            if mode=='kuze':
+                ell(arm,(s*.056,0,.014),(.14,.155,.091),brown)
+                for j in range(3):
+                    ell(arm,(s*.182,-.056+.056*j,.021),(.013,.014,.025),grey)
+        if mode not in ('plat','oblek'):
+            cord(trunk,[(-.135,-.148,.55),(-.088,-.237,.396),(.13,-.227,.177),(.19,-.121,.059)],.034,brown)
+            box(trunk,(-.044,-.261,.344),(.089,.035,.057),gold,.004,(0,.6,0))
+            cone(trunk,(0,.24,.498 if mode=='kosile' else .566),.483,.073,.072,cloth,1,(0,pi/2,0))
+            for x in (-.143,.143):
+                cone(trunk,(x,.24,.498 if mode=='kosile' else .566),.037,.076,.077,trim,1,(0,pi/2,0))
+        if mode=='vesta':
+            for j in range(3):
+                box(trunk,(.21,.2,.24+j*.088),(.091,.141,.062),iron)
     show(visible|(set(scene.objects)-original))
     files=[];coords=[]
     for j,deg in enumerate(DIRECTIONS):
         root.rotation_euler.z=radians(deg)
-        for f in range(18):
-            pose(min(f,16))
+        for f in range(FRAMES):
+            pose(f if f<17 else 0 if f in (18,19) else 13)
+            if 1<=f<=12:
+                t=(f-1)*pi/6
+                trunk.rotation_euler.x+=.048
+                trunk.rotation_euler.y+=.036*sin(t)
+                head.rotation_euler.x-=.056+.044*cos(2*t)
+                for side,hip,shin,foot,arm,fore in rig:
+                    arm.rotation_euler.x+=.15
+                    fore.rotation_euler.x-=.27+.11*side*sin(t)
+                    foot.rotation_euler.x-=max(0,side*cos(t))*.113
+            if f in (18,19,20):
+                # Nádech, pohled přes rameno, váha na přední noze.
+                trunk.location.z+=.023 if f!=19 else -.012
+                trunk.rotation_euler.z+=.117 if f==19 else -.038
+                trunk.rotation_euler.x-=.061
+                head.rotation_euler.x+=.087
+                tail.rotation_euler.x+=.41
+                for side,hip,shin,foot,arm,fore in rig:
+                    fore.rotation_euler.x-=.119 if f!=19 else .46
+                    arm.rotation_euler.x+=side*.062
+            if f==21:
+                trunk.rotation_euler.x-=.252
+                trunk.rotation_euler.z-=.36
+                head.rotation_euler.x-=.163
+            if f==22:
+                trunk.rotation_euler.x=.27
+                for s,_,_,_,arm,fore in rig:
+                    arm.rotation_euler=(-.74,-s*.18,.18*s)
+                    fore.rotation_euler=(-1.44,.0,-s*.52)
             if f==17:
                 pose(13)
                 trunk.rotation_euler.z=.23

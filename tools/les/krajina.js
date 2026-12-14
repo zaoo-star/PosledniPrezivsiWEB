@@ -365,10 +365,11 @@ function objects(){
     }
     grain(26);
 }
-if(vrstva==='zem')earth();
+if(vrstva==='ruiny')ruiny(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,stone,barrel});
+else if(vrstva==='zem')earth();
 else if(vrstva==='objekty')objects();
 else if(['ohen','trosky'].includes(vrstva))spaleniste(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,stone});
 else oblasti(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,fir,cabin,barrel,stone,grass});
 if(vrstva==='zem'||vrstva==='objekty')patina(vrstva);
-return cv.toDataURL('image/webp',['svet','objekty','trosky'].includes(vrstva)?.93:vrstva==='zem'?.81:.76).split(',')[1];
+return cv.toDataURL('image/webp',['ruiny','svet','objekty','trosky'].includes(vrstva)?.93:vrstva==='zem'?.81:.76).split(',')[1];
 };

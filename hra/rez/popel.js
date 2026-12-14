@@ -92,6 +92,85 @@ window.PPPopel=(()=>{
             fire(g,im,x+dx*s,y+dy*s,p.fire*s,now,x*.061+y*.003);
         }
     }
+    // Pruh mezi poli je stále průchozí. Starý asfalt, pražce i koleje v hlíně se
+    // počítají jen při prvním vstupu a nemění generování mapy ani náhodu souboje.
+    function tracks(paths,zone,id){
+        const cv=document.createElement('canvas');
+        cv.width=2640;cv.height=1850;
+        const g=cv.getContext('2d');
+        g.translate(80,80);
+        let seed=127;
+        for(const c of id)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+        const r=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+        const paved=['mesto','pevnost','tovarna','pristav','laborator'].includes(zone);
+        const rail=['pristav','dul','tovarna'].includes(zone);
+        const white=zone==='snih';
+        function stroke(path,w,color){
+            g.beginPath();
+            for(const a of path)g.lineTo(a.x,a.y);
+            g.lineWidth=w;g.strokeStyle=color;g.stroke();
+        }
+        g.lineJoin='round';g.lineCap='round';
+        paths.forEach((list,i)=>{
+            const train=rail&&i===0,asphalt=paved&&!train;
+            const way=[];
+            // Mírné oblouky místo poskakování mezi lichými a sudými řádky.
+            for(let j=0;j<list.length-1;j++){
+                const a=list[j-1]||list[j],b=list[j],c=list[j+1];
+                for(let k=0;k<6;k++){
+                    const u=k/6,v=1-u;
+                    way.push({x:(v*v*a.x+(1+2*u*v)*b.x+u*u*c.x)/2,y:(v*v*a.y+(1+2*u*v)*b.y+u*u*c.y)/2});
+                }
+            }
+            const shift=(a,v)=>({x:a.x+(i>=2?v:0),y:a.y+(i<2?v*.69:0)});
+            const width=i>=2?74:48;
+            stroke(way,width+12,'#2d1f142b');
+            stroke(way,width+3,white?'#aab4af4a':asphalt?'#665c4bc2':'#654f3444');
+            stroke(way,width,asphalt?'#29292cb1':white?'#54525245':'#ab855023');
+            for(const side of [-1,1]){
+                const edge=way.map(a=>shift(a,side*33));
+                if(asphalt){
+                    stroke(edge,2,'#191713b5');
+                    stroke(way.map(a=>shift(a,side*31)),1.6,'#ccb78c52');
+                }
+                stroke(way.map(a=>shift(a,side*16)),i>=2?8:6,'#251e1961');
+            }
+            if(asphalt){
+                g.setLineDash([17,11,7,30]);stroke(way,2.4,'#e1c58189');g.setLineDash([]);
+            }
+            for(const [j,a] of way.entries()){
+                if(train&&j%2===0){
+                    stroke([shift(a,-27),shift(a,27)],7,'#261e19');
+                    stroke([shift(a,-27),shift(a,27)],4,'#70513a');
+                }
+                if(!asphalt&&j%2===0)for(const d of [-16,16])stroke([shift(a,d-4),shift(a,d+4)],1.4,'#170f0860');
+                if(asphalt&&r()<.21){
+                    let x=a.x+r()*28-14,y=a.y+r()*19-10;
+                    for(let k=0;k<9;k++){
+                        const b={x:x+16*r()-9,y:y+10*r()-6};
+                        stroke([{x,y},b],1.7,'#13100fe0');x=b.x;y=b.y;
+                    }
+                }
+                if(r()<.145){
+                    const d=shift(a,(r()-.5)*68);
+                    g.save();g.translate(d.x,d.y);g.scale(1,.51);
+                    const grad=g.createRadialGradient(0,0,1,0,0,32);
+                    grad.addColorStop(0,'#1c150fa8');grad.addColorStop(1,'#36251a00');
+                    g.fillStyle=grad;g.fillRect(-32,-32,64,64);g.restore();
+                }
+                for(let k=0;k<38;k++){
+                    const q=shift(a,(r()-.5)*93);
+                    g.fillStyle=r()<.6?'#150d0655':'#e8c99e45';
+                    g.fillRect(q.x+14*r()-7,q.y+8*r()-4,.5+r()*3,.5+r()*1.7);
+                }
+            }
+            if(train)for(const side of [-1,1]){
+                const a=way.map(v=>shift(v,side*18));
+                stroke(a,5,'#2b221d');stroke(a,2.8,'#895d40');stroke(a,1,'#c7ae8c');
+            }
+        });
+        return cv;
+    }
     function air(g,G,zone,now){
         const {left,top,w,h,z}=G,t=now/1000;
         const snow=zone==='snih',toxic=zone==='mocal',hot=zone==='sopka',town=zone==='obec';
@@ -107,6 +186,22 @@ window.PPPopel=(()=>{
         }
         if(!reduced.matches){
             const breeze=wind(t);
+            // Útržky novin a cáry plachet se ve větru převracejí a na chvíli dosednou.
+            if(!eco()&&(town||['mesto','tovarna','pristav','pevnost'].includes(zone))){
+                for(let j=0;j<4;j++){
+                    const a=frac(t*.119+j*.346);
+                    const x=left-42+frac((t*44+Math.sin(j+t*1.3)*15+379*j-left)/(W+84))*(W+84);
+                    const y=top+frac((j*487+t*10-top)/(H+76))*(H+76)-32;
+                    const z=Math.max(0,Math.sin(a*tau))*Math.abs(Math.sin(j+t*3.2))*29;
+                    g.save();g.translate(x,y);
+                    g.fillStyle='#160f093f';g.fillRect(1,1,9,3);
+                    g.translate(0,-z);g.rotate(Math.sin(t*2.7+j)*(.26+z*.035));
+                    g.scale(1,.16+.83*Math.abs(Math.sin(3*t+j)));
+                    g.fillStyle=j%3?'#ac9774bb':'#533930';g.fillRect(-5,-4,10,7);
+                    g.fillStyle='#312b2066';g.fillRect(-4,-2,7,1);g.fillRect(-4,0,5,1);
+                    g.restore();
+                }
+            }
             for(let i=0;i<(eco()?n*.45:n);i++){
                 const k=.48+(i%17)/17;
                 const x=left-12+frac((i*343.51-left*k+Math.sin(i+t*.83)*12+((t*20-14*Math.cos(.57*t)-24*Math.cos(.31*t))*k))/(W+24))*(W+24);
@@ -132,5 +227,5 @@ window.PPPopel=(()=>{
     document.addEventListener('visibilitychange',()=>{
         if(!document.hidden){if(window.combatState?.les)_cv2Kick();else if(window._explore3D?.les)ve2Kick();}
     });
-    return {dress,draw,fire,smoke,air,tick};
+    return {dress,draw,fire,smoke,air,tick,tracks};
 })();

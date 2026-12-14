@@ -8,9 +8,9 @@ window.PPSatna=(()=>{
     const key=x=>x?.id||'';
     const palettes=[
         [/medic|surgeon|winter/,'#efe7dc'],[/stealth|stalker|assassin|night|shadow|biker/,'#101324'],
-        [/rad_|hazmat|hard_hat|engineer|work_/,'#f8ae22'],[/berserk|raider|flame|spiked|phoenix/,'#b52e16'],
-        [/combat|hunter|camo|tactical|scout/,'#54744a'],[/psychic|alchemist|leviathan/,'#8e51be'],
-        [/nano|power|exo|shock|zero|energy/,'#3385b5'],[/leather|hiking|scavenger|nomad/,'#964918'],
+        [/rad_|hazmat|hard_hat|engineer|work_/,'#ab781b'],[/berserk|raider|flame|spiked|phoenix/,'#b52e16'],
+        [/combat|hunter|camo|tactical|scout/,'#54744a'],[/psychic|alchemist|leviathan/,'#654663'],
+        [/nano|power|exo|shock|zero|energy/,'#405e66'],[/leather|hiking|scavenger|nomad/,'#964918'],
         [/steel|plate|heavy|helmet_basic|plating/,'#b4bfc0'],[/torn|worn|makeshift|cardboard/,'#9b7955']
     ];
     function color(id){
@@ -51,7 +51,7 @@ window.PPSatna=(()=>{
         cv.width=178;cv.height=160;
         const g=cv.getContext('2d');
         g.translate(33,8);
-        const [hx,hy,wx,wy,behind]=PPKroky[kit.g][d*18+f];
+        const [hx,hy,wx,wy,behind]=PPKroky[kit.g][d*23+f];
         function layer(image,id,alpha,sx=f,sy=d,x=0,y=0){
             if(!id){g.drawImage(image,sx*W,sy*H,W,H,x,y,W,H);return;}
             tint.clearRect(0,0,W,H);
@@ -69,7 +69,7 @@ window.PPSatna=(()=>{
             const side=d>4?-1:1,profile=Math.abs(Math.sin(d*Math.PI/4)),aim=f===17;
             const scale=(short?30:bow?54:62)*(aim?1.05:1);
             g.save();g.translate(wx,wy);g.scale(side,1);
-            g.rotate((aim?.5:f>=14?-.19:.93)+(d===4?-.5:d===0?.35:0));
+            g.rotate((aim?.5:f>=14&&f<=16?-.19:.93)+(d===4?-.5:d===0?.35:0));
             g.scale(.56+.44*profile,1);
             if(blade){g.rotate(Math.PI);g.translate(0,-3);}
             if(/pistol/.test(id)){g.scale(-1,1);g.rotate(.34);g.drawImage(im,-.72*scale,-.64*scale,scale,scale);}
@@ -77,10 +77,10 @@ window.PPSatna=(()=>{
             g.restore();
         }
         // V zadním pohledu by předmět zcela zmizel za batohem.
-        const back=d===4&&f<=12;
+        const back=d===4&&(f<=13||f>=18);
         if(behind&&!back)held();
-        layer(images[0],kit.body,kit.cut==='oblek'?.49:.27);
-        if(kit.boot)layer(images[2],kit.boot,.42);
+        layer(images[0],kit.body,kit.cut==='oblek'?.35:.18);
+        if(kit.boot)layer(images[2],kit.boot,.26);
         if(back&&kit.icon?.naturalWidth){
             g.save();
             const small=/pistol|knife|sling|gauntlet|malorian/.test(kit.item);
@@ -90,14 +90,15 @@ window.PPSatna=(()=>{
             g.drawImage(kit.icon,-size/2,-size/2,size,size);
             g.restore();
         }else if(!behind)held();
-        if(kit.glove)layer(images[3],kit.glove,.37);
-        const [x0,y0]=PPKroky[kit.g][d*18];
-        layer(images[1],kit.helm,.23,d,kit.head,Math.round(hx-x0),Math.round(hy-y0));
+        if(kit.glove)layer(images[3],kit.glove,.22);
+        const look=f===19?(d+1)%8:d;
+        const [x0,y0]=PPKroky[kit.g][look*23];
+        layer(images[1],kit.helm,.19,look,kit.head,Math.round(hx-x0),Math.round(hy-y0));
         return cv;
     }
     function draw(g,x,y,h,d,f,load){
         if(!window.PPKroky||!state.char)return false;
-        const kit=outfit(),index=d*18+f;
+        const kit=outfit(),index=d*23+f;
         let cv=frames.get(index);
         if(!cv){
             const images=layers(load,kit);

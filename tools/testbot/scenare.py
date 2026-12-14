@@ -1,4 +1,5 @@
 """Scénáře pro Poslední přeživší. Každý scénář pracuje v novém prohlížečovém profilu."""
+import base64
 from functools import partial
 from pathlib import Path
 import re
@@ -612,6 +613,180 @@ async def crossing(c):
     await c.tap('[onclick="ve2ExitBtn()"]')
     await c.tap('[onclick*="confirm3DExit(true)"]')
     await p.wait_for_function("!window._explore3D && document.querySelector('#modal.show #modalContent')?.textContent.includes('Našel jsi východ')")
+    await c.audit()
+
+
+
+async def collapse(c):
+    await prepare(c)
+    p=c.page
+    c.step("Minutí před prvním tahem, sudy a okolní kryt")
+    await p.evaluate("""()=>{
+        state.diceHelpSeen=1;
+        state.world.currentLocation='forest_edge';
+        state.equipped.weapon={...ITEMS.find(i=>i.id==='rifle')};
+        addAmmo('556',40);
+        window.__counts={actor:0,animated:0};
+        const draw=PPTvorove.combat;
+        PPTvorove.combat=function(...a){
+            const ready=draw(...a);
+            if(ready){__counts.actor++;if(a[5].moving)__counts.animated++;}
+            return ready;
+        };
+        show3DExploration();
+    }""")
+    await p.wait_for_function("window._explore3D?.les && PPLes.point(_explore3D,_explore3D.ve2.hero)")
+    await p.evaluate("""()=>{
+        const E=_explore3D;
+        E.enemies.slice(1).forEach(e=>e.alive=false);
+        const a=E.enemies[0];
+        Object.assign(a,{enemyId:'rat',name:'Krysa',cell:{x:7,y:15}});
+        const open=PPLes.opening;
+        PPLes.opening=cs=>{
+            const t=cs.units.find(a=>a.team==='enemy'),u=cs.units.find(a=>a.isPlayer);
+            t.hp=t.maxHp=1000;
+            cs.combatModifier=null;
+            window.__before=cs.terrain[14][8].blocked && PPLes.cover(cs,t,{x:8,y:13});
+            const miss=manualMissChance;
+            try{
+                manualMissChance=()=>1;
+                return open(cs);
+            }finally{
+                manualMissChance=miss;
+                window.__after=t.hp===1000&&!cs.terrain[14][8].blocked&&!PPLes.cover(cs,t,{x:8,y:13});
+            }
+        };
+        ve2Kick();
+    }""")
+    xy=await p.evaluate("""()=>{
+        const E=_explore3D,b=document.querySelector('#ve2c').getBoundingClientRect(),t=PPLes.point(E,E.enemies[0].cell);
+        return [b.x+t.x,b.y+t.y-20*t.z];
+    }""")
+    await p.touchscreen.tap(*xy)
+    await c.tap('#lesFire')
+    await p.wait_for_function("window.combatState?.les && _explore3D.enemies[0].opened && __counts.actor>0")
+    await c.check("Krysa bez zásahu, sudy za ní vybuchly a přestaly krýt cíl",
+        """__before && __after && combatState.les.damage.marks.some(a=>a.x===8&&a.y===14)
+         && _explore3D.les.damage===combatState.les.damage""")
+    await p.wait_for_function("combatState.selectedUnit?.isPlayer&&!combatState._turnLocked")
+    await c.check("Kouř odkloní i útok protivníka určený typem výbavy bez příznaku střelce", """()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer),foe=cs.units.find(a=>a.team==='enemy');
+        const t={...foe,isRanged:false,weapon:'Pistole',smokeBlind:1,x:7,y:13};
+        const original=PPSkody.miss,hp=u.hp;
+        let missed=0;
+        try{
+            PPSkody.miss=(owner,a,b,ranged)=>{if(owner===cs&&a===t&&b===u&&ranged)missed++;};
+            performCombatAttack(t,u);
+        }finally{PPSkody.miss=original;}
+        return missed===1&&u.hp===hp;
+    }""")
+    await c.check("Na malém bojišti se kryt rozpadne až po druhé ráně a zvláštní terén zůstane", """()=>{
+        const terrain=Array.from({length:5},()=>Array.from({length:5},()=>({type:'empty'})));
+        terrain[2][3]={type:'wall',blocked:true};
+        terrain[2][4]={type:'wall',blocked:true,indestructible:true};
+        const cs={terrain,units:[],log:[]},a={x:0,y:2},t={x:2,y:2};
+        PPSkody.miss(cs,a,t,true);
+        const first=terrain[2][3].blocked&&terrain[2][3].chipped;
+        PPSkody.miss(cs,a,t,true);PPSkody.blast(cs,t);
+        return first&&!terrain[2][3].blocked&&terrain[2][3].debris===16&&terrain[2][4].blocked;
+    }""")
+    c.step("Výbuch vedle vraku, kontrola vícepolíčkových kolizí a stěn domku")
+    await c.check("Selhání nic nezničí, úspěšný hod uvolní i okraj vraku a správně odečte položky", """async()=>{
+        const cs=combatState,t=cs.units.find(a=>a.team==='enemy'),u=cs.selectedUnit;
+        const before=cs.terrain[15][9].blocked&&cs.terrain[16][10].blocked;
+        const item={id:'grenade',name:'Granát',count:2};
+        const roll=diceRoll,random=Math.random,orig=state.char.classId,ap=u.actionsLeft;
+        state.inv=state.inv.filter(i=>i.id!=='grenade');state.inv.push(item);
+        try{
+            state.char.classId='survivor';
+            u.actionsLeft=3;
+            const prev=JSON.stringify(cs.les.damage);
+            diceRoll=async()=>({fumble:true,success:false,d:1});
+            await throwGrenade(item.id);
+            if(item.count!==1||prev!==JSON.stringify(cs.les.damage)||u.actionsLeft!==2)return false;
+            diceRoll=async()=>({success:true,d:15});
+            Math.random=()=>.51;
+            await throwGrenade(item.id);
+            if(state.inv.includes(item)||u.actionsLeft!==1||t.hp>=1000)return false;
+        }finally{
+            diceRoll=roll;Math.random=random;state.char.classId=orig;u.actionsLeft=ap;
+        }
+        const hp=cs.units.map(u=>u.hp).join(','),once=JSON.stringify(cs.les.damage);
+        return before&&!PPSkody.blast(cs,t)&&once===JSON.stringify(cs.les.damage)
+            &&hp===cs.units.map(u=>u.hp).join(',')&&[[9,15],[9,16],[9,14],[10,16]].every(([x,y])=>!cs.terrain[y][x].blocked);
+    }""")
+    await c.check("Výbuch v interiéru neotevřel obvodové stěny ani nezničil skříň", """()=>{
+        const cs=combatState;
+        const wall=()=>cs.terrain.slice(8,13).flatMap(r=>r.slice(3,8).map(t=>!!t.blocked)).join(',');
+        const before=wall(),loot=JSON.stringify(cs.les.loot);
+        PPSkody.blast(cs,{x:5,y:10},1);
+        return before.includes('true')&&wall()===before&&JSON.stringify(cs.les.loot)===loot;
+    }""")
+    await p.wait_for_timeout(650)
+    await reload_save(c)
+    await p.wait_for_function("window.combatState?.les && document.querySelector('#cv2c') && window._explore3D?.les")
+    await c.check("Obnovený boj ponechal trosky, uvolněnou cestu i jednu odečtenou ránu", """()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer);
+        const o=PPLes.scenery(cs).targets;
+        return o.some(a=>a.i===7&&a.gone)&&o.some(a=>a.i===6&&a.gone)
+            &&!cs.terrain[16][10].blocked&&cs.les.damage.marks.length===3&&getAmmoCount('556')+u.magazine===39;
+    }""")
+    await p.evaluate("endCombat();closeModal()")
+    await p.wait_for_function("!!document.querySelector('#modal.show #ve2c') && !window.combatState")
+    await c.check("Výprava používá po návratu stejnou zničenou překážku",
+        "_explore3D.les.damage.marks.length===3 && PPLes.scenery(_explore3D).targets.some(a=>a.i===7&&a.gone)")
+    await c.audit()
+
+
+async def actor_atlas(c):
+    await prepare(c)
+    p=c.page
+    c.step("Ověření atlasů pro všechny běžné protivníky a společníky")
+    await c.check("Každý druh má vlastní přiřazení", """()=>{
+        const names=[...ENEMIES.map(e=>e.id),...CV2_COMP_ART,...raidArtIds,...COMPANIONS.map(e=>e.id)];
+        return names.every(n=>PPTvorove.model(n));
+    }""")
+    # file:// má neprůhledný původ. Lokální snímky čteme jako data URL,
+    # jinak Chromium zakáže čtení pixelů na plátně.
+    if p.url.startswith('file:'):
+        def sprite(name):
+            if not re.fullmatch(r'[a-z]+',name):
+                raise ValueError(name)
+            content=(c.run.asset_root/"rez"/("les-tvor-"+name+".webp")).read_bytes()
+            return "data:image/webp;base64,"+base64.b64encode(content).decode('ascii')
+        await p.expose_function("__sprite",sprite)
+    results=await p.evaluate("""async()=>{
+        const names=[...new Set([...ENEMIES.map(e=>e.id),...CV2_COMP_ART,...raidArtIds].map(n=>PPTvorove.model(n).name)
+            .concat(PPMestoPlan.create().people.map(PPTvorove.resident)))];
+        const c=document.createElement('canvas');
+        c.width=c.height=64;
+        const g=c.getContext('2d',{willReadFrequently:true});
+        const failures=[];
+        for(const name of names){
+            const img=new Image();
+            img.src=window.__sprite?await __sprite(name):'rez/les-tvor-'+name+'.webp?v=1';
+            await img.decode();
+            if(img.naturalWidth!==2560||img.naturalHeight!==640)failures.push(name);
+            const hashes=new Set();
+            for(let d=0;d<5;d++)for(let f=0;f<20;f++){
+                g.clearRect(0,0,64,64);g.drawImage(img,f*128,d*128,128,128,0,0,64,64);
+                const data=g.getImageData(0,0,64,64).data;
+                let visible=0,hash=0;
+                for(let j=3;j<data.length;j+=4){
+                    if(data[j]>28)visible++;
+                    hash=Math.imul(hash^data[j],16777619);
+                }
+                if(visible<45)failures.push([name,d,f]);
+                hashes.add(hash);
+            }
+            if(hashes.size<13)failures.push([name,hashes.size]);
+        }
+        const img=new Image();img.src='rez/les-ruiny.webp?v=1';await img.decode();
+        return [names.length,failures,img.naturalWidth,img.naturalHeight];
+    }""")
+    if results[1]:raise AssertionError(str(results[1][:10]))
+    await c.check("Každý atlas má viditelné snímky a různé fáze, zástavba má plné rozlišení",
+                  str(results[0]>=36 and results[2:]==[1920,2160]).lower())
     await c.audit()
 
 
@@ -1708,6 +1883,7 @@ async def field_hp(c):
 
 def scenarios():
     tests={
+        "svet-skody":collapse, "svet-postavy":actor_atlas,
         "svet-prechod":crossing, "svet-obnova":resume_field, "svet-mapy":world_maps, "svet-chuze":walk, "svet-vybava":clothes,
         "svet-stribro":partial(first_shot,amount=5,silver=True),
         "svet-vystrel":first_shot, "svet-luk":partial(first_shot,weapon="bow",kill=True),

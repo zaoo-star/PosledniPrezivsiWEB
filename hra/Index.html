@@ -3774,14 +3774,17 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
     <script defer src="rez/kostky.js?v=hod1"></script>
     <link rel="stylesheet" href="rez/taktika.css?v=boj1">
     <script defer src="rez/taktika.js?v=les1"></script>
-    <script defer src="rez/kroky.js?v=1"></script>
-    <script defer src="rez/satna.js?v=1"></script>
-    <script src="rez/popel.js?v=1"></script>
-    <script src="rez/les.js?v=popel1"></script>
+    <script defer src="rez/kroky.js?v=3"></script>
+    <script defer src="rez/satna.js?v=3"></script>
+    <script src="rez/popel.js?v=3"></script>
+    <script defer src="rez/dlane.js?v=1"></script>
+    <script src="rez/tvorove.js?v=1"></script>
+    <script src="rez/skody.js?v=1"></script>
+    <script src="rez/les.js?v=ruiny1"></script>
     <link rel="stylesheet" href="rez/mesto.css?v=1">
     <script defer src="rez/mesto-plan.js?v=1"></script>
-    <script defer src="rez/mesto-grafika.js?v=2"></script>
-    <script defer src="rez/mesto.js?v=1"></script>
+    <script defer src="rez/mesto-grafika.js?v=ruiny1"></script>
+    <script defer src="rez/mesto.js?v=ruiny1"></script>
     <link rel="stylesheet" href="rez/les.css?v=popel2">
     <link rel="stylesheet" href="rez/pruvodce.css?v=1">
     <script defer src="rez/pruvodce.js?v=1"></script>
@@ -95686,6 +95689,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     // 💥 MEGA BOMBA — 100 damage všem nepřátelům
                     if (state.combatBonuses.megaBomb > 0) {
                         const bombDmg = state.combatBonuses.megaBomb;
+                        PPSkody.blast(cs,target,3);
                         allEnemies.forEach(e => {
                             e.hp = Math.max(0, e.hp - bombDmg);
                             if (e.hp <= 0) e.alive = false;
@@ -95708,6 +95712,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     if (state.combatBonuses.radBurst) {
                         const rb = state.combatBonuses.radBurst;
                         const rbDmg = rb.damage || 35;
+                        PPSkody.blast(cs,target);
                         allEnemies.forEach(e => {
                             e.hp = Math.max(0, e.hp - rbDmg);
                             if (e.hp <= 0) e.alive = false;
@@ -95720,7 +95725,8 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             
             // [FIX v3.9.84] Bug reportoval Jano Valalík - melee jednotky mohly útočit ranged DMG
             // [FIX v3.9.86] Lepší detekce ranged - jen ammoType + name fallback
-            // Range check: melee jednotky nemohou útočit když je cíl dál než 1 pole
+            // Dosah a dopad mimo cíl používají stejný typ útoku.
+            let attackAtRange=false;
             if (typeof attacker.x === 'number' && typeof target.x === 'number') {
                 const dist = cv2Distance(target,attacker);
                 
@@ -95728,51 +95734,28 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 const _rangedWeaponList = ['pistole', 'Pistole', 'laser', 'laserové dělo', 'Útočná puška', 'puška',
                     'Raketomet', 'Plamenomet/Pila', 'Odstřelovačka', 'Gauss/Plasma', 'Brokovnice', 'brokovnice',
                     'Kuše', 'kuše', 'Luk', 'luk', 'elektřina', 'radioaktivní plameny', 'dech zkázy'];
-                let _isRangedAttacker = false;
                 if (attacker.isPlayer || attacker.isCompanion) {
                     // [FIX v3.9.99] Použij sjednocený helper - dříve byly 2 různé implementace s chybou
-                    _isRangedAttacker = isUnitRanged(attacker);
+                    attackAtRange = isUnitRanged(attacker);
                 } else {
                     // Enemy: isRanged flag nebo zbraň v ranged listu
-                    _isRangedAttacker = attacker.isRanged === true || _rangedWeaponList.includes(attacker.weapon);
+                    attackAtRange = attacker.isRanged === true || _rangedWeaponList.includes(attacker.weapon);
                 }
                 
                 // Pokud je melee a vzdálenost > 1, blokuj útok
-                if (!_isRangedAttacker && dist > 1) {
+                if (!attackAtRange && dist > 1) {
                     console.warn(`⚠️ Range guard: ${attacker.name} (melee, isCompanion=${attacker.isCompanion}, hasEquipped=${!!attacker.equipped?.weapon}) nemůže útočit na ${target.name} ze vzdálenosti ${dist}`);
                     cs.log.push(`${attacker.name} je moc daleko na útok.`);
                     return;
                 }
             }
             
-            // 🎯 [VISUAL] Zobraz projektil/melee animaci útoku
-            // Ukládáme delay do cs._attackVisualDelay aby hit animace mohla počkat než kulka doletí
             cs._attackVisualDelay = 0;
-            try {
-                console.log(`⚔️ performCombatAttack: ${attacker.name} → ${target.name} | attacker.x=${attacker.x},${attacker.y} target.x=${target.x},${target.y}`);
-                if (typeof combatAttackVisual === 'function' && attacker.x !== undefined && target.x !== undefined) {
-                    // Zjisti zbraň útočníka (hráč = equipped, companion = companion.weapon, enemy = enemy definice)
-                    let attackerWeapon = null;
-                    if (attacker.isPlayer) {
-                        attackerWeapon = state.equipped?.weapon || null;
-                    } else if (attacker.isCompanion && attacker.companionId) {
-                        // [FIX v4.0.1] Companion weapon je v comp.equipped.weapon, ne comp.weapon
-                        // Bez tohoto fixu chyběly střelecké visuální efekty (projektil, muzzle flash)
-                        // pro companion s lukem/brokovnicí - vidíš jen melee animaci.
-                        const comp = state.companions?.find(c => c.uniqueId === attacker.companionId || c.id === attacker.companionId);
-                        attackerWeapon = comp?.equipped?.weapon || { name: attacker.weapon || comp?.weapon || '' };
-                    } else {
-                        // Enemy - má weapon string v definici
-                        attackerWeapon = { name: attacker.weapon || '', ammoType: attacker.ammoType };
-                    }
-                    console.log(`⚔️ Visual call: attacker isPlayer=${!!attacker.isPlayer} isCompanion=${!!attacker.isCompanion} weapon=${JSON.stringify(attackerWeapon)}`);
-                    cs._attackVisualDelay = combatAttackVisual(attacker, target, attackerWeapon) || 0;
-                    console.log(`⚔️ Visual delay = ${cs._attackVisualDelay}ms`);
-                } else {
-                    console.warn(`⚔️ Visual SKIPPED: combatAttackVisual=${typeof combatAttackVisual} attacker.x=${attacker.x} target.x=${target.x}`);
-                }
-            } catch (e) { console.warn('⚔️ Visual effect error:', e); }
-            
+            const missedScenery=()=>{
+                const w=getUnitWeapon(attacker);
+                PPSkody.miss(cs,attacker,target,attackAtRange,w?.special==='splash'||attacker.ammoType==='rocket'||attacker.weapon==='Raketomet');
+            };
+
             // Získej skill efekty cíle (pokud je společník)
             let targetSkillEffects = {};
             if (target.isCompanion && target.companionId) {
@@ -95946,17 +95929,17 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             
             // 💨 Smoke blind - ranged útočníci mají 0% zásah
             // [FIX] isRanged se u hráče nenastavuje jako flag — detekce přes weapon.ammoType
-            const attackerIsRanged = attacker.isRanged 
-                || (attacker.isPlayer && state.equipped?.weapon?.ammoType)
-                || (attacker.isCompanion && attacker.equipped?.weapon?.ammoType);
+            const attackerIsRanged = attackAtRange;
             if (attacker.smokeBlind && attacker.smokeBlind > 0 && attackerIsRanged) {
                 cs.log.push(`💨 ${attacker.name} nevidí přes kouřovou clonu — míjí!`);
+                missedScenery();
                 try { combatBubble(target.x, target.y, target.isPlayer ? 'playerDodge' : 'enemyMiss', null, target); } catch(e) {}
                 return;
             }
             
             if (dodgeChance > 0 && Math.random() < dodgeChance) {
                 cs.log.push(`${target.name} se vyhnul útoku. (${Math.round(dodgeChance * 100)}%)`);
+                missedScenery();
                 try { combatBubble(target.x, target.y, target.isPlayer ? 'playerDodge' : 'enemyMiss', null, target); } catch(e) {}
                 return;
             }
@@ -96376,12 +96359,40 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 if (state.abyss.activeModifiers.includes('fog') && (attacker.isPlayer || attacker.team === 'player')) {
                     if (Math.random() < 0.20) {
                         cs.log.push(`${attacker.name} minul v mlze.`);
+                        missedScenery();
                         target.hp -= 0; // No damage
                         return;
                     }
                 }
             }
             
+            // 🎯 [VISUAL] Zobraz projektil/melee animaci útoku
+            // Ukládáme delay do cs._attackVisualDelay aby hit animace mohla počkat než kulka doletí
+            try {
+                console.log(`⚔️ performCombatAttack: ${attacker.name} → ${target.name} | attacker.x=${attacker.x},${attacker.y} target.x=${target.x},${target.y}`);
+                if (typeof combatAttackVisual === 'function' && attacker.x !== undefined && target.x !== undefined) {
+                    // Zjisti zbraň útočníka (hráč = equipped, companion = companion.weapon, enemy = enemy definice)
+                    let attackerWeapon = null;
+                    if (attacker.isPlayer) {
+                        attackerWeapon = state.equipped?.weapon || null;
+                    } else if (attacker.isCompanion && attacker.companionId) {
+                        // [FIX v4.0.1] Companion weapon je v comp.equipped.weapon, ne comp.weapon
+                        // Bez tohoto fixu chyběly střelecké visuální efekty (projektil, muzzle flash)
+                        // pro companion s lukem/brokovnicí - vidíš jen melee animaci.
+                        const comp = state.companions?.find(c => c.uniqueId === attacker.companionId || c.id === attacker.companionId);
+                        attackerWeapon = comp?.equipped?.weapon || { name: attacker.weapon || comp?.weapon || '' };
+                    } else {
+                        // Enemy - má weapon string v definici
+                        attackerWeapon = { name: attacker.weapon || '', ammoType: attacker.ammoType };
+                    }
+                    console.log(`⚔️ Visual call: attacker isPlayer=${!!attacker.isPlayer} isCompanion=${!!attacker.isCompanion} weapon=${JSON.stringify(attackerWeapon)}`);
+                    cs._attackVisualDelay = combatAttackVisual(attacker, target, attackerWeapon) || 0;
+                    console.log(`⚔️ Visual delay = ${cs._attackVisualDelay}ms`);
+                } else {
+                    console.warn(`⚔️ Visual SKIPPED: combatAttackVisual=${typeof combatAttackVisual} attacker.x=${attacker.x} target.x=${target.x}`);
+                }
+            } catch (e) { console.warn('⚔️ Visual effect error:', e); }
+
             // 🐉 World Boss damage cap: max 3% z maxHp za CELÝ BOJ
             if ((target.isWorldBoss || target.isRaidBoss) && target._raidDamageCap > 0) {
                 const remaining = target._raidDamageCap - (target._raidDamageDealt || 0);
@@ -96715,6 +96726,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 
                 // 💣 Chain Explosion (demolitionist set)
                 if (setFxCombat.chainExplosion && state.equipped?.weapon?.ammoType === 'rocket' && Math.random() < (setFxCombat.boomImproved ? 0.60 : 0.25)) {
+                    PPSkody.blast(cs,target);
                     const nearbyExplosion = cs.units.filter(u => 
                         u.team === 'enemy' && u.alive && u.id !== target.id &&
                         cv2Distance(u,target) <= 1
@@ -96934,6 +96946,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 
                 // 💥 Splash AOE (raketomety, granátomety - special 'splash')
                 if (playerWeapon?.special === 'splash' && finalDamage > 0) {
+                    PPSkody.blast(cs,target);
                     const splashTargets = cs.units.filter(u => 
                         u.team === 'enemy' && u.alive && u !== target
                     );
@@ -97120,6 +97133,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     const compRef = state.companions?.find(c => c.uniqueId === attacker.companionId || c.id === attacker.companionId);
                     const compWeapon = compRef?.equipped?.weapon;
                     if (compWeapon?.special === 'splash') {
+                        PPSkody.blast(cs,target);
                         const splashTargets = (cs.units || []).filter(u => 
                             u.team === 'enemy' && u.alive && u !== target
                         );
@@ -97407,6 +97421,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             // 🛢️ Výbušný sud - exploduje při zásahu cíle na něm stojícího
             const _targetTerr = cs.terrain?.[target.y]?.[target.x];
             if (_targetTerr?.explode && damage > 0) {
+                PPSkody.blast(cs,target,1);
                 const explosionDmg = 8 + Math.floor(Math.random() * 8); // 8-15 DMG
                 cs.log.push(`EXPLOZE! ${_targetTerr.name}: ${explosionDmg} životů.`);
                 cs.units.filter(u => u.alive).forEach(u => {
@@ -98498,9 +98513,14 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             }
         }
         
-        // Stejná pravděpodobnost pro náhled i původní test zmatení při ručním útoku.
-        function manualMissChance(unit) {
-            return !unit.isCompanion && unit.confused > 0 ? 0.4 : 0;
+        // Náhled i vyhodnocení používají stejnou přesnost. Při prvním výstřelu zůstává
+        // výhoda překvapení, v běžném tahu v terénu platí také vlastnost výbavy.
+        function manualMissChance(unit,weapon=getUnitWeapon(unit)) {
+            const cs=window.combatState;
+            const confusion=!unit.isCompanion && unit.confused>0 ? .4 : 0;
+            if(!cs?.les||cs._openingStrike||!weapon?.ammoType||weapon.id==='chainsaw')return confusion;
+            const accuracy=weapon.accuracy;
+            return accuracy>0&&accuracy<1?Math.min(.95,confusion+1-accuracy):confusion;
         }
         function playerAttackTarget(target, tactic = '') {
             const cs = window.combatState;
@@ -98558,17 +98578,6 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 console.warn('⚔️ playerAttackTarget blocked - AI turn in progress');
                 cs._actionInProgress = false;
                 return;
-            }
-            
-            // 🔮 Zmatení hráče - 40% šance na minout (jako ve starém systému)
-            if (!cs._openingStrike && manualMissChance(unit)) {
-                if (Math.random() < manualMissChance(unit)) {
-                    cs.log.push(`Zmatený! Útok minul.`);
-                    useAction(unit,special?2:1);
-                    renderHeroesCombatUI();
-                    return;
-                }
-                cs.log.push(`Zmatený, ale útok prošel.`);
             }
             
             // Nano armor regenerace nyní v startNewRound() - aplikuje se každé kolo bez ohledu na akci
@@ -98725,8 +98734,12 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             }
             
             // Právě odečtený poslední kus stále patří tomuto útoku.
-            if(cs._openingStrike && Math.random()<manualMissChance(unit)){
-                cs.log.push('Zmatení • první výstřel minul.');
+            const usedWeapon=isCompanion?getUnitWeapon(unit):weapon;
+            const miss=manualMissChance(unit,usedWeapon);
+            if(miss>0&&Math.random()<miss){
+                cs.log.push(cs._openingStrike?'Zmatení • první výstřel minul.':unit.name+' míjí cíl.');
+                PPSkody.miss(cs,unit,target,!!usedWeapon?.ammoType&&usedWeapon.id!=='chainsaw',usedWeapon?.special==='splash');
+                if(!cs._openingStrike){useAction(unit,special?2:1);renderHeroesCombatUI();}
                 return;
             }
             // [FIX] Společníci NESPOTŘEBOVÁVAJÍ hráčovu munici
@@ -98846,6 +98859,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 
                 // Demolitionist: 12% šance na AoE (nerfed from 15%), 40% splash
                 if (state.char.classId === 'demolitionist' && Math.random() < 0.12) {
+                    PPSkody.blast(cs,target,1);
                     const nearbyEnemies = cs.units.filter(u => 
                         u.team === 'enemy' && u.alive && u.id !== target.id &&
                         cv2Distance(u,target) <= 1
@@ -99686,9 +99700,11 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     }
                 }
             }
+            if(isCompanion&&usedWeapon?.special==='splash'&&cappedDamage>0)PPSkody.blast(cs,target);
             // 💥 Splash AOE (raketomety, granátomety)
             // 🆕 [v6.3.1 BUG FIX] Pre-War Devastátor měl vždy 45% místo 60%
             if (!isCompanion && weapon?.special === 'splash' && (cappedDamage || finalDamage || damage) > 0) {
+                PPSkody.blast(cs,target);
                 const wId = weapon.id || '';
                 const splashPct = weapon.splashPct || 
                     (wId.includes('prewar_devastator') || wId === 'devastator' ? 0.60 : 0.45);
@@ -100365,6 +100381,11 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             
             // Targets: enemies + friendly fire (if backfire or natural AOE for flash/smoke)
             const enemies = cs.units.filter(u => u.team === 'enemy' && u.alive);
+            if(enemies.length&&!['flash_grenade','emp_grenade'].includes(item.id)){
+                const center=backfired?unit:enemies.find(e=>e===cv2FocusUnit(cs))||enemies[0];
+                _kcAttackAnim(unit,center,true);
+                PPSkody.blast(cs,center,_gRoll&&!_gRoll.success?1:2,unit);
+            }
             
             enemies.forEach(enemy => {
                 const category = getEnemyCategory(enemy);
@@ -100764,7 +100785,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 if (!a) { _cv2.anim.set(u, { fx: u.x, fy: u.y, x: u.x, y: u.y, t0: 0, dur: 0, sx: u.x, sy: u.y, hp: u.hp, alive: u.alive }); continue; }
                 if (a.x !== u.x || a.y !== u.y) {
                     const d = Math.max(Math.abs(u.x - a.fx), Math.abs(u.y - a.fy));
-                    a.sx = a.fx; a.sy = a.fy; a.x = u.x; a.y = u.y; a.t0 = now; a.dur = fieldArt.eco() ? 0 : cs.les && u.isPlayer ? 365 : Math.min(580, 150 + d * 115);
+                    a.sx = a.fx; a.sy = a.fy; a.x = u.x; a.y = u.y; a.t0 = now; a.dur = fieldArt.eco() ? 0 : cs.les ? Math.min(570, 275 + d * 90) : Math.min(580, 150 + d * 115);
                 }
                 if (u.hp < a.hp - 0.5) { _cv2.floats.push({ u, txt: '−' + Math.round(a.hp - u.hp), col: '#ffb08d', t0: now }); a.hitT = now; }
                 else if (u.hp > a.hp + 0.5 && u.alive) _cv2.floats.push({ u, txt: '+' + Math.round(u.hp - a.hp), col: '#9dff8a', t0: now });
@@ -100838,19 +100859,21 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                     g.restore();
                 }
             }
+            PPSkody.ground(g,G,cs);
             window.PPTactics?.draw(g,G,cs);
             if (myTurn) cv2RouteArt(g,G,cs);
             // 2) jednotky (od zadu dopředu)
             const pos = u => {
                 const a = _cv2.anim.get(u);
                 if (!a) return { fx: u.x, fy: u.y, moving: false };
-                if (a.dur && now < a.t0 + a.dur) { const k = (now - a.t0) / a.dur, e = cs.les && u.isPlayer ? k : k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; a.fx = a.sx + (a.x - a.sx) * e; a.fy = a.sy + (a.y - a.sy) * e; return { fx: a.fx, fy: a.fy, moving: true, k }; }
+                if (a.dur && now < a.t0 + a.dur) { const k = (now - a.t0) / a.dur, e = cs.les ? k : k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; a.fx = a.sx + (a.x - a.sx) * e; a.fy = a.sy + (a.y - a.sy) * e; return { fx: a.fx, fy: a.fy, moving: true, k }; }
                 a.fx = a.x; a.fy = a.y; a.dur = 0; return { fx: a.x, fy: a.y, moving: false };
             };
             const list = cs.units.filter(u => u.alive).map(u => ({ u, p: pos(u) }));
             for (const d of _cv2.dying) list.push({ u: d.u, p: { fx: d.fx, fy: d.fy }, dying: d });
             list.sort((a, b) => a.p.fy - b.p.fy);
             for (const it of list) _cv2Actor(g, G, cs, it, now, cur);
+            PPSkody.draw(g,G,cs,now);
             if (!document.getElementById('cv2focus')) drawGuardianStatus(g,cs,W,H);
             const watched = cv2FocusUnit(cs);
             if (watched && !cs._cv2Wait) {
@@ -100909,7 +100932,7 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
             const a = _cv2.anim.get(u);
             const hitK = a?.hitT ? (now - a.hitT) / 380 : 9;
             const ox = hitK < 1 ? Math.sin(hitK * 14) * 4 * (1 - hitK) : 0;
-            if ((cs.les || u.isPlayer) && a?.strike && !fieldArt.eco()) {
+            if (a?.strike && !fieldArt.eco()) {
                 const k=(now-a.strike.t)/360;
                 if (k>=0 && k<1) {
                     const dst=G.center(a.strike.x,a.strike.y),dx=dst.x-c.x,dy=dst.y-c.y;
@@ -100918,17 +100941,16 @@ Bez uvozovek. 3. osoba.`, 'status', `status_${npcId}_${_c.tod}_${Math.floor((_c.
                 }
             }
             g.translate(c.x + ox, footY); if (rot) g.rotate(rot);
-            let key = _cv2SpriteKey(u);
+            const key = _cv2SpriteKey(u);
             const directional = u.isPlayer && !!window.PPLes;
-            if (!directional && it.p.moving && !fieldArt.eco()) {
+            if (!directional && !window.PPTvorove?.known(u) && it.p.moving && !fieldArt.eco()) {
                 const phase=it.p.k*Math.PI*2;
-                if (u.isPlayer) key='figurka'+(it.p.k<.5 ? 1 : 2);
                 g.translate(0,-Math.abs(Math.sin(phase))*h*.055);
                 g.rotate(Math.sin(phase)*.045);
             }
             const im = key ? _cv2Img(key) : null;
             g.shadowColor = 'rgba(8,5,1,0.65)'; g.shadowBlur = document.body.classList.contains('pa-eco') ? 0 : 5; g.shadowOffsetX = 3;
-            if (directional && PPLes.actor(g,G,cs,u,a,it.p,now,h)) {
+            if (directional ? PPLes.actor(g,G,cs,u,a,it.p,now,h) : window.PPTvorove?.combat(g,G,cs,u,a,it.p,now,h)) {
                 // Průzkum i boj používají stejný model a fáze kroku.
             } else if (im) {
                 if (u.team === 'enemy' && (u.x < cs.units.find(p => p.isPlayer)?.x)) { g.scale(-1, 1); } // otoč k hráči
@@ -102501,7 +102523,7 @@ body.pa-theme #paOverlay{display:block}
             return g.querySelectorAll('[style*="aspect-ratio"]')[y * COMBAT_GRID.cols + x] || null;
         }
         function _kcAttackAnim(a, t, ranged) {
-            if ((window.combatState?.les || (a?.isPlayer && cv2On())) && a && t) {
+            if ((window.combatState?.les || cv2On()) && a && t) {
                 const anim=_cv2.anim.get(a);
                 if (anim) { anim.strike={x:t.x,y:t.y,t:performance.now(),ranged}; _cv2Kick(410); }
                 return;

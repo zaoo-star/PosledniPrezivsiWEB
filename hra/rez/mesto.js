@@ -104,8 +104,11 @@ window.PPMesto=(()=>{
         sheet(m,p.name,'<div class="bc-talk">'+(people?'<canvas width="86" height="91"></canvas>':'')+
             '<p>'+intro+'</p></div><div class="bc-options">'+actions+'</div>',people?p.role:district(p));
         if(people){
-            const img=PPLes.art.load('les-obcane');
-            if(img)m.panel.querySelector('canvas').getContext('2d').drawImage(img,23,p.style*600+8,54,57,0,0,86,91);
+            const g=m.panel.querySelector('canvas').getContext('2d');
+            if(!PPTvorove.portrait(g,p)){
+                const img=PPLes.art.load('les-obcane');
+                if(img)g.drawImage(img,23,p.style*600+8,54,57,0,0,86,91);
+            }
         }
     }
     function command(m,{cmd,go:id}){
@@ -202,6 +205,7 @@ window.PPMesto=(()=>{
         const p=m.people.find(q=>!q.greeted&&distance(m.hero.cell,q.cell)<=2);
         if(!p)return;
         p.greeted=true;m.nextCall=now+6200;
+        if(!p.to){p.wait=Math.max(p.wait,1040);p.dir=PPLes.art.facing(p,m.hero,p.dir);}
         m.call={p,text:calls[p.id],until:now+2100};
     }
     function update(m,dt){
@@ -244,7 +248,7 @@ window.PPMesto=(()=>{
         if(m.paused){m.paused=false;size(m,false);}
         if(now>m.expire&&m.toast.textContent)m.toast.textContent='';
         if(!m.mode||m.mode==='dialog')update(m,Math.min(elapsed,80));
-        const name=district(m.hero.cell);
+        const name=district(m.mode==='dialog'&&m.person&&!m.person.route?m.person:m.hero.cell);
         if(name!==m.place){m.$('#bcDistrict').textContent=name;m.place=name;}
         const hh=[state.time.hours,state.time.mins].map(x=>String(x).padStart(2,'0')).join(':');
         if(m.hour!==hh){m.hour=hh;m.$('time').textContent=hh;}
