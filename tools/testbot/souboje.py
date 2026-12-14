@@ -305,6 +305,17 @@ async def turn(c, used, rng):
         if mv:
             used.add("pohyb")
             await cell(c, *mv)
+            # Když hra varuje před vstupem, potvrď jen stejný krok aktivního hráče.
+            confirm=await p.evaluate("""([x,y])=>{
+                const cs=window.combatState;
+                if (!cs?.selectedUnit?.isPlayer || cs.selectedAction!=='move' ||
+                    !document.getElementById('cv2c') || typeof cv2Detail!=='function') return false;
+                const m=cv2Detail(cs).path?.[0];
+                return m?.x===x && m?.y===y && cv2Risk(cs.terrain?.[y]?.[x]) && cv2CanAct(cs);
+            }""",mv)
+            if confirm:
+                used.add("potvrzení nebezpečí")
+                await cell(c, *mv)
             return
     if await button(c, "Konec tahu"):
         used.add("konec tahu")
