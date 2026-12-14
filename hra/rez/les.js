@@ -304,8 +304,9 @@ window.PPLes = (() => {
         }
         for(const p of props){
             const q=p.cell;
-            if((typeof p.i!=='number'&&!PPTeren.labels[p.i])||q.x<1||q.y<1||q.x>=cols-1||q.y>=rows-1||
-                walls.has(id(q))||inner(q)||atGate(q)||[13,14,15,18,22].includes(p.i))continue;
+            if(!valid(q)||walls.has(id(q))||inner(q)||atGate(q))continue;
+            // Původní uložené boje mají na hranici pevnou kulisu.
+            if(revision<4&&(q.x<1||q.y<1||q.x>=cols-1||q.y>=rows-1||[13,14,15,18,22].includes(p.i)))continue;
             p.key='p'+id(q)+'i'+p.i;
             objects.push({...q,i:p.i,p,key:p.key,origin:id(q)});
         }
@@ -352,7 +353,7 @@ window.PPLes = (() => {
         function remove(cs,o){
             o.gone=o.p.gone=true;
             for(const q of footprint(o)){
-                if(o.i===11||walls.has(id(q))||props.some(a=>!a.gone&&a.i!==11&&eq(a.cell,q)))continue;
+                if(q.x===0||q.x===cols-1||o.i===11||walls.has(id(q))||props.some(a=>!a.gone&&a.i!==11&&eq(a.cell,q)))continue;
                 blocked.delete(id(q));obscured.delete(id(q));
                 if(cs?.terrain?.[q.y]?.[q.x]&&!cs.les.away?.some(a=>eq(q,a.cell)))cs.terrain[q.y][q.x]=surface(q);
             }
@@ -382,6 +383,7 @@ window.PPLes = (() => {
                 damage.objects[o.key]=value;
             }
             for(const m of saved.marks||[])if(m&&valid(m)&&!solid(m)&&!atGate(m)&&!inner(m))changeGround(cs,m,m.level||1);
+            if(Array.isArray(saved.dents))damage.dents=saved.dents.filter(m=>m&&valid(m)&&Number.isFinite(m.seed)).slice(-64);
             if(Array.isArray(saved.trosky)&&saved.trosky.length){
                 damage.trosky=saved.trosky.slice(-64);dynamics();
             }
@@ -389,8 +391,12 @@ window.PPLes = (() => {
         }
         function scenery(cs){
             cs.les.damage=damage;
-            return {targets:objects,dist,clear,valid,
-                wallAt:(G,p,u)=>PPDomy.pick(houses,G,p,u,clear,dist),point:p=>{
+            const boxes=(cs.ve2?cs.lootItems:cs.les.loot||[]).flatMap((box,n)=>box.collected?[]:[
+                {...box.cell,box,i:19,key:'box'+(box.source??n)}
+            ]);
+            return {targets:objects,boxes,dist,clear,valid,
+                nudge:p=>physics?.impulse(...worldPoint(p),1.35,1.43),
+                wallAt:(G,p,u)=>PPDomy.pick(houses,G,p,u,clear,dist,true),point:p=>{
                 const v=pos(p);return {x:v.x,y:v.y*1.84};
             },shake(p,radius){
                 if(!valid(p))return;
@@ -404,6 +410,16 @@ window.PPLes = (() => {
                 if(o.gone)return false;
                 const sim=dynamics();
                 geometryDirty=true;
+                if(o.box){
+                    if(o.box.collected)return false;
+                    o.box.collected=o.box.destroyed=o.gone=true;
+                    const entry=cs.les.trip?.boxes?.[o.box.source];
+                    if(entry)entry.collected=entry.destroyed=true;
+                    if(cs.ve2)cs.lootRemaining=Math.max(0,cs.lootRemaining-1);
+                    session(cs.les).radar=null;
+                    sim?.prop({...pos(o),i:19,s:.7},false,blast);
+                    return true;
+                }
                 if(o.wall){
                     const h=houses[o.wall.house],m=h.model;
                     const intact=m.walls.filter(w=>w.level!==2),first=!m.gaps;
@@ -456,9 +472,7 @@ window.PPLes = (() => {
             const w=state.equipped?.weapon;
             if(!w?.ammoType||w.id==='chainsaw')return null;
             const a=E.ve2.hero,b=e.cell,n=dist(a,b),ammo=getAmmoCount(w.ammoType);
-            const reach=typeof w.range==='number'&&w.range>1?w.range:
-                w.range==='long'||/sniper|gauss/.test(w.id)?9:
-                /shell|fuel/.test(w.ammoType)?4:/9mm|arrow/.test(w.ammoType)?6:7;
+            const reach=PPLes.reach(w);
             let reason='';
             if(!e.alive||e.opened)reason='První výstřel už není dostupný';
             else if(ammo<1)reason='Chybí munice';
@@ -481,11 +495,24 @@ window.PPLes = (() => {
             }
             return true;
         }
-        function cancel(E){
+        function freeMode(s,on){
+            s.free=on;
+            if(!on)s.ground=null;
+            const b=s.freeButton;
+            if(!b)return;
+            const root=b.closest('#cv2');
+            if(!root)return;
+            root.classList.toggle('les-fighting',on);
+            root.querySelector('h1').textContent=on?'BOJOVÝ MÓD':'PRŮZKUM';
+            PPOkoli.weaponButton(b,on);
+            const status=root.querySelector('.cv2-state strong');
+            if(status)status.textContent=on?PPOkoli.ammoText():'';
+        }
+        function cancel(E,keep=false){
             if(!E?.les)return;
             const s=session(E.les);
             if(s.beforeAim){Object.assign(s,s.beforeAim);s.beforeAim=null;}
-            PPOkoli.discard(E);s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;s.work=null;
+            freeMode(s,keep&&s.free);PPOkoli.discard(E);s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;s.work=null;
             const panel=document.getElementById('ve2choice');
             if(panel){panel.replaceChildren();panel.classList.remove('les-aim','ok-trip','les-work');}
             ve2Kick();
@@ -500,11 +527,12 @@ window.PPLes = (() => {
             v.facing=facing(pos(v.hero),pos(e.cell),v.facing);
             o.classList.add('les-aim');
             const nearby=group(E,e).length;
+            const down=s.free&&s.ground;
             const seek=check.reason&&check.ammo>0&&!e.opened&&e.alive;
             o.innerHTML='<div><b>'+_cv2Esc(e.name)+(nearby?'  +'+nearby:'')+'</b><span>'+check.n+' / '+check.reach+' polí</span></div>'+
                 '<small>'+_cv2Esc(check.weapon)+' · Munice '+check.ammo+(check.reason?' · '+check.reason:' · 1 rána před prvním tahem')+'</small>'+
                 '<div><button id="lesFire" '+(check.reason?'disabled':'')+'>Vystřelit</button>'+
-                '<button id="lesApproach">'+(seek?'Na dosah':'Jít do boje')+'</button><button id="lesCancel">Zrušit</button></div>';
+                '<button id="lesApproach">'+(down?'Na zem':seek?'Na dosah':'Jít do boje')+'</button><button id="lesCancel">Zrušit</button></div>';
             // Z mapy lze vybrat i cíl za krajem obrazu. Oba konce záměrné čáry
             // se musí vejít nad volby, především při držení telefonu na šířku.
             if(s.G&&!check.reason){
@@ -520,9 +548,13 @@ window.PPLes = (() => {
                     s.auto=false;s.cx=(a.x+b.x)/2;s.cy=(a.y+b.y)/2-36+(h-room)/(2*Math.max(fit,.42));
                 }
             }
-            o.querySelector('#lesCancel').onclick=()=>{cancel(E);ve2Hint('Vyber další cíl');};
+            o.querySelector('#lesCancel').onclick=()=>{cancel(E,true);ve2Hint('Vyber další cíl');};
             o.querySelector('#lesApproach').onclick=()=>{
                 if(s.aim!==e||window._explore3D!==E||v.busy||!E.running||E.inCombat)return;
+                if(down){
+                    cancel(E,true);
+                    return PPOkoli.explore(E,s,PPOkoli.floor(down));
+                }
                 cancel(E);
                 if(!seek)return go(E,e.cell,null,e);
                 // Zastavit na prvním volném místě s výhledem, bez spuštění boje či výstřelu.
@@ -696,9 +728,21 @@ window.PPLes = (() => {
         }
         function interact(E,p,screen){
             if(!E.running||E.ve2.busy||E.inCombat||E._diceBusy||window.combatState)return;
-            cancel(E);
+            const free=session(E.les).free;
+            cancel(E,true);
             const loot=E.lootItems.find(o=>!o.collected&&eq(p,o.cell));
             const foe=E.enemies.find(e=>e.alive&&eq(p,e.cell));
+            if(free&&screen){
+                const s=session(E.les);
+                if(!PPOkoli.canShoot(state.equipped?.weapon))return ve2Hint('Vyber ve výbavě zbraň na dálku');
+                const G=s.G,ground=G.hit(screen.x,screen.y);
+                s.ground=ground;
+                if(foe)return choose(E,foe);
+                const target=loot?scenery(E).boxes.find(a=>a.box===loot):PPOkoli.pick(E,G,screen.x,screen.y,true);
+                const o=target||PPOkoli.floor(ground);
+                if(!o||!PPOkoli.explore(E,s,o,ground))ve2Hint('Vyber cíl uvnitř mapy');
+                return;
+            }
             const flagged=screen&&PPOkoli.hazardAt(E,session(E.les).G,screen.x,screen.y);
             if(flagged&&PPOkoli.explore(E,session(E.les),flagged))return;
             if(foe)return choose(E,foe);
@@ -769,11 +813,11 @@ window.PPLes = (() => {
                 }
                 if(s.waitFor){
                     const enemy=s.waitFor;s.waitFor=null;
-                    if(enemy.prop)PPOkoli.explore(E,s,enemy.prop);else choose(E,enemy);return;
+                    if(enemy.prop)PPOkoli.explore(E,s,enemy.prop,enemy.ground);else choose(E,enemy);return;
                 }
                 step(E,s,Math.max(w.t+w.duration,t-45),w.end);
             }
-            if(!s.walk&&!s.aim&&t>s.next&&E.running&&!v.busy){
+            if(!s.walk&&!s.aim&&!s.free&&t>s.next&&E.running&&!v.busy){
                 s.next=t+2350;
                 for(const [i,e] of E.enemies.entries()){
                     if(!e.alive)continue;
@@ -793,7 +837,7 @@ window.PPLes = (() => {
             const foes=[E._pendingEnemy,...(E._pendingGroup||[])];
             const away=E.enemies.filter(e=>e.alive&&!foes.includes(e));
             cs.gridW=cs.gridCols=cols;cs.gridH=cs.gridRows=rows;
-            cs.les={locationId:loc.id,revision,damage,loot:E.lootItems.filter(o=>!o.collected).map(o=>({kind:o.kind,cell:o.cell,art:o.art||null})),away:away.map(e=>({cell:e.cell,enemyId:e.enemyId,facing:e.facing}))};
+            cs.les={locationId:loc.id,revision,damage,loot:E.lootItems.flatMap((o,source)=>o.collected?[]:[{kind:o.kind,cell:o.cell,art:o.art||null,source}]),away:away.map(e=>({cell:e.cell,enemyId:e.enemyId,facing:e.facing}))};
             if(E===window._explore3D){
                 const v=E.ve2;
                 cs.les.trip={enemies:E.enemies,group:foes.map(e=>E.enemies.indexOf(e)),boxes:E.lootItems,
@@ -821,9 +865,9 @@ window.PPLes = (() => {
             if(approach.length)available.sort((a,b)=>rank(a)-rank(b));
             // Při přechodu z průzkumu nepovolat družinu rovnou do ohlášené exploze.
             if(E._openingObject){
-                const target=objects.find(o=>o.key===E._openingObject&&!o.gone);
+                const target=PPOkoli.resolve(E,E._openingObject);
                 if(target){
-                    const blast=PPSkody.plan(E,scenery(E),target,state.equipped?.weapon?.special==='splash'?2:1);
+                    const blast=PPSkody.plan(E,scenery(E),target,state.equipped?.weapon?.special==='splash'?2:1,true);
                     const risk=q=>Number(blast.cells.has(q.x+','+q.y));
                     available.sort((a,b)=>risk(a)-risk(b));
                 }
@@ -868,6 +912,7 @@ window.PPLes = (() => {
         }
         function finish(E){
             const s=session(E.les),v=E.ve2,units=s.units||[],player=units.find(u=>u.isPlayer);
+            E.lootRemaining=E.lootItems.filter(o=>!o.collected).length;
             if(E._wonEncounter){
                 if(player){v.hero=at(player.x,player.y);v.facing=player.facing??v.facing;}
                 const foes=units.filter(u=>u.team==='enemy');
@@ -972,14 +1017,14 @@ window.PPLes = (() => {
             const holdMs=380;
             let pressTime,pressed,pressView;
             function hold(p){
-                if(!cv.isConnected||drag||!E||!pressView||s.walk||window._explore3D!==E)return;
+                if(s.free||!cv.isConnected||drag||!E||!pressView||s.walk||window._explore3D!==E)return;
                 const cell=pressView.hit(p.x,p.y);
                 const direct=cell&&(pit(cell)||loose(cell)||objects.some(o=>!o.wall&&eq(o,cell)&&(!o.gone||PPTeren.heat(damage.fires[o.key]))));
                 const o=direct?cell:PPOkoli.pick(E,pressView,p.x,p.y,true);
                 if(o&&!o.wall&&work(E,s,at(o.x,o.y)))drag=cv.skipTap=true;
             }
             function inspect(){
-                if(!cv.isConnected||drag||window.combatState!==cs||!pressed)return;
+                if(PPOkoli.active(cs)||!cv.isConnected||drag||window.combatState!==cs||!pressed)return;
                 drag=cv.skipTap=true;
                 const foe=cs.units.find(u=>u.alive&&u.team==='enemy'&&eq(u,pressed));
                 if(foe)cv2Inspect(cs,foe);else if(cv2CanAct(cs))cv2PreviewPath(cs,pressed);
@@ -1014,6 +1059,20 @@ window.PPLes = (() => {
             focus.onclick=()=>{s.auto=true;s.z=1;kick();};
             cv.parentNode.appendChild(focus);
             if(E){
+                const b=s.freeButton=document.createElement('button');
+                b.type='button';b.id='lesAim';
+                const row=cv.closest('#cv2').querySelector('.cv2-act');
+                row.insertBefore(b,row.children[2]);
+                b.onclick=()=>{
+                    if(E!==window._explore3D||!E.running||E.ve2.busy||E.inCombat||E._diceBusy||window.combatState)return;
+                    const on=!s.free;
+                    cancel(E);
+                    if(!on)return ve2Hint('Klepni, kam jít • podrž objekt nebo jámu');
+                    _ensureWeaponProperties();
+                    s.goal=s.loot=s.foe=null;E.ve2.route=[];
+                    freeMode(s,true);
+                    ve2Hint(PPOkoli.canShoot(state.equipped?.weapon)?'Vyber postavu, předmět nebo zem':'Ve výbavě zvol zbraň na dálku');
+                };
                 cancel(E);
                 ve2Hint('Klepni, kam jít • podrž objekt nebo jámu');
             }
@@ -1158,6 +1217,7 @@ window.PPLes = (() => {
                 if(p.x<left-80||p.x>left+w/z+80||p.y<top-50||p.y>top+h/z+50)continue;
                 PPTeren.crater(g,m,zone,p.x,p.y,now,rain);
             }
+            PPSkody.dents(g,damage,pos);
             for(const item of props){
                 let prop=item;
                 if(item.slide){
@@ -1431,14 +1491,14 @@ window.PPLes = (() => {
             const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);
             const G=scene(g,w,h,t,E,null);
             PPOkoli.overlay(g,G,E,t,true);
-            if(!s.aim||s.aim.prop)PPOkoli.overlay(g,G,E,t);
+            if(!s.aim||s.aim.prop)PPOkoli.overlay(g,G,E,t,false,s.free);
             PPSkody.draw(g,G,E,t);
             radar(E,document.getElementById('ve2mini'));
             const moving=s.walk||s.shot||s.roofs.some(x=>x>0&&x<1)||E.enemies.some(e=>e.move&&t-e.move.t<670);
             if(moving)ve2Kick(90);
             else if(!s.timer)s.timer=setTimeout(()=>{
                 s.timer=null;
-                if(window._explore3D===E&&E.running&&!E.inCombat&&!s.aim)ve2Kick();
+                if(window._explore3D===E&&E.running&&!E.inCombat&&!s.aim&&!s.free)ve2Kick();
             },Math.max(120,Math.min(2300,s.next-t+30)));
         }
         function bind(E,cv){
@@ -1548,7 +1608,10 @@ window.PPLes = (() => {
         window._explore3D_returnAfterCombat=window._explore3D_combatStarted=true;
         setupExplore3DCombatHook();
     }
-    const api={dist,ready,actor,fight,terrain,opening,resume,art:{load,player,turn,facing,ruin}};
+    const reach=w=>typeof w.range==='number'&&w.range>1?w.range:
+                w.range==='long'||/sniper|gauss/.test(w.id)?9:
+                /shell|fuel/.test(w.ammoType)?4:/9mm|arrow/.test(w.ammoType)?6:7;
+    const api={dist,reach,ready,actor,fight,terrain,opening,resume,art:{load,player,turn,facing,ruin}};
     for(const action of ['init','bind','aim','cancel','draw','group','exit','point','radar','finish','bindFight','board','aiPath','cover','scenery']){
         api[action]=(owner,...args)=>forState(owner)[action](owner,...args);
     }

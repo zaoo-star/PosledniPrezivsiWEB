@@ -34,18 +34,19 @@ window.PPDomy=(()=>{
         });
     }
     // Obrys předního průčelí v projekci kamery. Vnitřek a políčka za otvorem zůstávají volná.
-    function pick(houses,G,point,u,clear,dist){
+    function pick(houses,G,point,u,clear,dist,whole=false){
         for(const h of houses){
             const m=h.model;
             if(!m||m.fallen||h.inside(u)||h.door.x===u.x&&h.door.y===u.y)continue;
             const a=G.point(h.centre.x,h.centre.y);
             const x=(point.x-a.x)/G.z*(h.flip?-1:1),y=(point.y-a.y)/G.z;
             const side=x<0?0:1,base=70-Math.abs(x)*.51;
-            if(Math.abs(x)>136||y>base+3||y<base-(m.model===3?137:86)||m.walls[side].level===2)continue;
-            if(side===1&&Math.abs(x-90)<23&&y>base-59)continue;
+            const roof=whole&&!m.gaps&&y<base-(m.model===3?137:86)&&y>-base-(m.model===3?164:132);
+            if(Math.abs(x)>136||y>base+3||!roof&&(y<base-(m.model===3?137:86)||m.walls[side].level===2))continue;
+            if(!whole&&side===1&&Math.abs(x-90)<23&&y>base-59)continue;
             let best=null,score=Infinity;
             for(const o of m.parts){
-                if(o.wall.side!==side||o.gone)continue;
+                if(!roof&&o.wall.side!==side||o.gone)continue;
                 const d=Math.abs(o.p.x-h.centre.x-x*(h.flip?-1:1))+dist(u,o)*10+(clear(u,o)?0:500);
                 if(d<score){best=o;score=d;}
             }

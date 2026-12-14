@@ -9,7 +9,8 @@ window.PPMesto=(()=>{
     const glyph={
         mapa:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17',
         lide:'M12 9a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21v-2a6 5 0 0 1 12 0v2 M16 5a4 4 0 0 1 0 8 M17 15q5 0 5 6',
-        stred:'M12 4a8 8 0 1 0 .1 0 M12 1v6 M12 17v6 M1 12h6 M17 12h6 M11 12h2',
+        mirit:'M12 4a8 8 0 1 0 .1 0 M12 1v6 M12 17v6 M1 12h6 M17 12h6 M10 12a2 2 0 1 0 .1 0',
+        stred:'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M12 5a7 7 0 1 0 .1 0 M9 15l3-7 3 7-3-1z',
         zpet:'M10 3H3v18h7 M9 12h13 M17 7l5 5-5 5',
         zavrit:'M5 5l14 14 M19 5L5 19'
     };
@@ -24,13 +25,14 @@ window.PPMesto=(()=>{
         root.innerHTML='<header><div><strong>BUČOVICE</strong><span id="bcDistrict"></span></div><time></time>'+
             '<button aria-label="Zavřít město" data-cmd="zpet">'+icon('zavrit')+'</button></header>'+
             '<div class="bc-view"><canvas aria-label="Ulice Bučovic"></canvas><div class="bc-toast" role="status"></div></div>'+
-            '<footer>'+button('mapa','Plán města')+button('lide','Lidé')+button('stred','Ke mně')+button('zpet','Odejít')+'</footer>'+
+            '<footer>'+button('mapa','Plán')+button('lide','Lidé')+button('mirit','Mířit')+button('stred','Ke mně')+button('zpet','Odejít')+'</footer>'+
             '<div class="bc-panel" hidden></div>';
         const $=q=>root.querySelector(q),canvas=$('canvas'),hero=m.hero;
         Object.assign(m,{root,$,canvas,g:canvas.getContext('2d',{alpha:false}),panel:$('.bc-panel'),toast:$('.bc-toast'),
             camera:{x:hero.x,y:hero.y-58},follow:true,since:0,z:1,targets:[],walk:false,tab:state.activeTab,
             signal:new AbortController(),person:null,opened:document.activeElement});
         PPMestoArt.init(m);
+        PPUlice.init(m,(text,ms)=>note(m,text,ms));
         document.body.appendChild(root);active=m;
         size(m,true);
         m.observer=new ResizeObserver(()=>size(m,false));m.observer.observe(canvas);
@@ -62,6 +64,7 @@ window.PPMesto=(()=>{
         m.toast.textContent=text;m.expire=performance.now()+ms;
     }
     function hide(m){
+        if(m.mode==='aim')PPUlice.cancel(m);
         m.panel.hidden=true;m.panel.replaceChildren();m.person=null;m.mode=null;
         if(!m.walk)m.target=null;
     }
@@ -73,11 +76,12 @@ window.PPMesto=(()=>{
     function browse(m,mode){
         hide(m);m.mode=mode;
         const persons=mode==='lide',list=persons?m.people:m.sites;
+        const repair=PPUlice.changed(m)?'<button data-cmd="obnova" class="bc-repair">Obnovit město</button>':'';
         const rows=list.map(o=>'<button data-go="'+o.id+'"><b>'+o.name+'</b><small>'+
             (persons?o.role+' · ':'')+district(o.cell||o)+'</small></button>').join('');
         sheet(m,persons?'Lidé v ulicích':'Plán města',
             (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas>')+
-            '<div class="bc-grid">'+rows+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
+            repair+'<div class="bc-grid">'+(rows||'V ulicích nikdo nezůstal.')+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
         if(!persons){
             const map=m.$('#bcMap');PPMestoArt.drawPlan(m,map);
             map.onclick=e=>{
@@ -85,7 +89,7 @@ window.PPMesto=(()=>{
                 const x=(680*(e.clientX-r.left)/r.width-340)*5,y=(360*(e.clientY-r.top)/r.height-20)*5;
                 const d=o=>Math.hypot(o.x-x,o.y-y);
                 const best=[...m.sites,...m.people].sort((a,b)=>d(a)-d(b))[0];
-                if(d(best)<75)go(m,best);else terrain(m,x,y);
+                if(best&&d(best)<75)go(m,best);else terrain(m,x,y);
             };
         }
     }
@@ -95,7 +99,7 @@ window.PPMesto=(()=>{
         const people=!!p.route;
         const service=people?p.service:p.action;
         const primary=people?(service==='rosa'?'Promluvit s Rosou':m.byId[service]?.verb):p.verb;
-        const dest=m.byId[p.dest];
+        const dest=m.byId[p.dest]?.gone?null:m.byId[p.dest];
         const intro=people?(answer?p.reply:p.greeting):p.desc;
         const actions=(people&&!answer?'<button data-cmd="zeptat">'+p.question+'</button>':'')+
             (service?'<button class="bc-primary" data-cmd="sluzba">'+primary+'</button>':'')+
@@ -113,8 +117,26 @@ window.PPMesto=(()=>{
     }
     function command(m,{cmd,go:id}){
         if(!here()||modal())return;
-        if(id&&m.byId[id]){go(m,m.byId[id]);return;}
+        if(id&&m.byId[id]&&!m.byId[id].gone){go(m,m.byId[id]);return;}
         switch(cmd){
+            case 'mirit':
+                if(m.mode==='aim')hide(m);
+                else {hide(m);PPUlice.start(m);}
+                break;
+            case 'odlozit':PPUlice.unselect(m);break;
+            case 'vystrel':PPUlice.fire(m);break;
+            case 'zem':case 'dalsi':PPUlice.retarget(m,cmd);break;
+            case 'obnova':
+                m.mode='obnova';
+                sheet(m,'Obnovit město?', '<p>Domy, předměty i obyvatelé se vrátí na původní místa. Spotřebovaná munice se nevrátí.</p>'+
+                    '<button data-cmd="potvrdit">Obnovit město</button><button data-cmd="mapa">Zrušit</button>');
+                break;
+            case 'potvrdit':
+                if(m.mode==='obnova'){
+                    delete state.cityDamage;
+                    saveGame(true);close();open();
+                }
+                break;
             case 'zpet':close();break;
             case 'zavrit':hide(m);break;
             case 'stred':hide(m);m.follow=true;center(m);break;
@@ -147,7 +169,10 @@ window.PPMesto=(()=>{
     function terrain(m,x,y){
         const t=nearest(m,x,y);
         if(t.building?.id){go(m,t.building);return;}
-        if(t.river&&!t.bridge){note(m,'Litava • přejdi přes jeden ze tří mostů');return;}
+        if(t.river&&!t.bridge){
+            note(m,m.bridges.some(b=>!b.gone)?'Litava • najdi průchozí most':'Mosty jsou zničené • Plán → Obnovit město');
+            return;
+        }
         go(m,null,t.blocked?nearest(m,x,y,true):t);
     }
     function go(m,p,ground){
@@ -248,9 +273,13 @@ window.PPMesto=(()=>{
         if(m.paused){m.paused=false;size(m,false);}
         if(now>m.expire&&m.toast.textContent)m.toast.textContent='';
         if(!m.mode||m.mode==='dialog')update(m,Math.min(elapsed,80));
+        m.fleeing=m.fleeing.filter(p=>{
+            step(p,Math.min(elapsed,80));
+            return p.to||p.path.length;
+        });
         const name=district(m.mode==='dialog'&&m.person&&!m.person.route?m.person:m.hero.cell);
         if(name!==m.place){m.$('#bcDistrict').textContent=name;m.place=name;}
-        const hh=[state.time.hours,state.time.mins].map(x=>String(x).padStart(2,'0')).join(':');
+        const hh=m.mode==='aim'?m.ammoText:[state.time.hours,state.time.mins].map(x=>String(x).padStart(2,'0')).join(':');
         if(m.hour!==hh){m.hour=hh;m.$('time').textContent=hh;}
         PPMestoArt.draw(m,now);
     }
@@ -300,6 +329,10 @@ window.PPMesto=(()=>{
             const hit=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
             const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);
             hit.sort((a,b)=>weight(a)-weight(b));
+            if(m.mode==='aim'){
+                const wx=m.camera.x+(x-m.w/2)/m.z,wy=m.camera.y+(y-m.h/2)/m.z;
+                return PPUlice.pick(m,hit,nearest(m,wx,wy),wx,wy);
+            }
             if(hit.length)go(m,hit[0].p);
             else terrain(m,m.camera.x+(x-m.w/2)/m.z,m.camera.y+(y-m.h/2)/m.z);
         };

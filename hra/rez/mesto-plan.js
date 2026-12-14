@@ -167,13 +167,20 @@ window.PPMestoPlan=(()=>{
             if(t&&!t.blocked&&!reserved.has(t)&&clearPassage(t))place(i,j,1,1,'lampa',88);
         }
         const steps=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
-        for(const t of cells){
-            t.next=[];
-            if(t.blocked)continue;
-            for(const [di,dj] of steps){
-                const n=cell(t.i+di,t.j+dj);
-                if(n&&!n.blocked&&(!di||!dj||(!cell(t.i+di,t.j).blocked&&!cell(t.i,t.j+dj).blocked)))t.next.push(n);
+        function rebuild(){
+            for(const t of cells)if(t.building?.gone){
+                t.building=null;
+                t.blocked=t.river&&!t.bridge;
             }
+            for(const t of cells){
+                t.next=[];
+                if(t.blocked)continue;
+                for(const [di,dj] of steps){
+                    const n=cell(t.i+di,t.j+dj);
+                    if(n&&!n.blocked&&(!di||!dj||(!cell(t.i+di,t.j).blocked&&!cell(t.i,t.j+dj).blocked)))t.next.push(n);
+                }
+            }
+            for(const b of sites)if(!b.gone)b.entries=around(b.tiles);
         }
         // Každý krok stojí stejný čas. Šikmý průchod mezi dvěma zdmi je zakázán.
         function path(start,ends,avoid=new Set()){
@@ -190,8 +197,8 @@ window.PPMestoPlan=(()=>{
             return null;
         }
         const around=ts=>cells.filter(t=>!t.blocked&&ts.some(a=>distance(t,a)===1));
-        for(const b of sites)b.entries=around(b.tiles);
-        return {cells,sites,props,people,byId,hero,cell,path,around,rand};
+        rebuild();
+        return {cells,sites,props,people,byId,hero,cell,path,around,rand,rebuild};
     }
     return {N,project,distance,district,create,services};
 })();

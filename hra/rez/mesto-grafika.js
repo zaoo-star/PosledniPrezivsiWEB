@@ -101,7 +101,15 @@ window.PPMestoArt=(()=>{
                 if(r()<.7)for(let k=0;k<10;k++)line(g,k%2?'#5c593c':'#867458',1.8,x+k,y,x+k+r()*9-4,y-8-r()*14);
             }
         }
+        // Pod každým mostem si ponecháme původní hladinu i oba břehy.
+        m.bridges=[];
         for(const x of [-672,0,672]){
+            const water=buffer(208,192);
+            water.drawImage(g.canvas,1760+x-104,140+Y-104,208,192,0,0,208,192);
+            const tiles=m.cells.filter(t=>t.bridge&&Math.abs(t.x-x)<=84);
+            const bridge={x,y:Y,tiles,water:water.canvas,art:'bridge',name:'Most přes Litavu'};
+            for(const t of tiles)t.span=bridge;
+            m.bridges.push(bridge);
             g.fillStyle='#312118';g.fillRect(x-98,Y-75,196,156);
             for(let k=-75;k<75;k+=10){
                 const y=Y+k;
@@ -402,6 +410,9 @@ window.PPMestoArt=(()=>{
             p.variant=repeats?7:variant;
             if(p.variant<4)placed.push(p);
         }
+        refreshPlan(m);
+    }
+    function refreshPlan(m){
         const plan=buffer(680,360);
         plan.fillStyle='#242419';plan.fillRect(0,0,680,360);
         for(const t of m.cells){
@@ -414,6 +425,10 @@ window.PPMestoArt=(()=>{
     function drawPlan(m,c){
         const g=c.getContext('2d');
         g.drawImage(m.plan,0,0);
+        for(const p of m.props)if(p.gone)for(const t of p.tiles){
+            const x=340+t.x*.2,y=20+t.y*.2;
+            poly(g,'#563527',x-8,y,x,y-4,x+8,y,x,y+4);
+        }
         const dot=(o,r,col)=>{
             const x=340+o.x*.2,y=20+o.y*.2;
             oval(g,x,y,r+2,r+2,'#19140f');oval(g,x,y,r,r,col);
@@ -442,10 +457,11 @@ window.PPMestoArt=(()=>{
         g.drawImage(m.ground,-1760,-140);
         if(top+h/z>944&&top<1064)for(let k=0;k<80;k++){
             const x=(k*123+now*.026)%2410-1205;
-            if([0,672,-672].some(v=>Math.abs(v-x)<100))continue;
+            if(m.bridges.some(b=>!b.gone&&Math.abs(b.x-x)<100))continue;
             line(g,'#ecfac140',1,x,960+k*31%97,x+10+Math.sin(k+now*.004)*7,960+k*31%97);
         }
-        const items=[...m.outside,...m.props,hero,...people].filter(o=>inView(o,o.art==='zamek'?220:148));
+        PPUlice.ground(m,now,inView);
+        const items=[...m.outside,...m.props,hero,...people].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
         const lights=[],labels=[];
         for(const p of items){
@@ -483,11 +499,12 @@ window.PPMestoArt=(()=>{
                     g.save();g.translate(x,y);if(flip)g.scale(-1,1);
                     g.drawImage(citizens,p.frame*100,row*120,100,120,-32,-68,64,76.8);g.restore();
                 }else if(!drawn)player(g,x,y,55,p.dir,p.frame);
+                if(p.escape)return;
                 labels.push({p,height:human+13,person:true});box(p,45,human+10);
             }
         }
         // Postava hráče i oslovený člověk zůstávají čitelní pod stromy.
-        const foreground=items.filter(o=>o===hero||o===m.target&&o.route);
+        const foreground=items.filter(o=>o===hero||(o===m.target||m.mode==='aim')&&o.route);
         const hidden=new Set();
         for(const p of items){
             const {art,x,y,size:s}=p;
@@ -550,8 +567,15 @@ window.PPMestoArt=(()=>{
                     lights.push([x-s*.08,y-s*.19,s*.44]);
             }
             g.globalAlpha=1;
+            if(p.damage)PPUlice.cracks(g,p,height);
+            if(m.mode==='aim'&&p.tiles){
+                if(typeof art==='number'){
+                    const tall=p.variant===1||p.variant>=4&&art<5;
+                    box(p,(tall?76:86)*s,(tall?166:75)*s);
+                }else box(p,art==='lampa'?28:s*.78,height);
+            }
             if(p.id){
-                if(!fade)box(p,s*.76,height);
+                if(!fade&&m.mode!=='aim')box(p,s*.76,height);
                 labels.push({p,height:height+10,person:false,fade});
             }
         }
@@ -566,6 +590,11 @@ window.PPMestoArt=(()=>{
         g.globalCompositeOperation='source-over';
         PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,lights);
         fx?.air(g,{left,top,w,h,z},'obec',now);
+        for(const p of m.fleeing){
+            g.save();
+            if(!p.path.length)g.globalAlpha=1-p.progress;
+            person(p);g.restore();
+        }
         for(const p of foreground)person(p);
         g.setTransform(dpr,0,0,dpr,0,0);
         const border=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.3,w/2,h/2,Math.hypot(w,h)*.52);
@@ -594,6 +623,7 @@ window.PPMestoArt=(()=>{
             g.fillStyle=speaking?'#ffeac5':person?'#08221fde':'#241709ed';g.fill();g.strokeStyle=col;g.lineWidth=1;g.stroke();
             g.fillStyle=col;g.fillText(text,x,y+.5);
         }
+        PPUlice.overlay(m,now,left,top);
     }
-    return {init,draw,drawPlan};
+    return {init,draw,drawPlan,refreshPlan};
 })();

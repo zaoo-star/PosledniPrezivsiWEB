@@ -58,17 +58,19 @@ window.PPSkody=(()=>{
     const fieldFor=cs=>cs.les?PPLes.scenery(cs):plain(cs);
     const volatile=o=>!!o&&(o.t?o.t.explode===true:[6,17,20].includes(o.i));
     const remaining=o=>o.wall?2-o.wall.level:thick(o.i)&&!(o.p||o.t).chipped?2:1;
-    const name=o=>o.wall?o.wall.name+' · stěna':o.t?.name||PPTeren.labels[o.i]||window.PPDvur?.names[o.p?.sprite]||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
-        16:'Cihlová zeď',17:'Nádrže',19:'Zátaras',20:'Chemické nádrže',21:'Pouliční lampa',
+    const name=o=>o.floor?'Zem':o.box?o.box.kind:o.actor?o.actor.name:o.wall?o.wall.name+' · stěna':o.t?.name||PPTeren.labels[o.i]||window.PPDvur?.names[o.p?.sprite]||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
+        13:'Skalisko',14:'Ledový krystal',15:'Kaktus',18:'Náhrobek',22:'Sopečná skála',16:'Cihlová zeď',17:'Nádrže',19:'Zátaras',20:'Chemické nádrže',21:'Pouliční lampa',
         23:'Křoví',31:'Vozík',32:'Zbytky zdi',33:'Sloup vedení',34:'Výstražná tabule',35:'Hromada pneumatik'})[o.i]||'Strom';
     // Náhled i zásah používají stejný výpočet nad dosud nezměněným terénem.
     // První výbuch zasahuje kulisy dle rádiusu události, další přeskakují jen na sousední pole.
-    function plan(cs,field,target,radius=1){
+    function plan(cs,field,target,radius=1,aimed=false){
+        // Běžné bojové útoky už mají vlastní výpočet plošného poškození.
+        const objects=aimed&&field.boxes?[...field.targets,...field.boxes]:field.targets;
         const waves=[{p:target,radius,delay:0}],broken=new Map(),cells=new Map();
         const scheduled=new Set(),sections=new Set(),centres=new Map();
         for(const wave of waves){
             const {p,radius:r,delay}=wave;
-            for(const q of field.targets){
+            for(const q of objects){
                 if(q.gone||broken.has(q)||field.dist(p,q)>r||!field.clear(p,q))continue;
                 if(q.wall){
                     if(sections.has(q.wall))continue;
@@ -82,7 +84,7 @@ window.PPSkody=(()=>{
                 if(same(p,q))wave.source=q;
                 else waves.push({p:q,radius:1,source:q,delay:Math.min(620,delay+148)});
             }
-            if(!wave.source)continue;
+            if(!wave.source&&!(aimed&&r>1))continue;
             // Silnější zásah uprostřed, bez násobení při překryvu. Zeď stíní i v kole, kdy sama padne.
             for(let y=p.y-2;y<=p.y+2;y++)for(let x=p.x-2;x<=p.x+2;x++){
                 const v={x,y},d=field.dist(p,v);
@@ -119,19 +121,20 @@ window.PPSkody=(()=>{
         }
         if(total>1)cs.log?.push('Řetězový výbuch • počet ohnisek '+total);
         if(count)cs.log?.push('Výbuch ničí okolí · zničené překážky '+count);
-        if(!cs.ve2)for(const {u,amount} of hits){
-            if(!u.alive||u.hp<=0)continue;
-            const loss=Math.min(amount,u.hp);
-            u.hp=Math.max(0,u.hp-loss);
-            cs.log?.push('Výbuch • '+u.name+' −'+loss+' HP');
-            if(u.hp<=0&&!_tryUndyingSave(u,cs)){
-                u.alive=false;
-                cs.log?.push('Výbuch vyřadil '+u.name+'.');
-            }
-            if(u.isPlayer&&cs===window.combatState)state.char.hp=u.hp;
-        }
+        if(!cs.ve2)for(const {u,amount} of hits)hurt(cs,u,amount,'Výbuch');
         (cs.ve2?ve2Kick:_cv2Kick)(2060);
         return count;
+    }
+    function hurt(cs,u,amount,what){
+        if(!u.alive||u.hp<=0)return;
+        const loss=Math.min(amount,u.hp);
+        u.hp=Math.max(0,u.hp-loss);
+        cs.log?.push(what+' • '+u.name+' −'+loss+' HP');
+        if(u.hp<=0&&!_tryUndyingSave(u,cs)){
+            u.alive=false;
+            cs.log?.push('Vyřazení z boje • '+u.name);
+        }
+        if(u.isPlayer&&cs===window.combatState)state.char.hp=u.hp;
     }
     function blast(cs,target,radius=2,from=null){
         if(!target||!cs?.terrain)return;
@@ -140,6 +143,19 @@ window.PPSkody=(()=>{
     }
     function impact(cs,field,o,pattern,from){
         if(pattern)return detonate(cs,field,pattern,from);
+        if(o.actor){
+            hurt(cs,o.actor,o.amount,'Zásah spojence');
+            queue(cs,o,'chip',5,from,144);
+            _cv2Kick(1120);
+            return true;
+        }
+        if(o.floor){
+            dent(cs.les?.damage||cs,o);
+            field.nudge?.(o);
+            queue(cs,o,'dust',5,from,144);
+            (cs.ve2?ve2Kick:_cv2Kick)(1120);
+            return true;
+        }
         const broken=field.breakAt(o,false,from);
         cs.log?.push((broken?'Zničeno':'Poškozeno')+' · '+name(o));
         queue(cs,o,broken?'debris':'chip',o.i,from,144);
@@ -210,8 +226,23 @@ window.PPSkody=(()=>{
         }
         g.restore();
     }
+    function dent(data,p){
+        const list=data.dents??=[];
+        if(list.length>=64)list.shift();
+        list.push({...xy(p),seed:Math.random()*40});
+    }
+    function dents(g,data,point){
+        for(const m of data?.dents||[]){
+            const p=point(m),s=(p.cw||59)/59;
+            const x=p.x+Math.sin(m.seed)*9*s,y=p.y+Math.cos(m.seed)*4*s;
+            oval(g,x,y+1.6*s,5.4*s,2.7*s,'#deb88b99');
+            oval(g,x,y,5.6*s,2.8*s,'#24190fe3');
+            oval(g,x+Math.sin(5*m.seed)*8*s,y+3*s,1.8*s,1.1*s,'#261907da');
+        }
+    }
     function ground(g,G,cs){
         if(cs.les)return;
+        dents(g,cs,p=>G.center(p.x,p.y));
         cs.terrain?.forEach?.((row,y)=>row?.forEach?.((t,x)=>{
             if(t?.debris==null)return;
             const c=G.center(x,y);g.save();g.translate(c.x,c.y);g.scale(c.cw/74,c.cw/74);
@@ -226,7 +257,7 @@ window.PPSkody=(()=>{
             const e=list[j],age=now-e.t,blast=e.kind==='blast';
             if(age>(blast?1490:860)){list.splice(j,1);continue;}
             const b=G.center(e.pos.x,e.pos.y),size=b.cw/59;
-            const y=b.y-size*(blast?6:18);
+            const y=b.y-size*(blast?6:e.kind==='dust'?0:18);
             if(age<0){
                 if(!e.from||age< -144||reduced.matches)continue;
                 const a=G.center(e.from.x,e.from.y),x1=a.x,y1=a.y-a.cw*.73,k=1+age/144;
@@ -292,5 +323,5 @@ window.PPSkody=(()=>{
         }
         if(!list.length)events.delete(cs);
     }
-    return {draw,ground,blast,miss,patch,marked,rubble,thick,fieldFor,volatile,remaining,name,plan,impact};
+    return {draw,queue,dent,dents,ground,blast,miss,patch,marked,rubble,thick,fieldFor,volatile,remaining,name,plan,impact};
 })();
