@@ -667,6 +667,7 @@ window.PPLes = (() => {
                 if(!item||!removeItemFromInventory(item))return ve2Hint('Chybí láhev vody');
                 damage.out[o.key]=true;delete damage.fires[o.key];delete damage.lit[o.key];
                 ve2Hint('Uhašeno • spotřeba 1 láhev vody');
+                window.PPHlasy?.remark(E,'fire');
             },!water());
             else if(debris){
                 button('Rozhrnout',()=>{
@@ -676,6 +677,7 @@ window.PPLes = (() => {
                 button('Odklidit',()=>{
                     physics.clear(...worldPoint(q),1.04);
                     ve2Hint('Volné trosky odklizeny');
+                    window.PPHlasy?.remark(E,'rubble');
                 });
             }
             else if(hole)button('Zasypat',()=>{
@@ -732,12 +734,21 @@ window.PPLes = (() => {
             }
             if(loot&&!loot.collected&&dist(loot.cell,v.hero)<=1) {
                 v.facing=facing(pos(v.hero),pos(loot.cell),v.facing);
-                ve2OpenChest(E,loot).then(()=>{
-                    if(window._explore3D===E)ve2Hint(loot.collected?'Prohledáno • '+loot.kind:'Zámek zůstal zavřený');
+                ve2OpenChest(E,loot).then(result=>{
+                    if(window._explore3D!==E)return;
+                    const failed={broken:'Obsah se rozbil',blast:'Truhla vybuchla',jam:'Zámek se zasekl',key:'Klíč se nenašel'};
+                    ve2Hint(failed[result]||(loot.collected?'Prohledáno • '+loot.kind:'Zámek zůstal zavřený'));
                 });
             } else if(atGate(goal))ve2AskExit(E);
             else if(s.work){const cell=s.work;s.work=null;work(E,s,cell);}
-            else ve2Hint(pit(v.hero)?'Kráter • v boji máš o 20 % vyšší obranu':'Podrž objekt • dvěma prsty přibliž');
+            else {
+                const hole=pit(v.hero);
+                ve2Hint(hole?'Kráter • v boji máš o 20 % vyšší obranu':'Podrž objekt • dvěma prsty přibliž');
+                const box=E.lootItems.find(o=>!o.collected&&dist(o.cell,v.hero)<=2&&
+                    (o.kind!=='Skříň'||s.roofs[houses.findIndex(h=>h.inside(o.cell))]<=.5));
+                const topic=hole?'pit':box?.locked?'lock':box?.kind==='Skříň'?'cabinet':!E.lootRemaining?'last':null;
+                if(topic)window.PPHlasy?.remark(E,topic);
+            }
         }
         function update(E,s,t) {
             const v=E.ve2;
@@ -770,6 +781,7 @@ window.PPLes = (() => {
                     if(dist(v.hero,p)<=2||E.enemies.some(a=>a.alive&&a!==e&&eq(a.cell,p)))continue;
                     e.move={from:e.cell,t,was:e.facing};e.facing=facing(pos(e.cell),pos(p),e.facing);e.cell=p;e.patrol=j;
                 }
+                window.PPHlasy?.patrol(E,s.G);
             }
         }
         function aiPath(cs,x,y,u,v){
@@ -1287,7 +1299,7 @@ window.PPLes = (() => {
                 const f=e.move?clamp((now-e.move.t)/620,0,1):1;
                 const a=f===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),f);
                 const x=a.x,y=a.y+(pit(e.cell)?5*f:0)+(f<1&&pit(e.move.from)?5*(1-f):0);
-                figures.push({y,paint:()=>{
+                figures.push({x,y,who:e,paint:()=>{
                     PPPatina.shadow(g,x,y,60);
                     dot(g,x,y,23,9,'#280f09a6','#f46446',1.8);
                     g.save();g.translate(x,y);
@@ -1306,7 +1318,7 @@ window.PPLes = (() => {
             if(!cs){
                 const depth=p=>pit(p)?4+pit(p).level*1.6:0;
                 const x=hero.x,y=hero.y+(walk?depth(walk.from)*(1-k)+depth(walk.to)*k:depth(lead));
-                figures.push({y,paint:()=>{
+                figures.push({x,y,who:null,paint:()=>{
                     PPPatina.shadow(g,x,y,76);
                     dot(g,x,y,22,9,'#161007ab','#ccfc77',2);
                     const frame=s.shot||s.aim&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(k*12)):PPTvorove.idle(now,3);
@@ -1340,6 +1352,7 @@ window.PPLes = (() => {
             const sh=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.22,w/2,h/2,Math.hypot(w,h)*.58);
             sh.addColorStop(0,'#1b160800');sh.addColorStop(1,'#0c100ec7');
             g.fillStyle=sh;g.fillRect(0,0,w,h);
+            if(!cs)window.PPHlasy?.map(E,g.canvas,G,figures);
             return G;
         }
         function radar(E,cv,big=false){

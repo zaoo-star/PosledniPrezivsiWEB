@@ -3787,7 +3787,9 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
     <script src="rez/patina.js?v=dvur1"></script>
     <script src="rez/dvur.js?v=dvur1"></script>
     <script src="rez/domy.js?v=pohyb1"></script>
-    <script src="rez/les.js?v=pohyb1"></script>
+    <link rel="stylesheet" href="rez/hlasy.css?v=rec1">
+    <script src="rez/hlasy.js?v=rec1"></script>
+    <script src="rez/les.js?v=rec1"></script>
     <link rel="stylesheet" href="rez/mesto.css?v=1">
     <script defer src="rez/mesto-plan.js?v=1"></script>
     <script defer src="rez/mesto-grafika.js?v=tah2"></script>
@@ -24385,6 +24387,10 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             if (!state.settings) state.settings = {};
             state.settings.disableCombatNotifs = !state.settings.disableCombatNotifs;
             const isOff = state.settings.disableCombatNotifs;
+            if (isOff) {
+                window.PPHlasy?.clear(window.combatState);
+                document.querySelectorAll('#combatBubbleOverlay .pp-old-speech').forEach(el => el.remove());
+            }
             saveGame();
             // Tahle notifikace půjde vždy (info, ne combat)
             notifyInfo(
@@ -53589,6 +53595,7 @@ const fieldArt=(()=>{
             E.enemies.forEach(e=>_cv2Img('enemy_'+e.enemyId));
             PPLes.init(E);
             ve2OpenUI(false);
+            window.PPHlasy?.enter(E,PPLes.terrain(loc));
         }
         function ve2OpenUI(reopen) {
             const E = window._explore3D; if (!E || !E.ve2) return;
@@ -53671,18 +53678,26 @@ const fieldArt=(()=>{
         }
         async function ve2OpenChest(E, li) {
             const V = E.ve2;
+            if (li.collected || V.busy) return;
+            let got, result;
             if (li.locked) {
                 V.busy = true;
-                try { await exploreDiceChest(E, li); } catch (e) { console.error('ve2 chest', e); }
-                V.busy = false;
-                if (li.collected) V.pops.push({ x: li.cell.x, y: li.cell.y, t: performance.now(), txt: 'Kořist' });
+                try { ({got,result} = await exploreDiceChest(E, li)); }
+                catch (e) { console.error('ve2 chest', e); _exploreResume(E); return; }
+                finally { V.busy = false; }
             } else {
                 li.collected = true; E.lootRemaining--;
-                const got = _fxTake(E, li, 1);
+                got = _fxTake(E, li, 1);
                 add3DLog(`${li.icon} Prohledal jsi ${li.kind === 'Skříň' ? 'skříň' : li.kind === 'Ostatky' ? 'ostatky' : FX_CONTAINER_NAME[li.icon] || 'bednu'}: ${_fxLootText(got)}`);
-                V.pops.push({ x: li.cell.x, y: li.cell.y, t: performance.now(), txt: '+ ' + ((got[0]?.items?.[0]?.name) || 'kořist') });
+            }
+            if (window._explore3D !== E) return;
+            const speaking = window.PPHlasy?.found(E,li,got,result);
+            if (!speaking && got.length) {
+                const first = got.flatMap(e => e.items || [])[0];
+                if (first) V.pops.push({x:li.cell.x,y:li.cell.y,t:performance.now(),txt:'+ '+first.name});
             }
             ve2Status(); ve2Kick(1300);
+            return result;
         }
         function ve2Group(E,enemy) { return E?.les&&enemy?.cell?PPLes.group(E,enemy):[]; }
         window.ve2Group=ve2Group;
@@ -53743,7 +53758,14 @@ const fieldArt=(()=>{
             if (o.dataset.k === 'log') return ve2ClosePanel();
             o.dataset.k = 'log';
             const lines = [...(document.getElementById('exploreLog')?.children || [])].map(d => `<div>${d.innerHTML}</div>`).join('') || '<div>Zatím nic.</div>';
-            o.innerHTML = `<div class="ve2-panel log" onclick="ve2Journal()">${lines}<small>klepni pro zavření</small></div>`;
+            o.innerHTML = `<div class="ve2-panel log" onclick="ve2Journal()">${lines}<small>Klepnutím na zápis deník zavřeš.</small></div>`;
+            if (window.PPHlasy) {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'pp-voice-switch';
+                button.textContent = state.settings?.disableExploreSpeech ? 'Zapnout hlášky v průzkumu' : 'Vypnout hlášky v průzkumu';
+                button.onclick = e => { e.stopPropagation(); PPHlasy.toggle(button); };
+                o.firstElementChild.prepend(button);
+            }
         }
         Object.assign(window, { ve2AskExit, ve2ExitBtn, ve2Leave, ve2Inventory, ve2Map, ve2Journal });
 
@@ -54213,7 +54235,8 @@ const fieldArt=(()=>{
                 ]
             });
             const ok = r.roll?.success, crit = r.roll?.crit;
-            const take = (n) => { li.collected = true; E.lootRemaining--; const g = _fxTake(E, li, n); setTimeout(() => add3DLog(`🎁 V truhle: ${_fxLootText(g)}`), 30); };
+            let got = [];
+            const take = n => { li.collected = true; E.lootRemaining--; got = _fxTake(E, li, n); };
             if (r.index === 0) {
                 if (ok) { take(crit ? 3 : 2); add3DLog(`🔓 Truhla otevřena${crit ? ' – plná až po okraj!' : ' – našel jsi i skrýš ve dně.'}`); }
                 else { _exploreHurt(E, 0.08 + 0.02 * dl, 'Past v truhle'); take(1); add3DLog('🧰 Aspoň kořist zůstala.'); }
@@ -54231,6 +54254,9 @@ const fieldArt=(()=>{
                 else { li.collected = true; E.lootRemaining--; _exploreHurt(E, 0.06 + 0.02 * dl, 'Truhla vybuchla'); }
             } else { li._askAfter = Date.now() + 4000; add3DLog('🚶 Truhlu jsi nechal být.'); }
             _exploreResume(E);
+            if (got.length && window._explore3D === E) add3DLog(`🎁 V truhle: ${_fxLootText(got)}`);
+            const result = ok ? 'open' : ['trap','broken','leave','key','jam','blast'][r.index] || 'leave';
+            return {got, result};
         }
         async function exploreDiceTrap(E, tr) {
             _explorePause(E);
@@ -55634,6 +55660,7 @@ const fieldArt=(()=>{
                     const E = window._explore3D;
                     if (E && E._pendingEnemy) {
                         if (E.les) PPLes.finish(E);
+                        const outcome = !E._wonEncounter ? 'escape' : state.char.hp < state.char.maxHp * .3 ? 'hurt' : 'win';
                         if (E._wonEncounter) {
                             for (const foe of [E._pendingEnemy, ...(E._pendingGroup || [])]) {
                                 foe.alive = false;
@@ -55649,7 +55676,11 @@ const fieldArt=(()=>{
                         // Pokud hráč přežil, znovu otevřít 3D
                         if (state.char && state.char.hp > 0) {
                             _combatCover(true); // [v7.53] žádné probliknutí hlavní obrazovky
-                            setTimeout(() => reopen3DExploration(), 150);
+                            setTimeout(() => {
+                                if (window._explore3D !== E || window.combatState) return;
+                                reopen3DExploration();
+                                window.PPHlasy?.remark(E,outcome,true);
+                            }, 150);
                         } else {
                             // Hráč zemřel - vyčistit (smrt = kořist propadá, není to chyba)
                             delete state._exploreLootPending;
@@ -90571,7 +90602,8 @@ function openFullscreenMap() {
                         const _bossHpPct = Math.round((u.hp / (u.maxHp || u.hp)) * 100);
                         const _playerHpPct = Math.round((state.char.hp / state.char.maxHp) * 100);
                         aiBossTaunt(_bossName, _bossHpPct, _playerHpPct, cs.round).then(t => {
-                            if (t && window.combatState) {
+                            if (t && window.combatState === cs && u.alive) {
+                                if (cv2On()) window.PPHlasy?.battle(cs,u,'enemyTaunt',t);
                                 window.combatState.log.push(`🗣️ ${_bossName}: "${t}"`);
                                 if (!window.combatState._bossTauntCount) window.combatState._bossTauntCount = {};
                                 window.combatState._bossTauntCount[_bossName] = (window.combatState._bossTauntCount[_bossName] || 0) + 1;
@@ -90659,6 +90691,7 @@ function openFullscreenMap() {
                     }
                     u.hp = Math.max(0, u.hp - dmg);
                     u.poisoned = Math.max(0, u.poisoned - 2);
+                    if (u.isPlayer && u.hp > 0 && cv2On()) window.PPHlasy?.battle(cs,u,'playerPoison');
                     if (u.poisonedPct && u.poisoned <= 0) u.poisonedPct = 0; // % končí spolu s flat
                     cs.log.push(`🧪 ${u.name}: -${dmg} HP jedem.`);
                     // [FIX v4.0.1] Vizuální feedback pro DOT (jed) - chyběl
@@ -90700,6 +90733,7 @@ function openFullscreenMap() {
                     }
                     u.hp = Math.max(0, u.hp - bdmg);
                     u.burnRounds = Math.max(0, u.burnRounds - 1);
+                    if (u.isPlayer && u.hp > 0 && cv2On()) window.PPHlasy?.battle(cs,u,'playerBurn');
                     if (u.burnRounds <= 0) { u.burnDamage = 0; u.burnDamagePct = 0; }
                     cs.log.push(`🔥 ${u.name}: -${bdmg} HP ohněm. (${u.burnRounds} kol)`);
                     // [FIX v4.0.1] Vizuální feedback pro DOT (oheň)
@@ -91730,7 +91764,7 @@ function openFullscreenMap() {
         // Rozpoznání typu jednotky pro správné bubliny
         function getCreatureBubbleType(unit, baseType) {
             if (!unit) return baseType;
-            const id = (unit.id || unit.name || '').toLowerCase();
+            const id = String(unit.enemyId || unit.companionId || unit.id || unit.name || '').toLowerCase();
             const icon = unit.icon || '';
             
             // Zvířata
@@ -91769,6 +91803,13 @@ function openFullscreenMap() {
         }
         
         function combatBubble(x, y, type, customText, unit) {
+            if (state.settings?.disableCombatNotifs) return;
+            const cs = window.combatState;
+            if (cs?.units && cv2On()) {
+                const actor = unit || cs.units.find(u => u.alive && u.x === x && u.y === y);
+                window.PPHlasy?.battle(cs,actor,type,customText);
+                return;
+            }
             const grid = document.getElementById('combatGridContainer');
             if (!grid) return;
             const cells = grid.querySelectorAll('[style*="aspect-ratio"]');
@@ -91792,6 +91833,7 @@ function openFullscreenMap() {
             
             const rect = cell.getBoundingClientRect();
             const bubble = document.createElement('div');
+            bubble.className = 'pp-old-speech';
             bubble.textContent = text;
             // [BUG FIX] Bublina je teď vizuálně průhlednější (60% opacity) a 100% přes ni jde kliknout.
             // pointer-events:none na bubble i ALL children (kdyby tam byly), zkrácena doba na 1200ms.
@@ -93870,14 +93912,15 @@ function openFullscreenMap() {
             try {
                 const _bubVisDelay = cs._attackVisualDelay || 0;
                 const _showBubbles = () => {
+                    if (window.combatState !== cs) return;
                     try {
                         if (target.isPlayer && finalDamage > 0) {
-                            combatBubble(target.x, target.y, isCrit ? 'playerCritHurt' : 'playerHurt');
+                            combatBubble(target.x, target.y, isCrit ? 'playerCritHurt' : 'playerHurt', null, target);
                         } else if (target.isCompanion && finalDamage > 0 && attacker.team === 'enemy') {
                             combatBubble(target.x, target.y, 'companionHurt', null, target);
                         } else if (!target.isPlayer && !target.isCompanion && finalDamage > 0 && (attacker.isPlayer || attacker.isCompanion)) {
-                            if (isCrit) combatBubble(attacker.x, attacker.y, 'playerCrit');
-                            if (target.hp <= 0) combatBubble(attacker.x, attacker.y, 'playerKill');
+                            if (isCrit) combatBubble(attacker.x, attacker.y, 'playerCrit', null, attacker);
+                            if (target.hp <= 0) combatBubble(attacker.x, attacker.y, 'playerKill', null, attacker);
                             else combatBubble(target.x, target.y, 'enemyHurt', null, target);
                         } else if (target.team === 'player' && finalDamage > 0 && attacker.team === 'enemy') {
                             if (Math.random() < 0.35) combatBubble(attacker.x, attacker.y, 'enemyTaunt', null, attacker);
@@ -94068,7 +94111,7 @@ function openFullscreenMap() {
                         }
                         target.stunned = true;
                         cs.log.push(`💫 ${attacker.name} omráčil ${target.name}!`);
-                        try { combatBubble(target.x, target.y, 'playerStun'); } catch(e) {}
+                        try { combatBubble(target.x, target.y, 'playerStun', null, target); } catch(e) {}
                     } else if (playerStunImmune) {
                         cs.log.push(`💪 ${target.name}: Imunita na omráčení!`);
                     } else if (hasStunCooldown) {
@@ -95524,6 +95567,7 @@ function openFullscreenMap() {
             const miss=manualMissChance(unit,usedWeapon);
             if(miss>0&&Math.random()<miss){
                 cs.log.push(cs._openingStrike?'Zmatení • první výstřel minul.':unit.name+' míjí cíl.');
+                if (cv2On()) window.PPHlasy?.battle(cs,target,'enemyMiss');
                 PPSkody.miss(cs,unit,target,!!usedWeapon?.ammoType&&usedWeapon.id!=='chainsaw',usedWeapon?.special==='splash');
                 if(!cs._openingStrike){useAction(unit,special?2:1);renderHeroesCombatUI();}
                 return;
@@ -96231,9 +96275,10 @@ function openFullscreenMap() {
                             if (typeof combatHitEffect === 'function') {
                                 combatHitEffect(_tgt.isPlayer === true, _dmg, _crit, _tgt);
                             }
+                            if (window.combatState !== cs) return;
                             combatBubble(_tgt.x, _tgt.y, 'enemyHurt', null, _tgt);
-                            if (_crit) combatBubble(_atk.x, _atk.y, 'playerCrit');
-                            if (_tgt.hp <= 0) combatBubble(_atk.x, _atk.y, 'playerKill');
+                            if (_crit) combatBubble(_atk.x, _atk.y, 'playerCrit', null, _atk);
+                            if (_tgt.hp <= 0) combatBubble(_atk.x, _atk.y, 'playerKill', null, _atk);
                         } catch(e) {}
                     };
                     if (_vDel > 0) setTimeout(_showVisuals, _vDel);
@@ -97574,7 +97619,10 @@ function openFullscreenMap() {
                     a.sx = a.fx; a.sy = a.fy; a.x = u.x; a.y = u.y; a.t0 = now; a.dur = fieldArt.eco() ? 0 : cs.les ? Math.min(570, 275 + d * 90) : Math.min(580, 150 + d * 115);
                 }
                 if (u.hp < a.hp - 0.5) { _cv2.floats.push({ u, txt: '−' + Math.round(a.hp - u.hp), col: '#ffb08d', t0: now }); a.hitT = now; }
-                else if (u.hp > a.hp + 0.5 && u.alive) _cv2.floats.push({ u, txt: '+' + Math.round(u.hp - a.hp), col: '#9dff8a', t0: now });
+                else if (u.hp > a.hp + 0.5 && u.alive) {
+                    _cv2.floats.push({ u, txt: '+' + Math.round(u.hp - a.hp), col: '#9dff8a', t0: now });
+                    if (u.isPlayer) window.PPHlasy?.battle(cs,u,'playerHeal');
+                }
                 if (a.alive && !u.alive) _cv2.dying.push({ u, fx: a.fx, fy: a.fy, t0: now });
                 a.hp = u.hp; a.alive = u.alive;
             }
@@ -97685,6 +97733,7 @@ function openFullscreenMap() {
                 g.fillStyle = f.col; g.fillText(f.txt, c.x, y);
             }
             g.restore();
+            window.PPHlasy?.fight(cs,cv,G,list,_cv2.floats);
         }
         function drawGuardianStatus(g, cs, W, H) {
             if (H < 400 || W < 270 || H < W*1.04 || cs.selectedAction==='attack') return;
@@ -131057,7 +131106,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                         <!-- 🆕 [v6.3.1] Combat info bubliny toggle (FreeRiderCz request) -->
                         <button class="btn" onclick="toggleCombatNotifs()" style="width: 100%; background: #0a0a0a; border: 1px solid ${state.settings?.disableCombatNotifs ? '#3a2a1a' : '#1a1a1a'}; padding: 0.4rem 0.6rem; border-radius: 3px; display: flex; align-items: center; gap: 0.5rem; font-family: 'Rajdhani', sans-serif; font-weight: 600;">
                             <span>${state.settings?.disableCombatNotifs ? '🔇' : '⚔️'}</span>
-                            <span style="font-size: 0.75rem; color: ${state.settings?.disableCombatNotifs ? '#9a8a4a' : '#8aa68a'};">COMBAT BUBLINY ${state.settings?.disableCombatNotifs ? '[VYPNUTO]' : '[ZAPNUTO]'}</span>
+                            <span style="font-size: 0.75rem; color: ${state.settings?.disableCombatNotifs ? '#9a8a4a' : '#8aa68a'};">BUBLINY V BOJI ${state.settings?.disableCombatNotifs ? '[VYPNUTO]' : '[ZAPNUTO]'}</span>
                         </button>
                         
                         <!-- 🔋 [v7.8] Úspora baterie -->
