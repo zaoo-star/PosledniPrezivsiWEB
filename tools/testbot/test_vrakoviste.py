@@ -76,11 +76,17 @@ class Vrakoviste(unittest.TestCase):
         }""")
         self.assertEqual(data,[4,40,True,9,True])
 
+    def test_sloupy_ve_starem_a_novem_pruzkumu(self):
+        self.assertEqual(self.js("""[2,3].map(revision=>{
+            const locationId='hunters_cabin';
+            return PPLes.scenery({locationId,les:{locationId,revision}}).targets.filter(o=>o.i===33).length;
+        })"""),[18,1])
+
     def test_pruchodnost_map(self):
         # Jen pro test zpřístupníme výsledky generátoru bez dalších dat v uložené hře.
         src=(base.HRA/'rez/les.js').read_text()
         src=src.replace('window.PPLes =','window.testles =').replace(
-            'return {point,init,scenery','window.plan={houses,props,gates,home,reachable,lootCells,patrols};return {point,init,scenery')
+            'return {point,init,scenery','window.plan={houses,props,gates,home,reachable,lootCells,patrols,valid,dist};return {point,init,scenery')
         self.js("(()=>{"+src+"})()")
         bad=self.js("""()=>{
             const failures=[];
@@ -88,7 +94,13 @@ class Vrakoviste(unittest.TestCase):
                 const ex=ve2Create(loc);testles.init(ex);
                 const q=window.plan;
                 const goals=[q.home,...q.gates,...q.houses.flatMap(h=>[h.door,h.cab,h.cell]),...q.lootCells,...q.patrols.flat()];
-                if(goals.some(p=>!q.reachable.has(p.y*39+p.x))||q.props.filter(p=>p.i===21).length>6)failures.push(loc.id);
+                const lights=q.props.filter(o=>o.i===21);
+                const inside=q.props.filter(o=>[32,33,34,35].includes(o.i)&&q.valid(o.cell));
+                const tooClose=(items,gap)=>items.some(a=>items.some(b=>a!==b&&a.i===b.i&&q.dist(a.cell,b.cell)<gap));
+                if(ex.les.revision!==3||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
+                    lights.length>6||lights.some(o=>!q.valid(o.cell))||tooClose(lights,6)||
+                    inside.filter(o=>o.i===33).length>3||inside.filter(o=>o.i===34).length>4||
+                    tooClose(inside,2))failures.push(loc.id);
             }
             return failures;
         }""")

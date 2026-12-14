@@ -228,6 +228,9 @@ class Kasino(unittest.TestCase):
                 multiplayerEnabled=true;
                 firebaseDB={ref:path=>({once:async()=>({val:()=>path==='pokerTables'?{local:t}:path==='pokerTables/local'?t:null})})};
                 await showPokerLobby();
+                tap('create-low');
+                const createAmount=document.getElementById('ka-amount').valueAsNumber;
+                await showPokerLobby();
                 tap('join-0');await Promise.resolve();
                 const n=document.getElementById('ka-amount');
                 const initial=n.valueAsNumber;
@@ -235,20 +238,89 @@ class Kasino(unittest.TestCase):
                 const min=n.valueAsNumber;
                 tap('home');await Promise.resolve();await Promise.resolve();
                 tap('bot');tap('low');
-                return [initial,min,screenKA(),state.money];
+                return [createAmount,initial,min,screenKA(),state.money];
             } finally { firebaseDB=db;multiplayerEnabled=mp; }
         }""")
-        self.assertEqual(result,[1000,200,'entry',2000])
+        self.assertEqual(result,[1000,1000,200,'entry',2000])
 
     def test_skutecne_obnoveni_stranky(self):
-        self.js("showBlackjack();deck(['5','6','10','9','K']);wager()")
+        self.js("showBlackjack();deck(['5','6','10','9','K'])")
+        self.page.locator('#ka-stake').fill('137')
+        self.js("wager()")
         self.page.reload(timeout=30000)
         self.js("loadGame();showCasinoMain()")
         self.assertEqual(self.js("[state.money,state.casinoRound?.game,state.casinoRound?.player.length]"),
-                         [1980,'blackjack',2])
+                         [1863,'blackjack',2])
         self.page.locator('.ka-resume [data-act="open-blackjack"]').tap()
         self.page.locator('[data-act="play-double"]').tap()
         self.page.reload(timeout=30000)
         self.js("loadGame();showCasinoMain()")
         self.assertEqual(self.js("[state.money,!!state.casinoRound,state.casinoStats.totalWon]"),
-                         [2040,False,40])
+                         [2274,False,274])
+
+    def test_vlastni_castky(self):
+        won=0
+        for i,(game,play,payout) in enumerate([
+            ('slots','wager([0,0,0])',1096),
+            ('wheel','wager([.1])',178),
+            ('highlow',"wager([0,.99],'seven')",685),
+            ('blackjack',"deck(['A','K','9','3']);wager()",342),
+            ('war','wager([.99,0])',274),
+            ('craps','wager([0,.99])',274),
+            ('keno',"tap('pick-1');wager(Array(10).fill(0))",479)
+        ]):
+            with self.subTest(game=game):
+                self.js('g=>PPKasino.open(g)',game)
+                self.page.locator('#ka-stake').fill('137')
+                self.js(play)
+                won+=payout-137
+                self.ledger(2000+won,i+1,won,0)
+
+    def test_chybny_vstup_a_maximum(self):
+        self.js('showSlotMachine()')
+        field=self.page.locator('#ka-stake')
+        for value in ('','0','-3','1.2','2e3','1abc','2001','9007199254740993'):
+            field.fill(value)
+            self.assertTrue(self.js("btn('play-start').disabled"))
+            self.js("wager()")
+        self.js("tap('maximum')")
+        self.assertEqual(field.input_value(),'2000')
+        self.assertEqual(self.js('state.money'),2000)
+        self.js("tap('bet-25')")
+        self.assertEqual(field.input_value(),'25')
+        field.fill('1')
+        self.js("wager([0,0,.7])")
+        self.ledger(1999,1,0,1)
+        self.js("showWarGame();tap('maximum');wager([0,0]);resume()")
+        self.assertEqual(self.js("[state.money,state.casinoRound.stake,btn('play-match').disabled]"),[0,1999,True])
+        self.assertEqual(field.count(),0)
+        self.js("wager([],'surrender')")
+        self.ledger(999,2,0,1001)
+
+    def test_vlastni_vklad_a_zvyseni(self):
+        self.js("tap('solo')")
+        field=self.page.locator('#ka-stake')
+        field.fill('49')
+        self.assertTrue(self.js("btn('buy-custom').disabled"))
+        field.fill('373')
+        self.js("tap('buy-custom');clearTimeout(_soloTimer);_soloApplyAction('dealer','call')")
+        self.assertEqual(self.js("[state.money,state.soloTable.pot,state.soloTable.playerStack]"),[1627,40,353])
+        for bad in ['0','19','354','21.5']:
+            field.fill(bad)
+            self.assertTrue(self.js("btn('soloact-raise').disabled"))
+            self.js("tap('soloact-raise')")
+        field.fill('77')
+        self.js("tap('soloact-raise');clearTimeout(_soloTimer)")
+        self.assertEqual(self.js("((s)=>[s.pot,s.playerStreet,s.playerStack,s.lastRaise])(saved().soloTable)"),[117,97,276,77])
+        self.js("_soloApplyAction('dealer','raise')")
+        self.assertEqual(field.input_value(),'77')
+        self.js("tap('maximum')")
+        self.assertEqual(field.input_value(),'199')
+        self.assertIn('276',self.page.locator('#ka-limit').inner_text())
+        self.js("tap('soloact-raise');clearTimeout(_soloTimer);_soloApplyAction('dealer','call')")
+        self.assertEqual(self.js("((s)=>[s.handOver,s.pot,s.playerStack+s.dealerStack+(s.rakeTotal||0)])(saved().soloTable)"),[True,0,746])
+
+    def test_navrat_nevyrovnane_sazky(self):
+        self.js('''tap('solo');tap('buy-500');clearTimeout(_soloTimer);_soloApplyAction('dealer','call');
+            tap('maximum');tap('soloact-raise');clearTimeout(_soloTimer);_soloApplyAction('dealer','fold');tap('leave')''')
+        self.assertEqual(self.js('[state.money,saved().money]'),[2020,2020])

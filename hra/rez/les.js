@@ -268,7 +268,7 @@ window.PPLes = (() => {
             const p=inner(point)?point:closest(free.filter(a=>!used.has(id(a))&&dist(a,home)>=2&&(!area||!lane(a))),point);
             used.add(id(p));lootCells.push(p);
         }
-        window.PPPopel?.dress(props,zone,first,random,area);
+        window.PPPopel?.dress(props,zone,first,random,area,revision>=3&&!area?p=>near(p).some(lane):null);
         for(const p of props)if(p.i===32||p.sprite>=6){
             const r=Math.round(p.y/30);
             obscured.add(id(at(Math.round((p.x-32*(r&1))/64),r)));
@@ -1195,7 +1195,7 @@ window.PPLes = (() => {
             const name=key.locationId||key.les?.locationId||'forest_edge';
             const loc=WORLD_LOCATIONS.find(x=>x.id===name)||{id:name};
             // Při načtení starší bitvy musí zůstat souřadnice, terén i poškození shodné.
-            map=build(loc,key.les?(key.les.revision||1):2);
+            map=build(loc,key.les?(key.les.revision||1):3);
             if(key.les?.damage)map.reapply(key);
             fields.set(key,map);
         }

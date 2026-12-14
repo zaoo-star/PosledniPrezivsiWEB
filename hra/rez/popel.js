@@ -56,13 +56,31 @@ window.PPPopel=(()=>{
         g.restore();
     }
     // Přidělit efekty jen existujícím překážkám. Kolem východů a dveří nevzniká žádná nová kolize.
-    function dress(props,zone,first,random,area=false){
-        const flames=[];
+    // Venkovní mapy od třetí verze. Když se sem kulisa nehodí, zůstane
+    // původní kámen, strom nebo keř na stejném políčku.
+    function roadside(zone,byRoad){
+        const limits={
+            zem:[3,1,2,1],pole:[5,3,3,3],hrbitov:[6,1,2,0],snih:[3,2,2,1],
+            pustina:[7,3,4,5],pristav:[5,3,3,4],mocal:[3,0,4,1],dul:[0,0,3,0],sopka:[0,0,0,0]
+        }[zone]||[0,0,0,0];
+        const placed=[[],[],[],[]],spacing=[285,540,470,360];
+        return (p,i)=>{
+            const k=i-32;
+            if(placed[k].length>=limits[k]||k!==0&&!byRoad(p.cell))return false;
+            for(const [j,items] of placed.entries())for(const other of items){
+                if(Math.hypot(p.x-other.x,(p.y-other.y)*1.6)<(j===k?spacing[k]:165))return false;
+            }
+            placed[k].push(p);
+            return true;
+        };
+    }
+    function dress(props,zone,first,random,area=false,byRoad=null){
+        const flames=[],fits=byRoad&&roadside(zone,byRoad);
         const wild=['zem','pole','hrbitov','mocal'].includes(zone);
         for(const p of props){
             const {x,y}=p;
             if(x<40||x>2416||y<30||y>1660)continue;
-            const r=random(),near=first&&x<900&&y<690;
+            const before=p.i,r=random(),near=first&&x<900&&y<690;
             if(near){
                 if(p.i===3&&x===192&&y===480)p.i=33;
                 if(p.i===5&&x===352&&y===450)p.i=34;
@@ -72,6 +90,7 @@ window.PPPopel=(()=>{
             }else if(!area&&[2,3,4,16,17].includes(p.i)&&r<(wild?.21:.35)){
                 p.i=r<.1?33:32;
             }
+            if(fits&&p.i!==before&&!fits(p,p.i))p.i=before;
             const pit=p.i==='firepit';
             if(p.i==='forge'||p.i==='foundry'||p.i==='generator'){p.smoke=true;continue;}
             if(!pit&&![7,6,35,17,22].includes(p.i))continue;
