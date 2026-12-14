@@ -1,7 +1,7 @@
 /* Vzhled mapy je oddělený od cest a uložených souřadnic postavy. */
 window.PPAtlas = (() => {
     'use strict';
-    const step = 48, scales = [.76, 1, 1.28, 1.62];
+    const step = 48, landscape = [.76, 1, 1.28, 1.62], portrait = [.66, .76, 1.04, 1.42];
     const icons = {
         home:'M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M11 12h2',
         out:'M5 12h14', in:'M5 12h14M12 5v14',
@@ -39,6 +39,11 @@ window.PPAtlas = (() => {
             const grid = this.querySelector('#worldMapGrid');
             if (!grid) return;
             this.ready = true;
+            // Světla jsou součástí výjevu pod ikonami, neznačí cíle ani herní nebezpečí.
+            if (!grid.querySelector('.ma-glow')) {
+                grid.insertAdjacentHTML('afterbegin',
+                    '<div class="ma-glow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>');
+            }
             const port = this.querySelector('.ma-port'), paper = grid.parentElement;
             const here = grid.querySelector('.wm-here');
             const W = parseFloat(grid.style.width), H = parseFloat(grid.style.height);
@@ -57,6 +62,7 @@ window.PPAtlas = (() => {
             if (view.filter !== state.mapFilter) view.marks = true;
             view.filter = state.mapFilter;
             const tool = k => this.querySelector('[data-view="'+k+'"]');
+            let scales = landscape;
             let scale = 1, lockedX, lockedY;
             const mark = () => {
                 this.classList.toggle('ma-quiet', !view.marks);
@@ -66,6 +72,7 @@ window.PPAtlas = (() => {
             const place = () => {
                 if (!port.clientWidth) return;
                 const fit = Math.min(port.clientWidth/W, Math.max(240,window.innerHeight*.70)/H);
+                scales = port.clientWidth < 610 && window.innerHeight > window.innerWidth ? portrait : landscape;
                 scale = view.fit ? fit : scales[view.level];
                 this.classList.toggle('ma-fit',view.fit);
                 this.classList.toggle('ma-tiny',scale < .55);
