@@ -1038,6 +1038,56 @@ async def walk(c):
                   "__frames.size>=6 && [1,2,3,5,6,7].every(d=>__dirs.has(d))")
 
 
+async def meeting(c):
+    await prepare(c)
+    p=c.page
+    c.step("Stará farma, setkání s Martou")
+    await p.evaluate("""()=>{
+        state.world.currentLocation='old_farm';
+        state.time.hours=11;
+        state.resources.herbs=18;
+        state.lastFreeHerbs=Date.now()-13*3600000;
+        state.npcRelations={grandma_marta:{trust:36,quests:0,gifts:0,lastTalk:0}};
+        state.npcQuests={grandma_marta:{completed:['find_family_photo','gather_scrap']}};
+        showNPCDetail('grandma_marta');
+    }""")
+    await c.check("Dvě zamčené odměny a všechny tři volby se vejdou", """()=>{
+        const box=document.querySelector('.sk-panel');
+        return box.scrollHeight<=box.clientHeight+1 && !!box.querySelector('.sk-face') &&
+            box.querySelectorAll('.sk-reward:not(.sk-earned)').length===2 &&
+            box.querySelectorAll('#npcActionButtons button').length===3;
+    }""")
+    await c.tap('.sk-talk')
+    await c.check("Rozhovor odlišuje zamčená témata","!!document.querySelector('#npcTopicsContainer button:disabled')")
+    await c.tap('#npcTopicsContainer button:first-child')
+    await c.check("Odpověď na první otázku","!!document.querySelector('.sk-speech p')?.textContent.trim()")
+    await c.tap('.sk-back')
+    await c.tap('.sk-give')
+    await c.tap('[data-gift=herbs]')
+    await c.check("Výběr daru nic nestrhne","state.resources.herbs===18")
+    await c.tap('.sk-confirm')
+    await c.check("Jeden dar otevře první odměnu","state.resources.herbs===15&&state.npcRelations.grandma_marta.trust===50&&state.npcRelations.grandma_marta.gifts===1")
+    await c.tap('.sk-back')
+    await c.check("Jediná návštěva, odměna je dostupná","state.npcRelations.grandma_marta.visitCount===1&&document.querySelectorAll('.sk-earned').length===1")
+    await c.tap('.sk-quest')
+    await c.tap('.sk-text button[onclick^=acceptNPCQuest]')
+    await c.check("Úkol ihned připravený k odevzdání","state.npcQuests.grandma_marta.id==='gather_herbs'&&!!document.querySelector('.sk-task')")
+    await c.tap('.sk-task')
+    await c.tap('.sk-text button[onclick^=completeNPCQuest]')
+    await c.check("Odevzdání započtené jednou","state.resources.herbs===0&&state.npcQuests.grandma_marta.completed.includes('gather_herbs')&&state.npcRelations.grandma_marta.trust===70")
+    await c.tap('.sk-text button')
+    await c.tap('.sk-reward[data-goal="50"] .sk-claim')
+    await c.check("Marta předala byliny","state.resources.herbs===5")
+    await c.tap('.sk-text button')
+    await c.check("Odměnu nelze znovu vybrat","!document.querySelector('.sk-reward .sk-claim')&&!!document.querySelector('.sk-reward small')")
+    await c.tap('.sk-x')
+    await p.evaluate("state.world.currentLocation='bucovice';showNPCDetail('grandma_marta')")
+    await c.check("Z jiné lokace jde jen číst","!!document.querySelector('.sk-away')&&!document.querySelector('.sk-body button:enabled')")
+    await c.tap('.sk-x')
+    await c.check("Zavřeno bez zbylého okna","!document.querySelector('#postApoModalOverlay,#npcModalOverlay,#modal.show')")
+
+
+
 async def city(c):
     await prepare(c)
     p=c.page
@@ -1105,7 +1155,7 @@ async def city(c):
     await c.tap('[data-go=rosa]')
     await p.wait_for_function("__city.person?.id==='rosa'",timeout=7500)
     await c.tap('[data-cmd=sluzba]')
-    await c.check("Rosa má původní dialog","document.querySelector('#npcModalOverlay')?.innerText.toLowerCase().includes('rosa')")
+    await c.check("V ulicích se otevře profil Rosy","document.querySelector('#npcModalOverlay')?.innerText.toLowerCase().includes('rosa')")
     await p.evaluate("document.getElementById('npcModalOverlay').click()")
     await c.tap('[data-cmd=mapa]')
     await c.tap('[data-go=jih]')
@@ -2021,6 +2071,7 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
+        out[f"setkani-{w}"]=(meeting,(w,h))
         out[f"mesto-{w}"]=(city,(w,h))
         out[f"les-{w}"]=(forest,(w,h))
         out[f"vyprava-{w}"]=(expedition,(w,h))
