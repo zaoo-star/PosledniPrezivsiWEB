@@ -201,8 +201,12 @@ class Vrakoviste(unittest.TestCase):
         self.assertEqual(data,[True,1,True,'crater',.2,1,3,True,'crater','crater',True,1,0,True])
 
     def hold_cell(self,x,y):
-        self.page.wait_for_function('!!PPLes.point(E,E.ve2.hero)')
-        self.page.wait_for_timeout(570)
+        # Po přesunu testovací postavy musí být kamera opravdu na místě i při nízkém FPS.
+        self.page.wait_for_function("""()=>{
+            const a=PPLes.point(E,E.ve2.hero),b=document.getElementById('ve2c').getBoundingClientRect();
+            return a&&Math.abs(a.x-b.width/2)<2&&
+                Math.abs(a.y-b.height/2-a.z*Math.min(60,Math.max(25,b.height*.085)))<2;
+        }""")
         xy=self.js("""([x,y])=>{
             const a=PPLes.point(E,{x,y}),b=document.getElementById('ve2c').getBoundingClientRect();
             return [b.x+a.x,b.y+a.y];
@@ -254,3 +258,95 @@ class Vrakoviste(unittest.TestCase):
             const cs={units:[],log:[]};PPLes.fight(cs,E);
             return !E.les.damage.marks.length&&cs.terrain[21][4].type==='empty';
         }"""))
+
+    def test_dotyk_na_trosky(self):
+        self.js("""()=>{
+            E.enemies=[];E.ve2.hero={x:3,y:21};ve2Kick(650);
+            const f=PPLes.scenery(E),a=f.targets.find(o=>o.x===4&&o.y===21);
+            f.breakAt(a,false);f.breakAt(a,false);
+            const [x,y]=PPFyzika.worldPos(64*4+32,30*21);
+            window.frags=()=>E.les.damage.trosky.filter(r=>Math.hypot(r[4]-x,r[5]-y)<1.04);
+        }""")
+        self.page.wait_for_function('frags().some(r=>r.length===11)',timeout=12000)
+        self.hold_cell(4,21)
+        self.page.locator('#ve2choice button',has_text='Rozhrnout').tap()
+        self.assertTrue(self.js('E.les.damage.trosky.some(r=>r.length===17)'))
+        self.hold_cell(4,21)
+        self.page.locator('#ve2choice button',has_text='Odklidit').tap()
+        self.assertEqual(self.js('frags().length'),0)
+
+    def test_padajici_telesa_ulozeni_a_opakovany_impuls(self):
+        data=self.js("""()=>{
+            const store=[],sim=PPFyzika.create(store);
+            const a=sim.add('brick',[.52,.23,.26],[0,0,3]);
+            sim.tick(0);
+            for(let i=1;i<=20;i++)sim.tick(i*1000/60);
+            const falling=a.body.velocity.z<0&&a.body.position.z<2.6;
+            const stored=JSON.parse(JSON.stringify(store));
+            const clone=PPFyzika.create(stored);
+            const ok=clone.parts[0].body.velocity.z<0&&stored[0].length===17;
+            let bounce=false;
+            for(let i=0;i<300;i++){
+                clone.tick(i*1000/60);
+                if(clone.parts[0].body.velocity.z>.1)bounce=true;
+            }
+            const p=clone.parts[0].body.position;
+            const rest=!clone.active&&stored[0].length===11&&Math.abs(p.z-.13)<.015;
+            const hit=clone.grab([0,0,10],[0,0,-1]);
+            clone.drag([.75,0,2]);
+            for(let i=300;i<600;i++)clone.tick(i*1000/60);
+            const lifted=p.z>1.3;
+            clone.release();
+            for(let i=600;i<880;i++)clone.tick(i*1000/60);
+            const down=p.z<.3;
+            const number=clone.impulse(0,0,3,4);
+            return [falling,ok,bounce,rest,!!hit,lifted,down,number,clone.active,stored[0].length];
+        }""")
+        self.assertEqual(data,[True,True,True,True,True,True,True,1,True,17])
+
+    def test_fyzika_teren_spojeni_a_limity(self):
+        data=self.js("""()=>{
+            const save=[],sim=PPFyzika.create(save,{limit:8,pits:[{x:0,y:0,level:3}]});
+            const a=sim.add('stone',[.24,.23,.22],[0,0,2]);
+            sim.fixed('stena',[2,0,1.5],[.4,6,3]);
+            const b=sim.add('timber',[.5,.5,.5],[1,0,1.2],[0,0,0],[4,0,0]);
+            for(let i=0;i<330;i++)sim.tick(i*1000/60);
+            const low=a.body.position.z<-.25;
+            const blocked=b.body.position.x<1.78;
+            sim.ground();sim.forget('stena');
+            for(let i=330;i<660;i++)sim.tick(i*1000/60);
+            const flat=a.body.position.z>0;
+            for(let i=0;i<20;i++)sim.add('timber',[.5,.5,.5],[1,1,i+1]);
+            const capped=save.length===8&&sim.parts.length===8;
+            sim.clear(1,1,2);
+            return [low,blocked,flat,capped,save.length,sim.parts.length];
+        }""")
+        self.assertEqual(data,[True,True,True,True,0,0])
+
+    def test_fyzika_trosek_po_navratu_do_boje(self):
+        data=self.js("""()=>{
+            E._pendingEnemy=E.enemies[0];
+            const cs={units:[{isPlayer:true,alive:true},{team:'enemy',alive:true}],log:[]};
+            PPLes.fight(cs,E);
+            const field=PPLes.scenery(cs);
+            const a=field.targets.find(o=>o.wall?.key==='d0s0');
+            field.breakAt(a,true);
+            const count=cs.les.damage.trosky.length;
+            const stored=JSON.parse(JSON.stringify(cs));
+            const f=PPLes.scenery(stored);
+            const restored=stored.les.damage.trosky;
+            const kept=restored.every((row,i)=>row.every((v,k)=>
+                k===0?v===cs.les.damage.trosky[i][k]:Math.abs(v-cs.les.damage.trosky[i][k])<.001));
+            const before=restored.length;
+            f.breakAt(f.targets.find(o=>o.wall?.key==='d0s1'),true);
+            return [count>0,count===before,kept,restored.length>before,
+                f.targets.filter(o=>o.wall?.house===0).every(o=>o.gone&&!stored.terrain[o.y][o.x].blocked)];
+        }""")
+        self.assertEqual(data,[True]*5)
+
+    def test_omezene_animace_pruchod_zustane(self):
+        self.page.emulate_media(reduced_motion='reduce')
+        self.assertEqual(self.js("""()=>{
+            const f=PPLes.scenery(E),a=f.targets.find(o=>o.wall?.key==='d0s0');
+            return [PPFyzika.available(),f.breakAt(a,true),a.gone,E.les.damage.trosky.length];
+        }"""),[False,True,True,0])

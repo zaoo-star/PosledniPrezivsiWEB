@@ -91,7 +91,7 @@ window.PPDomy=(()=>{
         const s=m.drop.side,dx=m.fallen?0:[-66,66,66,-66][s],dy=m.fallen?0:s<2?39:-39;
         const span=m.fallen?139:83;
         g.save();
-        for(let i=0;i<26;i++){
+        if(!m.drop.physical)for(let i=0;i<26;i++){
             const a=i*2.39,b=.35+.58*Math.abs(Math.sin(i*3.1)),p=Math.min(1,k/b);
             const x=dx+Math.cos(a)*span*(.21+.79*p),y=dy+Math.sin(a)*span*(.16+.42*p);
             const z=(1-p)*(32+(i*29%65)+p*109);

@@ -15,8 +15,13 @@ function ve2Kick(){}
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const tabs=[...document.querySelectorAll('nav button')],areas=['areal','zem','snih'];
     const art=PPLes.art.load,hit=$('#hit'),status=$('#status');
-    let area=0,stage=0,cs,fire,loaded=false,last=0,stamp=0;
+    let area=0,stage=0,cs,fire,sim,loaded=false,last=0,stamp=0;
     function reset(){
+        sim=PPFyzika.create();
+        if(sim){
+            sim.fixed('vrak',[...PPFyzika.worldPos(38,-42),.2],[4.92,1.94,.4],-Math.PI/4);
+            if(!area)sim.fixed('zed',[...PPFyzika.worldPos(123,-68),1.22],[3.86,.34,2.44],-Math.PI/4);
+        }
         cs={ve2:{hero:{x:10,y:15}},enemies:[]};
         fire=null;stage=0;stamp=0;update();
     }
@@ -25,7 +30,7 @@ function ve2Kick(){}
         hit.disabled=!loaded;
         hit.textContent=['Spustit výbuch','Uhasit','Zasypat jámu','Znovu'][stage];
         $('#condition').textContent=['Neporušený terén',rain?'Trosky v dešti dohoří rychleji':'Trosky hoří a postupně dohasnou','Kráter zpomalí chůzi a zlepší obranu','Jáma je zasypaná. Vrak zůstal.'][stage];
-        status.textContent=loaded?['Vyzkoušej poškození okolí','Oheň na kraji jámy','Obrana v jámě +20 %','Cesta je volná'][stage]:'Načítám oblast…';
+        status.textContent=loaded?['Vyzkoušej poškození okolí','Oheň na kraji jámy','Obrana v jámě +20 %','Klepni do trosek'][stage]:'Načítám oblast…';
         $('#roof').setAttribute('aria-pressed',String(rain));
         $('#roof').textContent=rain?'Bez deště':'Déšť';
         tabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===area)));
@@ -58,8 +63,15 @@ function ve2Kick(){}
             const field={targets:[p],valid:()=>true,clear:()=>true,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),
                 breakAt:()=>true,scorch:()=>{fire=PPTeren.ignite(p);fire.duration*=.42;}};
             PPSkody.impact(cs,field,p,PPSkody.plan(cs,field,p));
+            if(sim){
+                sim.ground([{x:-26,y:19,level:3}]);
+                sim.prop({i:6,x:-26,y:19,s:1.55},false,true);
+                sim.prop({i:7,x:38,y:-42,s:1},false,true);
+                sim.impulse(...PPFyzika.worldPos(-26,19),4.6,4.4);
+            }
             stamp=performance.now();
         }else if(stage===1)fire=null;
+        else sim?.ground();
         stage++;update();draw(performance.now());
     };
     function draw(now){
@@ -104,6 +116,9 @@ function ve2Kick(){}
         if(!stage)prop(6,-26,19,1.63);
         else if(stage===3)prop(6,-26,19,1,false,true);
         else PPTeren.crater(g,{x:6,y:1,level:3},areas[area],-26,19,now);
+        if(sim){
+            sim.tick(now);PPFyzika.draw(g,sim);
+        }
         if(fire){
             const h=PPTeren.heat(fire);
             PPTeren.burn(g,art('les-ohen'),17,-7,1.32,now,h);
@@ -127,11 +142,17 @@ function ve2Kick(){}
         }
     }
     function loop(t){
-        if(t-last>=(reduced.matches?350:32)&&(fire||PPTeren.wet()||t-stamp<1900||t-last>450)){
+        if(t-last>=(reduced.matches?350:32)&&(sim?.active||fire||PPTeren.wet()||t-stamp<1900||t-last>450)){
             draw(t);last=t;
         }
         requestAnimationFrame(loop);
     }
+    cv.onclick=e=>{
+        if(!sim||stage<1)return;
+        const r=cv.getBoundingClientRect(),k=Math.min(r.width/310,r.height/298);
+        const point=PPFyzika.worldPos((e.clientX-r.left-r.width*.5)/k,(e.clientY-r.top-r.height*.55)/k);
+        sim.impulse(...point,2.8,3.8);
+    };
     new ResizeObserver(()=>draw(performance.now())).observe(cv);
     select(0);requestAnimationFrame(loop);
 })();

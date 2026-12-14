@@ -275,7 +275,18 @@ window.PPLes = (() => {
         }
         // Seznam překážek vzniká až po ověření cest a výběru kulis. V uložené hře stačí
         // číslo pole, stupeň poškození a místa dopadů. Neuchováváme další kopii mapy.
-        const damage={objects:{},marks:[],fires:{},out:{},lit:{},moved:{}},objects=[],pits=new Map();
+        const damage={objects:{},marks:[],fires:{},out:{},lit:{},moved:{},trosky:[]},objects=[],pits=new Map();
+        let physics=null,terrainDirty=false,geometryDirty=false;
+        const worldPoint=p=>{const a=pos(p);return PPFyzika.worldPos(a.x,a.y);};
+        const relief=()=>damage.marks.map(m=>({...pos(m),level:m.level}));
+        function dynamics(){
+            if(!physics&&window.PPFyzika?.available()){
+                physics=PPFyzika.create(damage.trosky,{pits:relief()});
+                terrainDirty=false;geometryDirty=true;
+            }
+            return physics;
+        }
+        const loose=q=>physics?.near(...worldPoint(q),1.04).length>0;
         const pit=p=>pits.get(id(p));
         const surface=p=>pit(p)?{type:'crater',name:'Kráter',defenseBonus:.2,desc:'Obrana +20 %'}:{type:'empty'};
         function changeGround(cs,p,level){
@@ -288,6 +299,7 @@ window.PPLes = (() => {
                 pits.delete(id(old));damage.marks.splice(damage.marks.indexOf(old),1);
             }
             if(cs.terrain?.[p.y]?.[p.x]&&!solid(p)&&!cs.les.away?.some(a=>eq(p,a.cell)))cs.terrain[p.y][p.x]=surface(p);
+            terrainDirty=true;
             session(cs.les).radar=null;
         }
         for(const p of props){
@@ -316,6 +328,10 @@ window.PPLes = (() => {
             Object.assign(o.p,pos(q),{cell:at(q.x,q.y)});
             blocked.add(id(q));
             damage.moved[o.key]=o.p.cell;
+            if(physics){
+                physics.forget(o.key);geometryDirty=true;
+                physics.impulse(...worldPoint(q),1.57,2.4);
+            }
         }
         function destination(E,o){
             if(!mobile(o)||dist(o,E.ve2.hero)!==1)return;
@@ -366,6 +382,9 @@ window.PPLes = (() => {
                 damage.objects[o.key]=value;
             }
             for(const m of saved.marks||[])if(m&&valid(m)&&!solid(m)&&!atGate(m)&&!inner(m))changeGround(cs,m,m.level||1);
+            if(Array.isArray(saved.trosky)&&saved.trosky.length){
+                damage.trosky=saved.trosky.slice(-64);dynamics();
+            }
             cs.les.damage=damage;
         }
         function scenery(cs){
@@ -373,16 +392,30 @@ window.PPLes = (() => {
             return {targets:objects,dist,clear,valid,
                 wallAt:(G,p,u)=>PPDomy.pick(houses,G,p,u,clear,dist),point:p=>{
                 const v=pos(p);return {x:v.x,y:v.y*1.84};
+            },shake(p,radius){
+                if(!valid(p))return;
+                physics?.impulse(...worldPoint(p),2.7+radius*1.13,4.35);
             },scorch(p,radius=1){
                 if(!valid(p)||solid(p)||atGate(p)||inner(p))return;
                 const level=pit(p)?.level||0;
                 changeGround(cs,p,Math.max(level+1,radius));
                 if(!level)cs.log?.push('Vznikl kráter. Kdo v něm stojí, má o 20 % vyšší obranu.');
-            },breakAt(o,blast){
+            },breakAt(o,blast,source){
                 if(o.gone)return false;
+                const sim=dynamics();
+                geometryDirty=true;
                 if(o.wall){
                     const h=houses[o.wall.house],m=h.model;
+                    const intact=m.walls.filter(w=>w.level!==2),first=!m.gaps;
                     const breach=PPDomy.change(h,o.wall,blast?2:o.wall.level+1,damage.objects,q=>freeWall(cs,q));
+                    if(sim){
+                        for(const wall of intact){
+                            if(wall!==o.wall&&wall.level!==2)continue;
+                            sim.wall(h,wall.side,wall!==o.wall,first&&breach&&wall===o.wall,
+                                !breach,source&&worldPoint(source));
+                        }
+                        if(m.drop)m.drop.physical=true;
+                    }
                     if(breach){
                         const s=session(cs.les);
                         s.radar=null;s.roofs[o.wall.house]=0;
@@ -391,8 +424,10 @@ window.PPLes = (() => {
                     return breach;
                 }
                 if(!blast&&PPSkody.thick(o.i)&&!o.p.chipped){
+                    sim?.prop(o.p,true,false);
                     o.p.chipped=true;damage.objects[o.key]=1;return false;
                 }
+                sim?.prop(o.p,false,blast);
                 damage.objects[o.key]=2;
                 const f=blast||o.p.fire&&!damage.out[o.key]?PPTeren.ignite(o.p):null;
                 if(f)damage.fires[o.key]=f;
@@ -588,19 +623,20 @@ window.PPLes = (() => {
             const site=objects.filter(o=>!o.wall&&eq(o,q));
             const burning=o=>o.gone?PPTeren.heat(damage.fires[o.key])>0:o.p.fire&&!damage.out[o.key];
             const o=site.find(burning)||site.find(a=>!a.gone),hole=pit(q);
-            if(!o&&!hole)return false;
+            const debris=!hole&&!o&&loose(q);
+            if(!o&&!hole&&!debris)return false;
             cancel(E);
             const far=dist(v.hero,q)>1,hot=o&&burning(o),risky=o&&!o.gone&&PPSkody.volatile(o);
             const water=()=>state.inv.find(a=>a.id==='water'&&(a.count??1)>0);
-            const name=hole?'Kráter':PPSkody.name(o);
-            const desc=hole?'V jámě jdeš pomaleji. V boji máš o 20 % vyšší obranu. Zasypáním o kryt přijdeš.':
+            const name=hole?'Kráter':debris?'Volné trosky':PPSkody.name(o);
+            const desc=debris?'Můžeš projít, rozhrnout trosky do stran nebo je úplně odstranit.':hole?'V jámě jdeš pomaleji. V boji máš o 20 % vyšší obranu. Zasypáním o kryt přijdeš.':
                 risky?'Výbušný obsah. Tuhle překážku nelze rozebrat ručně.':
                 o.i==='firepit'?'Rozsvítíš okolí ohniště.':o.p.chipped?'Dokonči rozebrání a uvolníš cestu.':
                 PPSkody.remaining(o)>1?'Rozebrání má dvě fáze. První poškodí kryt, druhá uvolní cestu.':'Odstraníš překážku a uvolníš cestu.';
             const push=!far&&!hot&&mobile(o);
             const info=hot?'Hoří tu. Hašením spotřebuješ jednu láhev vody.':push?
                 'Odsuneš kryt o pole od sebe, nebo ho rozebereš. Pokud není místo, zkus jinou stranu.':desc;
-            const aim=s.aim={cell:q,prop:o||hole,work:true};
+            const aim=s.aim={cell:q,prop:o||hole||q,work:true};
             s.blockedAim=true;s.goal=s.loot=s.foe=null;v.route=[];
             panel.classList.add('les-aim','ok-trip','les-work');
             panel.innerHTML='<div class="ok-data"><div><b>'+_cv2Esc(name)+'</b><span>'+(far?'Mimo dosah':'Na dosah')+
@@ -632,6 +668,16 @@ window.PPLes = (() => {
                 damage.out[o.key]=true;delete damage.fires[o.key];delete damage.lit[o.key];
                 ve2Hint('Uhašeno • spotřeba 1 láhev vody');
             },!water());
+            else if(debris){
+                button('Rozhrnout',()=>{
+                    physics.impulse(...worldPoint(q),2.1,3.8);
+                    ve2Hint('Volné kusy se rozletěly do stran');
+                });
+                button('Odklidit',()=>{
+                    physics.clear(...worldPoint(q),1.04);
+                    ve2Hint('Volné trosky odklizeny');
+                });
+            }
             else if(hole)button('Zasypat',()=>{
                 changeGround(E,q,0);ve2Hint('Jáma zasypaná • tudy zase projdeš běžným tempem');
             });
@@ -700,6 +746,7 @@ window.PPLes = (() => {
                 const w=s.walk;s.walk=null;
                 v.trail.unshift(w.from);v.trail.length=Math.min(24,v.trail.length);
                 v.hero=w.to;
+                if(physics)physics.impulse(...worldPoint(w.from),1.07,1.31);
                 const foe=E.enemies.find(e=>e.alive&&dist(v.hero,e.cell)<=2&&
                     (!s.cooldown||e===s.foe||dist(v.hero,e.cell)===1)&&
                     (dist(v.hero,e.cell)===1||near(v.hero).some(a=>!solid(a)&&dist(a,e.cell)===1)));
@@ -901,6 +948,8 @@ window.PPLes = (() => {
                 points.set(e.pointerId,p);
                 if(points.size>1){drag=cv.skipTap=true;return;}
                 if(E){
+                    // Kamera může při dlouhém dotyku ještě dojíždět za postavou.
+                    pressView=s.G;
                     pressTime=e.timeStamp;
                     timer=setTimeout(()=>hold(p),holdMs);
                 }else if(cs){
@@ -909,12 +958,12 @@ window.PPLes = (() => {
                 }
             };
             const holdMs=380;
-            let pressTime,pressed;
+            let pressTime,pressed,pressView;
             function hold(p){
-                if(!cv.isConnected||drag||!E||!s.G||s.walk||window._explore3D!==E)return;
-                const cell=s.G.hit(p.x,p.y);
-                const direct=cell&&(pit(cell)||objects.some(o=>!o.wall&&eq(o,cell)&&(!o.gone||PPTeren.heat(damage.fires[o.key]))));
-                const o=direct?cell:PPOkoli.pick(E,s.G,p.x,p.y,true);
+                if(!cv.isConnected||drag||!E||!pressView||s.walk||window._explore3D!==E)return;
+                const cell=pressView.hit(p.x,p.y);
+                const direct=cell&&(pit(cell)||loose(cell)||objects.some(o=>!o.wall&&eq(o,cell)&&(!o.gone||PPTeren.heat(damage.fires[o.key]))));
+                const o=direct?cell:PPOkoli.pick(E,pressView,p.x,p.y,true);
                 if(o&&!o.wall&&work(E,s,at(o.x,o.y)))drag=cv.skipTap=true;
             }
             function inspect(){
@@ -1005,6 +1054,11 @@ window.PPLes = (() => {
                 if(Math.abs(follow.x-s.cx)+Math.abs(follow.y-clamp(h*.085,25,60)-s.cy)>1)(cs?_cv2Kick:ve2Kick)(160);
             }
             const G=s.G=view(s,w,h),{left,top,z}=G;
+            if(physics){
+                if(terrainDirty){physics.ground(relief());terrainDirty=false;}
+                if(geometryDirty){physics.sync(objects,houses);geometryDirty=false;}
+                if(physics.tick(now))(cs?_cv2Kick:ve2Kick)(80);
+            }
             const list=[],figures=[],labels=[],add=(y,paint)=>list.push({y,paint});
             const salvage=yard?load("les-srot"):null;
             const light=load(ground),atlas=load('les-objekty'),extra=load('les-svet');
@@ -1186,6 +1240,7 @@ window.PPLes = (() => {
                 }
                 if(!cs&&!open&&!behind&&s.roofs[index]>.92&&Math.abs(entry.x-hero.x)+Math.abs(entry.y-hero.y)<520)labels.push(()=>badge(g,entry.x+(flip?9:-9),entry.y-39,'Vstoupit'));
             });
+            if(physics)PPFyzika.draw(g,physics,add,G);
             if(cs){
                 const current=cs.selectedUnit, moves=new Set((cs.validMoves||[]).map(id));
                 for(const p of all){

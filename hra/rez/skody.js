@@ -65,7 +65,7 @@ window.PPSkody=(()=>{
     // První výbuch zasahuje kulisy dle rádiusu události, další přeskakují jen na sousední pole.
     function plan(cs,field,target,radius=1){
         const waves=[{p:target,radius,delay:0}],broken=new Map(),cells=new Map();
-        const scheduled=new Set(),sections=new Set();
+        const scheduled=new Set(),sections=new Set(),centres=new Map();
         for(const wave of waves){
             const {p,radius:r,delay}=wave;
             for(const q of field.targets){
@@ -74,7 +74,7 @@ window.PPSkody=(()=>{
                     if(sections.has(q.wall))continue;
                     sections.add(q.wall);
                 }
-                broken.set(q,delay);
+                broken.set(q,delay);centres.set(q,p);
                 if(!volatile(q))continue;
                 const id=q.x+','+q.y;
                 if(scheduled.has(id))continue;
@@ -99,7 +99,7 @@ window.PPSkody=(()=>{
             const area=cells.get(p.x+','+p.y);
             if(area)hits.push({u,p,amount:Math.max(1,area.power-Math.min(12,Math.floor((u.defense||0)*.25)))});
         }
-        return {waves,broken,cells,hits,total:scheduled.size};
+        return {waves,broken,cells,hits,centres,total:scheduled.size};
     }
     function detonate(cs,field,pattern,from){
         const {waves,broken,hits,total}=pattern;
@@ -109,12 +109,14 @@ window.PPSkody=(()=>{
         }
         let count=0;
         for(const [q,delay] of broken){
-            if(!field.breakAt(q,true))continue;
+            if(!field.breakAt(q,true,pattern.centres?.get(q)))continue;
             count++;
             queue(cs,q,'debris',q.i,null,(from?190:75)+delay);
         }
         // Až po uvolnění půdorysu. Zeď, která ještě drží, se nesmí změnit na průchozí díru.
-        for(const {p,radius} of waves)field.scorch?.(p,radius);
+        for(const {p,radius} of waves){
+            field.scorch?.(p,radius);field.shake?.(p,radius);
+        }
         if(total>1)cs.log?.push('Řetězový výbuch • počet ohnisek '+total);
         if(count)cs.log?.push('Výbuch ničí okolí · zničené překážky '+count);
         if(!cs.ve2)for(const {u,amount} of hits){
@@ -138,7 +140,7 @@ window.PPSkody=(()=>{
     }
     function impact(cs,field,o,pattern,from){
         if(pattern)return detonate(cs,field,pattern,from);
-        const broken=field.breakAt(o,false);
+        const broken=field.breakAt(o,false,from);
         cs.log?.push((broken?'Zničeno':'Poškozeno')+' · '+name(o));
         queue(cs,o,broken?'debris':'chip',o.i,from,144);
         (cs.ve2?ve2Kick:_cv2Kick)(1120);
@@ -152,7 +154,7 @@ window.PPSkody=(()=>{
         if(!ranged&&!p){_kcAttackAnim(from,to,false);return;}
         _kcAttackAnim(from,end,ranged);
         if(explosive||volatile(p))return blast(cs,end,explosive?2:1,from);
-        const broken=p&&field.breakAt(p,false);
+        const broken=p&&field.breakAt(p,false,from);
         if(p)cs.log?.push((broken?'Zničeno':'Poškozeno')+' · '+label(p.i));
         queue(cs,end,p?broken?'debris':'chip':'dust',p?.i,ranged?from:null,144);
         _cv2Kick(1120);

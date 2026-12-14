@@ -10,42 +10,40 @@ const stages=props?['Původní stav','','Poškozeno','','Zničeno']:['Bez poško
 const verbs=props?['Poškodit','','Zničit','','Zničeno']:['Poškodit zeď','Prorazit zeď','Další stěna','Zbořit dům','Zříceno'];
 const images=[],buttons=[],reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let selected=0,stage=0,roof=true,yaw=.78,tilt=.50,drag=null,mode='loading',loadId=0;
-let gl,program,mesh=[],fall=null,frame,cache=new Map();
+let gl,program,mesh=[],sim=null,zoom=1,slow=false,frame,cache=new Map();
 const vert=`
 attribute vec3 p;
 attribute vec3 n;
 attribute vec3 base;
-attribute vec3 origin;
+uniform vec4 spin;
+uniform vec3 offset;
+uniform float shadow;
 uniform vec2 scale;
 uniform vec2 angle;
-uniform float time;
+
 uniform float pivot;
 varying vec3 world;
 varying vec3 color;
 void main(){
     float c=cos(angle.x),s=sin(angle.x),h=cos(angle.y),v=sin(angle.y);
-    vec3 point=p;
-    if(time>=0.0){
-        float seed=fract(sin(dot(origin,vec3(73.1,93.3,17.1)))*103.13);
-        float k=max(0.0,time-.12*seed);
-        float a=k*(seed-.5)*8.0;
-        vec3 local=(point-origin)*(1.0-smoothstep(.22,.91,k));
-        local.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*local.xz;
-        point=origin+local;
-        point.xy+=vec2(cos(seed*39.0),sin(seed*39.0))*.98*k;
-        point.z=local.z+max(.13,origin.z+k*seed*1.6-10.0*k*k);
+    vec3 point=p+2.0*cross(spin.xyz,cross(spin.xyz,p)+spin.w*p)+offset;
+    vec3 normal=n+2.0*cross(spin.xyz,cross(spin.xyz,n)+spin.w*n);
+    if(shadow>.5){
+        point.xy+=vec2(.31,.18)*point.z;
+        point.z=-.03;
     }
     vec3 q=point-vec3(0.,0.,pivot);
     float d=s*q.x-c*q.y;
     gl_Position=vec4((q.x*c+q.y*s)*scale.x,(h*q.z-v*d)*scale.y,-(h*d+v*q.z)*.07,1.);
-    float key=max(0.,dot(n,normalize(vec3(-.44,-.68,.74))));
-    vec3 light=vec3(.59,.62,.68)+vec3(.66,.53,.38)*key+max(0.,n.z)*vec3(.17,.18,.2);
-    color=base*light*(.67+.33*smoothstep(-.2,.69,p.z));
+    float key=max(0.,dot(normal,normalize(vec3(-.44,-.68,.74))));
+    vec3 light=vec3(.59,.62,.68)+vec3(.66,.53,.38)*key+max(0.,normal.z)*vec3(.17,.18,.2);
+    color=base*light*(.67+.33*smoothstep(-.2,.69,point.z));
     if(base.r>.95&&base.g>.53&&base.b<.38)color=vec3(1.,.79,.42);
     world=p;
 }`;
 const frag=`
 precision highp float;
+uniform float shadow;
 varying vec3 world;
 varying vec3 color;
 float noise(vec3 p){
@@ -54,6 +52,7 @@ float noise(vec3 p){
     return fract((p.x+p.y)*p.z);
 }
 void main(){
+    if(shadow>.5){gl_FragColor=vec4(.009,.007,.004,.52);return;}
     float grain=.8+.24*noise(floor(world*52.))+.16*noise(floor(world*11.));
     gl_FragColor=vec4(color*grain,1.);
 }`;
@@ -93,16 +92,121 @@ function decode(buffer){
             const cross=[y*w-z*v,z*u-x*w,x*v-y*u];
             const len=Math.hypot(...cross)||1;
             const normal=cross.map(t=>t/len);
-            const center=a.map((r,j)=>face.reduce((total,t)=>total+t[j],0)/face.length);
             for(let k=2;k<face.length;k++){
-                for(const p of [a,face[k-1],face[k]])result.push(...p,...normal,...color,...center);
+                for(const p of [a,face[k-1],face[k]])result.push(...p,...normal,...color);
             }
         }
-        const data=gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER,data);
-        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(result),gl.STATIC_DRAW);
-        return {data,count:result.length/12};
+        return upload(new Float32Array(result));
     });
+}
+// Původní trojúhelníky řežeme rovinami buněk. Oříznuté díly dostanou vlastní
+// těžiště a kolizní kvádr. Textura, barva a normála zůstanou z původního modelu.
+function upload(raw){
+    const data=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,data);
+    gl.bufferData(gl.ARRAY_BUFFER,raw,gl.STATIC_DRAW);
+    return {data,count:raw.length/9,raw};
+}
+function clip(poly,axis,level,side){
+    const inside=a=>(a[axis]-level)*side>=0;
+    const out=[];
+    let a=poly.at(-1);
+    for(const b of poly){
+        if(inside(a)!==inside(b)){
+            const k=(level-a[axis])/(b[axis]-a[axis]);
+            out.push(a.map((x,i)=>x+k*(b[i]-x)));
+        }
+        if(inside(b))out.push(b);
+        a=b;
+    }
+    return out;
+}
+function split(index){
+    const src=mesh[index].raw;
+    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+    const axes=[0,1,2],roof=!props&&index>=13,side=(index-1)%4;
+    const grid=props?selected===8?[6,1,4]:[9,10].includes(selected)?[2,2,4]:[3,2,2]:
+        roof?[4,4,1]:side%2?[1,4,3]:[4,1,3];
+    for(let i=0;i<src.length;i+=9)for(const j of axes){
+        min[j]=Math.min(min[j],src[i+j]);max[j]=Math.max(max[j],src[i+j]);
+    }
+    const step=axes.map(i=>Math.max(.001,(max[i]-min[i])/grid[i]));
+    const bin=(a,i)=>Math.min(grid[i]-1,Math.max(0,Math.floor((a[i]-min[i])/step[i])));
+    const groups=new Map();
+    for(let at=0;at<src.length;at+=27){
+        const face=axes.map(i=>Array.from(src.subarray(at+i*9,at+i*9+3)));
+        const start=axes.map(i=>Math.min(...face.map(p=>bin(p,i))));
+        const end=axes.map(i=>Math.max(...face.map(p=>bin(p,i))));
+        const attr=src.subarray(at+3,at+9);
+        for(let x=start[0];x<=end[0];x++)for(let y=start[1];y<=end[1];y++)for(let z=start[2];z<=end[2];z++){
+            const id=x+y*8+z*64,cell=[x,y,z];
+            let poly=face;
+            for(const i of axes)if(start[i]!==end[i]){
+                const a=min[i]+cell[i]*step[i];
+                poly=clip(poly,i,a,1);
+                if(poly.length)poly=clip(poly,i,a+step[i],-1);
+                if(poly.length<3)break;
+            }
+            if(poly.length<3)continue;
+            if(!groups.has(id))groups.set(id,{raw:[],lo:[...max],hi:[...min]});
+            const {raw,lo,hi}=groups.get(id);
+            for(let k=2;k<poly.length;k++)for(const p of [poly[0],poly[k-1],poly[k]]){
+                raw.push(...p,...attr);
+                for(const i of axes){lo[i]=Math.min(lo[i],p[i]);hi[i]=Math.max(hi[i],p[i]);}
+            }
+        }
+    }
+    const kind=props?['iron','sheet','sheet','rubber','iron','iron','iron','timber','brick','timber','timber','iron'][selected]:
+        roof?(selected===3?'tile':'iron'):['sheet','timber','stone','brick','timber'][selected];
+    for(const [id,{raw,lo,hi}] of groups){
+        const dim=axes.map(i=>Math.max(.09,(hi[i]-lo[i])*.91));
+        const pos=axes.map(i=>(lo[i]+hi[i])*.5);
+        if(dim.filter(d=>d<.1).length>1&&raw.length<120)continue;
+        for(let i=0;i<raw.length;i+=9)for(const j of axes)raw[i+j]-=pos[j];
+        const blob=upload(new Float32Array(raw));
+        blob.raw=null;
+        const [x,y,z]=pos,r=Math.sin(id*7.2+index*2.9);
+        const angle=props?Math.atan2(y,x):side*Math.PI/2-Math.PI/2;
+        // Spodek zůstává u paty stěny, horní bloky se překlápějí přes něj.
+        const v=props?1.52+z*.62:roof?.39:.37+z*1.04+r*.44;
+        const dx=v*Math.cos(angle)+r*.59,dy=v*Math.sin(angle)+.48*Math.sin(x*5+z);
+        pos[2]=Math.max(pos[2],dim[2]*.5+.012);
+        sim.add(kind,dim,pos,[0,0,0],[dx,dy,(props?1.83:roof?.06:.69)+.34*r],
+            [-dy*1.6+r,dx*1.6-r*.52,.52*Math.sin(x*11+y+z)],blob);
+    }
+}
+function dispose(){
+    if(!sim)return;
+    sim.release();
+    for(const p of sim.parts)gl.deleteBuffer(p.mesh.data);
+    sim=null;drag=null;
+}
+function fracture(before){
+    if(mode!=='3d'||!window.PPFyzika?.available()||stage%2||props&&stage!==4)return;
+    if(!sim)sim=PPFyzika.create([],{limit:80,release:p=>gl.deleteBuffer(p.mesh.data)});
+    sim.release();drag=null;
+    if(props){split(1);return;}
+    if(stage===2){
+        const h=PPFyzika.heights[selected];
+        sim.fixed(1,[2.8,0,h/2],[.24,5.48,h]);
+        sim.fixed(2,[0,2.8,h/2],[5.48,.24,h]);
+        sim.fixed(3,[-2.8,0,h/2],[.24,5.48,h]);
+        split(5);
+        if(before.includes(14))split(14);
+    }else{
+        for(let i=1;i<=3;i++)sim.forget(i);
+        for(const n of [6,3,4])split(n);
+    }
+}
+function ray(e){
+    const r=cv.getBoundingClientRect(),size=Math.min(r.width/10.25,r.height/11.35)*zoom;
+    const x=(e.clientX-r.left-r.width*.5)/size,y=(r.height*.475-e.clientY+r.top)/size;
+    const c=Math.cos(yaw),s=Math.sin(yaw),h=Math.cos(tilt),v=Math.sin(tilt);
+    const normal=[s*h,-c*h,v],base=[c*x-s*v*y,s*x+c*v*y,h*y+pivot()];
+    return {point:k=>base.map((t,i)=>t+normal[i]*k),normal};
+}
+function pivot(){
+    return props?[1.33,1.79,1.82,2.1,2.2,3.89,3.89,2.1,2.69,4.1,3.84,2.78][selected]:2.15;
 }
 function components(){
     if(props)return [stage/2];
@@ -136,39 +240,62 @@ function draw(t=performance.now()){
     if(screen.width!==w||screen.height!==h){screen.width=w;screen.height=h;}
     if(mode!=='3d'){display2d(alt,images[selected],stage,!roof);return;}
     gl.viewport(0,Math.round(h*.025),w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const size=Math.min(w/10.25,h/11.35);
+    const moving=sim?.tick(t,slow?.28:1);
+    const target=sim?.parts.length ? .66 : 1;
+    zoom+=.13*(target-zoom);
+    const size=Math.min(w/10.25,h/11.35)*zoom;
     const uniform=n=>gl.getUniformLocation(program,n);
     gl.uniform2f(uniform('scale'),2*size/w,2*size/h);
     gl.uniform2f(uniform('angle'),yaw,tilt);
-    gl.uniform1f(uniform('pivot'),props?[1.33,1.79,1.82,2.1,2.2,3.89,3.89,2.1,2.69,4.1,3.84,2.78][selected]:2.15);
-    function scene(parts,time){
-        gl.uniform1f(uniform('time'),time);
-        for(const i of parts){
-            gl.bindBuffer(gl.ARRAY_BUFFER,mesh[i].data);
-            ['p','n','base','origin'].forEach((key,j)=>{
-                const loc=gl.getAttribLocation(program,key);
-                gl.enableVertexAttribArray(loc);
-                gl.vertexAttribPointer(loc,3,gl.FLOAT,false,48,j*12);
-            });
-            gl.drawArrays(gl.TRIANGLES,0,mesh[i].count);
+    gl.uniform1f(uniform('pivot'),pivot());
+    const spin=uniform('spin'),offset=uniform('offset'),shadow=uniform('shadow');
+    const slots=['p','n','base'].map(name=>gl.getAttribLocation(program,name));
+    function paint(m,b){
+        if(b){
+            const q=b.quaternion,p=b.position;
+            gl.uniform4f(spin,q.x,q.y,q.z,q.w);
+            gl.uniform3f(offset,p.x,p.y,p.z);
+        }else{
+            gl.uniform4f(spin,0,0,0,1);
+            gl.uniform3f(offset,0,0,0);
         }
+        gl.bindBuffer(gl.ARRAY_BUFFER,m.data);
+        slots.forEach((loc,j)=>{
+            gl.enableVertexAttribArray(loc);
+            gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,j*12);
+        });
+        gl.drawArrays(gl.TRIANGLES,0,m.count);
     }
-    scene(components(),-1);
-    if(fall){
-        const elapsed=Math.max(0,(t-fall.t)*.001);
-        if(elapsed<1.04){
-            scene(fall.parts,elapsed);
-            frame=requestAnimationFrame(draw);
-        }else fall=null;
+    if(sim){
+        gl.uniform1f(shadow,1);
+        gl.depthMask(false);
+        for(const p of sim.parts)paint(p.mesh,p.body);
+        gl.depthMask(true);
     }
+    gl.uniform1f(shadow,0);
+    if(!(stage===4&&sim&&props)){
+        for(const i of components())if(!sim||i!==15)paint(mesh[i]);
+    }
+    if(sim){
+        for(const p of sim.parts)paint(p.mesh,p.body);
+        const status=$('#status');
+        const text=drag?.grab?'Pusť díl a sleduj dopad':sim.parts.length+' dílů · přetáhni trosky';
+        if(status.textContent!==text)status.textContent=text;
+    }
+    if(moving||Math.abs(zoom-target)>.002)frame=requestAnimationFrame(draw);
 }
 function refresh(){
+    $('.scene').classList.toggle('physical',!!sim);
     $('#name').textContent=names[selected];
     $('#position').textContent=String(selected+1).padStart(2,'0')+' / '+String(names.length).padStart(2,'0');
     $('#condition').textContent=stages[stage];
     $('#hit').textContent=verbs[stage];
     $('#hit').disabled=stage===4||mode==='loading';
     $('#roof').hidden=props||stage>=2;
+    $('#slow').hidden=mode!=='3d'||!window.PPFyzika?.available();
+    $('#scatter').hidden=mode!=='3d'||!sim;
+    $('#slow').setAttribute('aria-pressed',String(slow));
+    $('#slow').textContent=slow?'Běžná rychlost':'Zpomalit';
     $('#roof').textContent=roof?'Skrýt střechu':'Vrátit střechu';
     $('#roof').setAttribute('aria-pressed',String(!roof));
     cv.hidden=mode!=='3d';alt.hidden=!cv.hidden;
@@ -179,7 +306,7 @@ function refresh(){
 }
 async function select(i){
     const id=++loadId;
-    selected=i;stage=0;roof=true;fall=null;yaw=.78;tilt=.50;
+    dispose();selected=i;stage=0;roof=true;zoom=1;yaw=.78;tilt=.50;
     mode='loading';refresh();
     if(can3d){
         try{
@@ -204,27 +331,46 @@ short.forEach((name,i)=>{
     img.addEventListener('load',()=>{display2d(c,img,0,false,i);if(selected===i&&mode!=='3d')draw();});
     if(!props||!i)img.src='../rez/'+(props?'les-vraky':'les-dum-'+i)+'.webp?v=1';
 });
-$('#restart').onclick=()=>{stage=0;roof=true;fall=null;refresh();};
+$('#restart').onclick=()=>{dispose();stage=0;roof=true;zoom=1;refresh();};
+$('#slow').onclick=()=>{slow=!slow;refresh();};
+$('#scatter').onclick=()=>{
+    if(!sim)return;
+    sim.impulse(Math.sin(yaw)*1.5,-Math.cos(yaw)*1.5,8,4.2);draw();
+};
 $('#roof').onclick=()=>{roof=!roof;refresh();};
 $('#hit').onclick=()=>{
     if(stage===4)return;
     const before=components();stage+=props?2:1;
-    const after=components();
-    fall=reduced.matches||stage%2?null:{parts:before.filter(i=>!after.includes(i)),t:performance.now()};
+    fracture(before);
     refresh();
 };
 cv.onpointerdown=e=>{
     if(!e.isPrimary)return;
     drag={x:e.clientX,y:e.clientY,yaw,tilt};
     cv.setPointerCapture(e.pointerId);
+    if(sim){
+        const {point,normal}=ray(e),hit=sim.grab(point(20),point(-20));
+        if(hit){
+            drag.grab=true;
+            drag.distance=hit.reduce((sum,v,i)=>sum+(v-point(0)[i])*normal[i],0);
+            draw();
+        }
+    }
 };
 cv.onpointermove=e=>{
     if(!drag||!e.isPrimary)return;
+    if(drag.grab&&sim){
+        const p=ray(e).point(drag.distance);
+        p[2]=Math.max(.15,Math.min(7,p[2]));
+        sim.drag(p);draw();return;
+    }
     yaw=drag.yaw-(e.clientX-drag.x)*.012;
     tilt=Math.max(.08,Math.min(1.43,drag.tilt+(e.clientY-drag.y)*.009));
     draw();
 };
-cv.onlostpointercapture=()=>{drag=null;};
+cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=()=>{
+    if(drag?.grab){sim?.release();drag=null;draw();}else drag=null;
+};
 cv.onkeydown=e=>{
     if(!e.key.startsWith('Arrow'))return;
     e.preventDefault();
@@ -232,7 +378,7 @@ cv.onkeydown=e=>{
     tilt=Math.max(.08,Math.min(1.43,tilt+(e.key==='ArrowDown'?.1:e.key==='ArrowUp'?-.1:0)));
     draw();
 };
-cv.addEventListener('webglcontextlost',e=>{e.preventDefault();can3d=false;loadId++;mode='game';refresh();});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();dispose();can3d=false;loadId++;mode='game';refresh();});
 cv.addEventListener('webglcontextrestored',()=>{mesh=[];can3d=setup();select(selected);});
 new ResizeObserver(()=>draw()).observe($('.scene'));
 select(0);
