@@ -30,6 +30,8 @@ window.PPPopel=(()=>{
     }
     function fire(g,im,x,y,k,now,phase){
         if(!im)return;
+        const sheet=window.PPLes?.art.load('les-plamen');
+        if(reduced.matches)now=0;
         const t=now*.001+phase,flow=wind(now*.001);
         const f=.95+Math.sin(10*t)*.079+.04*Math.sin(t*21.43)+Math.sin(3*t)*.1;
         g.save();g.translate(x,y);g.scale(k,k);
@@ -38,20 +40,24 @@ window.PPPopel=(()=>{
         glow(g,4,-3,103*f,43*f,'#ff9b37ce','#fc540656');
         glow(g,4,-28,59*f,68*f,'#ff6615b4','#eb440343');
         g.globalCompositeOperation='source-over';
-        for(let j=0;j<3;j++){
-            const l=j===2?1:j===1?.71:.55,p=j===2?0:j===1?-13:12;
-            const a=Math.floor((t*(j===1?22:26)+11*j)%32),w=(52+j*4)*l,h=(90+Math.sin(t*8+j)*12)*l*f;
-            g.save();g.translate(p,4-Math.abs(p)*.18);g.transform(1,0,-.21*flow,1,0,0);
-            g.drawImage(im,a%8*96,Math.floor(a/8)*128,96,128,-w/2,-h,w,h);g.restore();
+        // Oddělená ohniska mají různou fázi a rychlost. Proudění ohýbá hlavně vrcholy.
+        const lean=.15*flow+.05*Math.sin(3*t);
+        for(let j=eco()?1:0;j<3;j++){
+            const l=j===2?1:j===1?.59:.41,p=j===2?0:j===1?-17:18;
+            const a=Math.floor(t*(j===1?19:24)+13*j)%(sheet?48:32),w=64*l,h=93*l*f;
+            g.save();g.translate(p,8-Math.abs(p)*.24);g.transform(j===1?-1:1,0,-lean,1,0,0);
+            if(sheet)g.drawImage(sheet,a%8*128,Math.floor(a/8)*160,128,160,-w/2,-h,w,h);
+            else g.drawImage(im,a%8*96,Math.floor(a/8)*128,96,128,-w/2,-h,w,h);
+            g.restore();
         }
         g.globalCompositeOperation='lighter';
-        glow(g,0,-12,34,19,'#ffca56c9','#ff6b0a52');
+        glow(g,0,-9,32,14,'#ffca5673','#ff6b0a42');
         for(let j=0;j<(eco()?5:18);j++){
             const v=frac(t*(.57+j*.013)+j*.66),height=v*(59+j*3);
             const xx=(flow+.15)*v*v*50+Math.cos(6*v+2.318*j)*(8+v*6);
             g.fillStyle=j%3?'#ff8b23':'#ffd470';
             g.save();g.globalAlpha*=Math.sin(Math.PI*v);
-            g.fillRect(xx,-height,1.3,1+(j%3));g.restore();
+            g.translate(xx,-height);g.rotate(flow*v*.91);g.fillRect(0,0,1.16,1+(j%4)*.87);g.restore();
         }
         g.restore();
     }
@@ -107,7 +113,7 @@ window.PPPopel=(()=>{
         const {x,y,i,s}=p;
         if(p.smoke)smoke(g,im,x+15*s,y-65*s,.71*s,now/1000+x*.017,true);
         else if(p.fire){
-            const dx=i===7?-19:i===6?8:0,dy=i===7?-24:i===6?-19:i===35?-33:i==='firepit'?-24:-14;
+            const dx=i===7?(p.flip?-24:24):i===6?8:0,dy=i===7?-17:i===6?-19:i===35?-27:i===17?-49:i==='firepit'?-24:-14;
             fire(g,im,x+dx*s,y+dy*s,p.fire*s,now,x*.061+y*.003);
         }
     }

@@ -1,10 +1,13 @@
 (()=>{
 'use strict';
 const $=s=>document.querySelector(s),cv=$('#model'),alt=$('#fallback');
-const names=['Plechová dílna','Roubenka','Rozvodna','Cihlový dům','Zasněžený srub'];
-const short=['Dílna','Roubenka','Rozvodna','Dům','Srub'];
-const stages=['Bez poškození','Prasklá stěna','Otevřený průchod','Poškozená druhá stěna','Průchozí sutiny'];
-const verbs=['Poškodit zeď','Prorazit zeď','Další stěna','Zbořit dům','Zříceno'];
+const props=new URLSearchParams(location.search).has('objekty');
+document.querySelectorAll('.modes a')[props?1:0].setAttribute('aria-current','page');
+$('nav').classList.toggle('objects',props);
+const names=props?['Vrak sedanu','Vrak dodávky','Kontejner','Pneumatiky','Červené sudy','Nádrže','Chemické nádrže','Důlní vozík','Cihlová zeď','Sloup vedení','Strážní věž','Generátor']:['Plechová dílna','Roubenka','Rozvodna','Cihlový dům','Zasněžený srub'];
+const short=props?['Sedan','Dodávka','Kontejner','Gumy','Sudy','Nádrže','Chemie','Vozík','Zeď','Sloup','Věž','Generátor']:['Dílna','Roubenka','Rozvodna','Dům','Srub'];
+const stages=props?['Původní stav','','Poškozeno','','Zničeno']:['Bez poškození','Prasklá stěna','Otevřený průchod','Poškozená druhá stěna','Průchozí sutiny'];
+const verbs=props?['Poškodit','','Zničit','','Zničeno']:['Poškodit zeď','Prorazit zeď','Další stěna','Zbořit dům','Zříceno'];
 const images=[],buttons=[],reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let selected=0,stage=0,roof=true,yaw=.78,tilt=.50,drag=null,mode='loading',loadId=0;
 let gl,program,mesh=[],fall=null,frame,cache=new Map();
@@ -16,6 +19,7 @@ attribute vec3 origin;
 uniform vec2 scale;
 uniform vec2 angle;
 uniform float time;
+uniform float pivot;
 varying vec3 world;
 varying vec3 color;
 void main(){
@@ -31,7 +35,7 @@ void main(){
         point.xy+=vec2(cos(seed*39.0),sin(seed*39.0))*.98*k;
         point.z=local.z+max(.13,origin.z+k*seed*1.6-10.0*k*k);
     }
-    vec3 q=point-vec3(0.,0.,2.15);
+    vec3 q=point-vec3(0.,0.,pivot);
     float d=s*q.x-c*q.y;
     gl_Position=vec4((q.x*c+q.y*s)*scale.x,(h*q.z-v*d)*scale.y,-(h*d+v*q.z)*.07,1.);
     float key=max(0.,dot(n,normalize(vec3(-.44,-.68,.74))));
@@ -71,12 +75,13 @@ function setup(){
 let can3d=setup();
 function decode(buffer){
     const src=new DataView(buffer);
+    const factor=props?[1.86,1.66,1.66,3.35,4.14,2.39,2.39,2.7,2.23,1.42,1.16,2.57][selected]:1;
     let at=0;
     function word(){at+=2;return src.getUint16(at-2,true);}
-    function coord(){at+=2;return src.getInt16(at-2,true)*.001;}
+    function coord(){at+=2;return src.getInt16(at-2,true)*.001*factor;}
     const byte=()=>src.getUint8(at++)/255;
     const sub=(a,b)=>a.map((v,i)=>v-b[i]);
-    return Array.from({length:16},()=>{
+    return Array.from({length:props?3:16},()=>{
         const nv=word(),nf=word();
         const pts=Array.from({length:nv},()=>[coord(),coord(),coord()]);
         const result=[];
@@ -100,16 +105,23 @@ function decode(buffer){
     });
 }
 function components(){
+    if(props)return [stage/2];
     if(stage===4)return [0,15];
     const parts=[0,1+Math.min(stage,2)*4,stage===3?6:2,3,4];
     if(roof&&stage<2)parts.push(stage?14:13);
     return parts;
 }
-function display2d(canvas,img,step=0,hide=false){
+function display2d(canvas,img,step=0,hide=false,i=selected){
     if(!img?.naturalWidth)return;
     const g=canvas.getContext('2d');
     const scale=Math.min(canvas.width/343,canvas.height/345);
     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,canvas.width,canvas.height);
+    if(props){
+        const n=i*3+step/2;
+        const w=Math.min(canvas.width*1.35,canvas.height*1.13);
+        const mid=[.656,.608,.62,.62,.62,.52,.52,.60,.57,.40,.48,.56][i];
+        g.drawImage(img,n%6*320,Math.floor(n/6)*320,320,320,(canvas.width-w)/2,canvas.height*.49-mid*w,w,w);return;
+    }
     g.setTransform(scale,0,0,scale,canvas.width*.5,canvas.height*.5+71*scale);
     const h={centre:{x:0,y:0},model:{fallen:step===4,gaps:step>=2?1:0,
         walls:[Math.min(step,2),step>=3?1:0,0,0].map(level=>({level}))}};
@@ -128,6 +140,7 @@ function draw(t=performance.now()){
     const uniform=n=>gl.getUniformLocation(program,n);
     gl.uniform2f(uniform('scale'),2*size/w,2*size/h);
     gl.uniform2f(uniform('angle'),yaw,tilt);
+    gl.uniform1f(uniform('pivot'),props?[1.33,1.79,1.82,2.1,2.2,3.89,3.89,2.1,2.69,4.1,3.84,2.78][selected]:2.15);
     function scene(parts,time){
         gl.uniform1f(uniform('time'),time);
         for(const i of parts){
@@ -151,11 +164,11 @@ function draw(t=performance.now()){
 }
 function refresh(){
     $('#name').textContent=names[selected];
-    $('#position').textContent='0'+(selected+1)+' / 05';
+    $('#position').textContent=String(selected+1).padStart(2,'0')+' / '+String(names.length).padStart(2,'0');
     $('#condition').textContent=stages[stage];
     $('#hit').textContent=verbs[stage];
     $('#hit').disabled=stage===4||mode==='loading';
-    $('#roof').hidden=stage>=2;
+    $('#roof').hidden=props||stage>=2;
     $('#roof').textContent=roof?'Skrýt střechu':'Vrátit střechu';
     $('#roof').setAttribute('aria-pressed',String(!roof));
     cv.hidden=mode!=='3d';alt.hidden=!cv.hidden;
@@ -171,7 +184,7 @@ async function select(i){
     if(can3d){
         try{
             if(!cache.has(i)){
-                const res=await fetch(i+'.mesh');
+                const res=await fetch((props?i+5:i)+'.mesh');
                 if(!res.ok)throw Error('Model není k dispozici');
                 const stream=res.body.pipeThrough(new DecompressionStream('gzip'));
                 cache.set(i,await new Response(stream).arrayBuffer());
@@ -185,17 +198,17 @@ async function select(i){
     refresh();
 }
 short.forEach((name,i)=>{
-    const b=document.createElement('button'),c=document.createElement('canvas'),img=new Image();
+    const b=document.createElement('button'),c=document.createElement('canvas'),img=props&&images[0]||new Image();
     b.setAttribute('aria-label',names[i]);c.width=180;c.height=154;b.append(c,name);
     b.onclick=()=>select(i);$('nav').appendChild(b);buttons.push(b);images.push(img);
-    img.onload=()=>{display2d(c,img);if(selected===i&&mode!=='3d')draw();};
-    img.src='../rez/les-dum-'+i+'.webp?v=1';
+    img.addEventListener('load',()=>{display2d(c,img,0,false,i);if(selected===i&&mode!=='3d')draw();});
+    if(!props||!i)img.src='../rez/'+(props?'les-vraky':'les-dum-'+i)+'.webp?v=1';
 });
 $('#restart').onclick=()=>{stage=0;roof=true;fall=null;refresh();};
 $('#roof').onclick=()=>{roof=!roof;refresh();};
 $('#hit').onclick=()=>{
     if(stage===4)return;
-    const before=components();stage++;
+    const before=components();stage+=props?2:1;
     const after=components();
     fall=reduced.matches||stage%2?null:{parts:before.filter(i=>!after.includes(i)),t:performance.now()};
     refresh();

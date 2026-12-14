@@ -174,3 +174,83 @@ class Vrakoviste(unittest.TestCase):
                 PPLes.scenery({locationId:'junkyard',les:{revision:3}}).targets.some(o=>o.wall)];
         }""")
         self.assertEqual(result,[True,False,False,1,True,True,True,True,13,True,False])
+
+    def test_krater_po_vybuchu_a_obnove(self):
+        data=self.js("""()=>{
+            E._pendingEnemy=E.enemies[0];
+            const cs={units:[{isPlayer:true,alive:true,hp:500},{team:'enemy',alive:true,hp:500}],log:[]};
+            PPLes.fight(cs,E);
+            const f=PPLes.scenery(cs),a=f.targets.find(o=>o.i===6);
+            const wet=PPTeren.ignite(a.p);
+            state.weather.current='sunny';
+            const dry=PPTeren.ignite(a.p);
+            PPSkody.impact(cs,f,a,PPSkody.plan(cs,f,a,1));
+            const t=cs.terrain[a.y][a.x];
+            const initial=E.les.damage.marks.find(m=>m.x===a.x&&m.y===a.y)?.level;
+            for(let i=0;i<5;i++)f.scorch(a);
+            const restored=JSON.parse(JSON.stringify(cs)),field=PPLes.scenery(restored);
+            const m=restored.les.damage.marks.filter(m=>m.x===a.x&&m.y===a.y);
+            const fire=restored.les.damage.fires[a.key];
+            const next={units:[],log:[]};PPLes.fight(next,E);
+            const before=E.les.damage.marks.length;
+            f.scorch(E.les.gates[0]);f.scorch({x:-1,y:0});
+            return [a.gone,initial,!t.blocked,t.type,t.defenseBonus,m.length,m[0].level,
+                field.targets.find(o=>o.key===a.key).gone,restored.terrain[a.y][a.x].type,next.terrain[a.y][a.x].type,
+                wet.duration<dry.duration,PPTeren.heat(fire),PPTeren.heat(fire,fire.start+fire.duration),E.les.damage.marks.length===before];
+        }""")
+        self.assertEqual(data,[True,1,True,'crater',.2,1,3,True,'crater','crater',True,1,0,True])
+
+    def hold_cell(self,x,y):
+        self.page.wait_for_function('!!PPLes.point(E,E.ve2.hero)')
+        self.page.wait_for_timeout(570)
+        xy=self.js("""([x,y])=>{
+            const a=PPLes.point(E,{x,y}),b=document.getElementById('ve2c').getBoundingClientRect();
+            return [b.x+a.x,b.y+a.y];
+        }""",[x,y])
+        mouse=self.page.mouse
+        mouse.move(*xy)
+        mouse.down()
+        self.page.wait_for_timeout(450)
+        mouse.up()
+        self.page.wait_for_selector('#ve2choice.les-work',timeout=2500)
+
+    def test_presun_krytu_obnova_a_rozebrani(self):
+        self.js("""()=>{
+            E.enemies=[];E.ve2.hero={x:3,y:21};ve2Kick(620);
+            window.ty=PPLes.scenery(E).targets.find(o=>o.x===4&&o.y===21);
+        }""")
+        self.hold_cell(4,21)
+        self.page.locator('#ve2choice button',has_text='Odsunout').tap()
+        result=self.js("""()=>{
+            const save=JSON.parse(JSON.stringify({les:E.les,locationId:'junkyard'}));
+            const o=PPLes.scenery(save).targets.find(o=>o.key===ty.key);
+            const cs={units:[],log:[]};PPLes.fight(cs,E);
+            return [ty.x,o.x,o.p.cell.x,cs.terrain[21][5].blocked,!cs.terrain[21][4].blocked];
+        }""")
+        self.assertEqual(result,[5,5,5,True,True])
+        self.js('E.ve2.hero={x:4,y:21};ve2Kick(660)')
+        self.hold_cell(5,21)
+        self.page.locator('#ve2choice button',has_text='Rozebrat').tap()
+        self.assertTrue(self.js('ty.p.chipped&&!ty.gone'))
+        self.page.locator('#ve2choice button',has_text='Dokončit').tap()
+        self.assertTrue(self.js('ty.gone&&getAmmoCount("arrow")===45'))
+
+    def test_uhaseni_a_zasypani(self):
+        self.js("""()=>{
+            E.enemies=[];E.ve2.hero={x:3,y:21};ve2Kick(620);
+            const f=PPLes.scenery(E),a=f.targets.find(o=>o.x===4&&o.y===21);
+            f.breakAt(a,true);f.scorch(a);window.burn=a.key;
+        }""")
+        self.hold_cell(4,21)
+        self.assertTrue(self.page.locator('#ve2choice button',has_text='Chybí voda').is_disabled())
+        self.page.locator('#ve2choice button',has_text='Zavřít').tap()
+        self.js("state.inv.push({id:'water',count:2})")
+        self.hold_cell(4,21)
+        self.page.locator('#ve2choice button',has_text='Uhasit').tap()
+        self.assertTrue(self.js("!E.les.damage.fires[burn]&&state.inv.find(a=>a.id==='water').count===1"))
+        self.hold_cell(4,21)
+        self.page.locator('#ve2choice button',has_text='Zasypat').tap()
+        self.assertTrue(self.js("""()=>{
+            const cs={units:[],log:[]};PPLes.fight(cs,E);
+            return !E.les.damage.marks.length&&cs.terrain[21][4].type==='empty';
+        }"""))

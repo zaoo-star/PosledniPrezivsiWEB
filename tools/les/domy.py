@@ -348,7 +348,7 @@ def grain(m):
     bump.inputs['Distance'].default_value=.022
     link(noise.outputs['Fac'],bump.inputs['Height'])
     link(bump.outputs['Normal'],bs.inputs['Normal'])
-for kind in map(int,args[1:]):
+for kind in (map(int,args[1:]) if __name__=="__main__" else []):
     cabin=kind in (1,4)
     ht=[3.04,2.85,2.96,4.41,2.85][kind]
     name=styles[kind]

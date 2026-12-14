@@ -46,7 +46,8 @@ window.PPOkoli=(()=>{
                 continue;
             }
             const a=anchor(o,G),dx=Math.abs(x-a.x),dy=Math.abs(y-a.y);
-            const sx=Math.max(16,(o.i===7?55:23)*a.scale),sy=Math.max(15,(o.i===7?25:22)*a.scale);
+            const large=typeof o.i==='string',wide=large||[7,16].includes(o.i)||o.p?.sprite===8;
+            const sx=Math.max(16,(wide?53:23)*a.scale),sy=Math.max(15,(large?61:wide?33:22)*a.scale);
             let d=Math.hypot(dx/sx,dy/sy);
             const direct=same(tile,o);
             if(o.wall&&!all&&!direct)continue;
@@ -67,7 +68,7 @@ window.PPOkoli=(()=>{
         const a=G.center(o.x,o.y);
         if(!o.p)return {...a,scale:a.cw/59};
         const p=G.point(o.p.x,o.p.y),scale=G.z*o.p.s;
-        const dy=({5:6,6:22,7:21,16:30,17:43,20:43,31:25,32:26,34:31,35:15})[o.i]||28;
+        const dy=({5:6,6:19,7:21,16:30,17:41,20:41,31:25,32:26,34:31,35:15,tower:76,firepit:16,generator:32})[o.i]||(typeof o.i==='string'?51:28);
         return {x:p.x,y:p.y-dy*scale,scale};
     }
     function info(p,outside){
@@ -82,6 +83,7 @@ window.PPOkoli=(()=>{
                 another?'Budova se zřítí. Sutinami projdeš.':'Ve zdi vznikne průchod.';
         }
         if(charge)effect+=foes.length?' · nepřátelé '+foes.length:' · bez nepřátel';
+        if(pattern&&p.field.scorch&&!o.wall)effect+=' · zůstane kráter';
         if(!outside)effect+=' · zásah '+Math.round(100*(1-manualMissChance(p.u,p.w)))+' %';
         const cost=outside?'1 rána':p.u.isCompanion?'1 akce':'1 akce · 1 rána';
         const risk=friends.map(a=>a.u.isPlayer?'ty':a.u.name||'společník').join(', ');
@@ -206,7 +208,7 @@ window.PPOkoli=(()=>{
                 if(!consumeAmmo(p.w.ammoType,1))return ve2Hint('Chybí munice');
                 const result=D.impact(E,check.field,o,check.pattern,check.u);
                 const fallen=o.wall&&check.field.targets.every(a=>a.wall?.house!==o.wall.house||a.gone);
-                ve2Hint(o.wall?(fallen?'Dům se zřítil • sutinami projdeš':o.gone?'Ve zdi je průchod':'Zeď praskla • ještě jeden zásah'):
+                ve2Hint(E.les.damage.marks.some(m=>same(m,o))?'Kráter • uvnitř máš o 20 % vyšší obranu':o.wall?(fallen?'Dům se zřítil • sutinami projdeš':o.gone?'Ve zdi je průchod':'Zeď praskla • ještě jeden zásah'):
                     (result?'Zničeno':'Poškozeno')+' • '+D.name(o));
                 E.ve2.busy=true;
                 setTimeout(()=>{E.ve2.busy=false;if(E===window._explore3D)ve2Kick();},420);

@@ -283,10 +283,13 @@ class Osudy(unittest.TestCase):
         self.assertEqual(self.js("state.resources.cloth"),103)
         self.assertTrue(self.js("PPDohody.options('grandma_marta').find(o=>o.key==='barter').lock"))
         self.assertTrue(self.js("PPDohody.options('grandma_marta').find(o=>o.key==='collect').lock"))
-        before=self.js('state.money')
         self.page.clock.set_fixed_time(datetime.fromisoformat('2026-12-15T11:00:01+01:00'))
-        self.js("PPVztahy.settle();choose('collect')")
-        self.assertEqual(self.js('state.money'),before+115)
+        # Mezi dvěma voláními prohlížeče může přijít i odměna za úspěch.
+        self.assertEqual(self.js("""()=>{
+            const before=state.money;
+            PPVztahy.settle();choose('collect');
+            return state.money-before;
+        }"""),115)
         self.assertFalse(self.js("PPDohody.options('grandma_marta').some(o=>o.key==='collect')"))
         self.js("at('mechanic_pepa');choose('barter','mechanic_pepa')")
         self.assertEqual(self.js('[state.resources.scrap,state.resources.metal]'),[96,103])
