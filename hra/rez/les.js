@@ -292,7 +292,7 @@ window.PPLes = (() => {
         }
         function scenery(cs){
             cs.les.damage=damage;
-            return {targets:objects,dist,clear,point:p=>{
+            return {targets:objects,dist,clear,valid,point:p=>{
                 const v=pos(p);return {x:v.x,y:v.y*1.84};
             },scorch(p){
                 if(!damage.marks.some(q=>eq(p,q)))damage.marks.push(at(p.x,p.y));
@@ -357,9 +357,9 @@ window.PPLes = (() => {
             if(!E?.les)return;
             const s=session(E.les);
             if(s.beforeAim){Object.assign(s,s.beforeAim);s.beforeAim=null;}
-            s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;
+            PPOkoli.discard(E);s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;
             const panel=document.getElementById('ve2choice');
-            if(panel){panel.replaceChildren();panel.classList.remove('les-aim');}
+            if(panel){panel.replaceChildren();panel.classList.remove('les-aim','ok-trip');}
             ve2Kick();
         }
         function choose(E,e){
@@ -432,6 +432,7 @@ window.PPLes = (() => {
             const b=at(target.x,target.y-28);
             const a=mix(at(hero.x,hero.y-48),b,Math.min(.4,25/Math.max(1,Math.hypot(b.x-hero.x,b.y-hero.y+48))));
             g.save();
+            if(s.aim?.prop){g.restore();return;}
             if(s.aim){
                 g.lineWidth=1.6;g.strokeStyle=s.blockedAim?'#dca585':'#ffce78';g.setLineDash([6,5]);g.lineDashOffset=-t*.018;
                 g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();g.setLineDash([]);
@@ -479,12 +480,18 @@ window.PPLes = (() => {
             if(!s.walk)step(E,s,performance.now());
             ve2Kick();
         }
-        function interact(E,p){
+        function interact(E,p,screen){
             if(!E.running||E.ve2.busy||E.inCombat||E._diceBusy||window.combatState)return;
             cancel(E);
             const loot=E.lootItems.find(o=>!o.collected&&eq(p,o.cell));
             const foe=E.enemies.find(e=>e.alive&&eq(p,e.cell));
+            const flagged=screen&&PPOkoli.hazardAt(E,session(E.les).G,screen.x,screen.y);
+            if(flagged&&PPOkoli.explore(E,session(E.les),flagged))return;
             if(foe)return choose(E,foe);
+            if(!loot&&screen&&state.equipped?.weapon?.ammoType){
+                const s=session(E.les),o=PPOkoli.pick(E,s.G,screen.x,screen.y);
+                if(o&&PPOkoli.explore(E,s,o))return;
+            }
             go(E,p,loot);
         }
         function step(E,s,t,start) {
@@ -536,7 +543,8 @@ window.PPLes = (() => {
                     start3DCombat(foe);return;
                 }
                 if(s.waitFor){
-                    const enemy=s.waitFor;s.waitFor=null;choose(E,enemy);return;
+                    const enemy=s.waitFor;s.waitFor=null;
+                    if(enemy.prop)PPOkoli.explore(E,s,enemy.prop);else choose(E,enemy);return;
                 }
                 step(E,s,Math.max(w.t+stepDuration,t-45),w.end);
             }
@@ -585,6 +593,15 @@ window.PPLes = (() => {
             const approach=cs.units.some(u=>u.isCompanion)?foes.map(e=>path(E.ve2.hero,e.cell,p=>cs.terrain[p.y][p.x].blocked,1)?.[0]).filter(Boolean):[];
             const rank=p=>(approach.some(q=>eq(p,q))?1000:0)+10*dist(p,E.ve2.hero)-Math.min(...foes.map(e=>dist(p,e.cell)));
             if(approach.length)available.sort((a,b)=>rank(a)-rank(b));
+            // Při přechodu z průzkumu nepovolat družinu rovnou do ohlášené exploze.
+            if(E._openingObject){
+                const target=objects.find(o=>o.key===E._openingObject&&!o.gone);
+                if(target){
+                    const blast=PPSkody.plan(E,scenery(E),target,state.equipped?.weapon?.special==='splash'?2:1);
+                    const risk=q=>Number(blast.cells.has(q.x+','+q.y));
+                    available.sort((a,b)=>risk(a)-risk(b));
+                }
+            }
             for(const u of cs.units){
                 let p=u.isPlayer?E.ve2.hero:u.team==='enemy'?foes[f++]?.cell:null;
                 if(!p||(!u.isPlayer&&u.team!=='enemy'&&used.some(o=>eq(o,p)))) {
@@ -594,7 +611,10 @@ window.PPLes = (() => {
                 if(u.isPlayer)u.facing=E.ve2.facing;
             }
             s.units=cs.units;s.auto=true;
-            if(E._pendingOpening){cs._pendingOpening=true;E._pendingOpening=false;}
+            if(E._pendingOpening){
+                cs._pendingOpening=true;cs._openingObject=E._openingObject||null;
+                E._pendingOpening=false;delete E._openingObject;
+            }
         }
         // Přerušený souboj se načítá z JSON. Odkazy na konkrétní hlídku obnovujeme
         // pomocí pořadí, protože stejný typ nepřítele může být na mapě několikrát.
@@ -646,7 +666,7 @@ window.PPLes = (() => {
             });
         }
         function view(s,w,h) {
-            const sc=Math.min(1.3,Math.max(.82,w/420),Math.max(.68,h/495));
+            const sc=Math.min(1.15,Math.max(.72,w/524),Math.max(.63,h/565));
             const z=s.scale=clamp(sc*s.z,Math.max(w/2980,h/2240,.42),Math.max(w/2980,h/2240,1.78));
             const left=clamp(s.cx-w/2/z,-295,cols*64+260-w/z), top=clamp(s.cy-h/2/z,-335,rows*30+302-h/z);
             const point=(x,y)=>at((x-left)*z,(y-top)*z);
@@ -736,7 +756,7 @@ window.PPLes = (() => {
                 if(cs&&e.type==='pointerup'&&e.timeStamp-pressTime>=holdMs)inspect();
                 if(e.type!=='pointerup'||drag||!E||E!==window._explore3D)return;
                 if(document.getElementById('ve2over')?.dataset.k)return ve2ClosePanel();
-                const p=pick(local(e));if(p)interact(E,p);else ve2Hint('Drž se cesty • mapa je vpravo nahoře');
+                const screen=local(e),p=pick(screen);if(p)interact(E,p,screen);else ve2Hint('Drž se cesty • mapa je vpravo nahoře');
             };
             cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0012),local(e));};
             const focus=document.createElement('button');
@@ -746,7 +766,7 @@ window.PPLes = (() => {
             cv.parentNode.appendChild(focus);
             if(E){
                 cancel(E);
-                ve2Hint(isUnitRanged({isPlayer:true})?'Klepni na nepřítele pro první výstřel':'Klepni, kam jít • táhni mapu');
+                ve2Hint(isUnitRanged({isPlayer:true})?'První výstřel • vyber nepřítele nebo sud':'Klepni, kam jít • táhni mapu');
             }
         }
         function dot(g,x,y,w,h,fill,stroke,sz=1.5){
@@ -755,10 +775,11 @@ window.PPLes = (() => {
             if(stroke){g.strokeStyle=stroke;g.lineWidth=sz;g.stroke();}
         }
         function badge(g,x,y,text,c='#ffdf97'){
-            g.save();g.font='600 13px "PA Oswald", sans-serif';g.textAlign='center';
-            const w=g.measureText(text).width+14;
-            g.fillStyle='#14130eef';g.strokeStyle=c;g.lineWidth=.85;
-            g.beginPath();g.roundRect(x-w/2,y-14,w,20,4);g.fill();g.stroke();
+            g.save();const scale=g.getTransform().a;
+            const size=scale<.9?15:14;
+            g.font='600 '+size+'px "PA Oswald", sans-serif';g.textAlign='center';
+            g.lineJoin='round';g.lineWidth=3.5;g.strokeStyle='#130e0b';g.strokeText(text,x,y+.5);
+            g.shadowColor='#080603';g.shadowBlur=3;
             g.fillStyle=c;g.fillText(text,x,y+.5);g.restore();
         }
         function image(g,im,x,y,w,h=w){if(im)g.drawImage(im,x-w/2,y-h,w,h);}
@@ -799,7 +820,7 @@ window.PPLes = (() => {
             const list=[],labels=[],add=(y,paint)=>list.push({y,paint});
             const light=load(ground),atlas=load('les-objekty'),extra=load('les-svet');
             const ruins=load('les-ruiny'),decay=load('les-trosky'),fire=load('les-ohen'),fx=window.PPPopel;
-            let flame=false;
+            let flame=false;const lamps=[];
             g.save();g.scale(z,z);g.translate(-left,-top);
             // Odražené okraje podkladu na sebe navazují bez roztažení původní dlažby.
             if(light){
@@ -814,7 +835,10 @@ window.PPLes = (() => {
                 }
             }else{g.fillStyle='#615634';g.fillRect(left,top,w/z,h/z);}
             // Příčné cesty pomáhají přečíst rozložení delších tras.
-            if(!s.roads)s.roads=PPPopel.tracks(tracks,zone,loc.id);
+            if(!s.roads){
+                s.roads=PPPopel.tracks(tracks,zone,loc.id);
+                PPPatina.lanes(s.roads,zone);
+            }
             g.drawImage(s.roads,-80,-80);
             for(const line of tracks){
                 g.save();g.lineCap='round';g.lineJoin='round';
@@ -824,6 +848,7 @@ window.PPLes = (() => {
                 g.lineWidth=21;g.strokeStyle='#3226100b';g.stroke();g.restore();
             }
             function art(i,x,y,scale=1){
+                if(i===6)return PPPatina.barrel(g,x,y,scale);
                 if(typeof i==='string'){
                     const size=i==='tower'?172:142;
                     const shape={workshop:10,market:15,medbay:11,storage:5,forge:5};
@@ -863,7 +888,15 @@ window.PPLes = (() => {
                 if(prop.gone){
                     g.save();g.translate(x,y);g.scale(size,size);
                     PPSkody.rubble(g,i,id(prop.cell));g.restore();
-                    if(fire&&[6,7,17,35].includes(i))fx?.smoke(g,fire,x,y-5,.38*size,now/1000+x*.019,true);
+                    if(fire&&[6,7,17,20,35].includes(i)){
+                        fx?.smoke(g,fire,x,y-5,.46*size,now/1000+x*.019,true);
+                        if(i===20)PPPatina.shade(g,x,y,45,19,'#9ccf417d');
+                        else if(i===6||i===17){
+                            const frame=Math.floor(now*.023+x)%32;
+                            g.drawImage(fire,frame%8*96,Math.floor(frame/8)*128,96,128,x-4,y-31,22,32);
+                            lamps.push([x,y,61,true]);flame=true;
+                        }
+                    }
                     continue;
                 }
                 const tree=i<=4||i===12||i===33,big=tree||i>=32||typeof i==='string'||[14,16,17,20,21,22].includes(i);
@@ -871,9 +904,10 @@ window.PPLes = (() => {
                 g.save();g.translate(x,y);g.scale(size,size);
                 if(big){g.rotate(.26);dot(g,46,0,70,19,'#1018134d');dot(g,24,0,51,13,'#12140d4d');}
                 dot(g,3,3,tree?20:29,tree?7:13,'#110f0b5c');g.restore();
-                if(prop.fire)flame=true;
+                if(prop.fire){flame=true;lamps.push([x,y,128*size,true]);}
+                if(i===21)lamps.push([x+16,y-30,108*size,false]);
                 add(y,()=>{
-                    g.globalAlpha=fade?.16:1;
+                    g.globalAlpha=fade?([6,17,20].includes(i)?.62:i===7?.34:.16):1;
                     art(i,x,y,size);
                     if(prop.chipped)PPSkody.marked(g,prop);
                     if(prop.fire||prop.smoke)fx?.draw(g,fire,prop,now);
@@ -900,6 +934,10 @@ window.PPLes = (() => {
                     g.restore();
                 }
                 structure(0);
+                if(open||s.roofs[index]<1){
+                    PPPatina.room(g,centre.x,centre.y,zone,flip,index);
+                    lamps.push([centre.x,centre.y,134,false]);
+                }else lamps.push([entry.x,entry.y,73,false]);
                 const behind=actors.slice(0,cs?cs.units.filter(u=>u.alive).length:1).some(p=>Math.abs(p.x-centre.x)<132&&p.y>=centre.y-165&&p.y<centre.y-2&&
                     Math.abs(p.x-centre.x)/142+Math.abs(p.y-centre.y)/78>=.78);
                 add(centre.y+65,()=>{g.globalAlpha=s.roofs[index]*(behind?.25:1);structure(1);g.globalAlpha=1;});
@@ -918,11 +956,12 @@ window.PPLes = (() => {
                     g.beginPath();
                     for(let i=0;i<6;i++)g.lineTo(a.x+36.2*Math.sin(i*Math.PI/3),a.y-19.4*Math.cos(i*Math.PI/3));
                     g.closePath();
+                    if(!mov&&!u)continue;
                     if(mov||u){
-                        g.fillStyle=target?'#f3382280':active?'#baed3c78':mov?'#38d7ef65':'#91c54c44';g.fill();
+                        g.fillStyle=target?'#e6321c4d':active?'#a8e04450':mov?'#6da69a36':'#91c54c34';g.fill();
                     }
-                    g.strokeStyle=target?'#ff8b67':active?'#d8ff94':mov?'#a0f4ff':'#ffeeb453';
-                    g.lineWidth=mov||u?1.9:.8;g.stroke();
+                    g.strokeStyle=target?'#ff7153':active?'#dcff9e':mov?'#a3dac8c9':'#ffeeb453';
+                    g.lineWidth=u?1.8:1.28;g.stroke();
                 }
             } else if(s.goal){
                 const pts=[hero,...(walk?[walk.end]:[]),...v.route.map(pos)];
@@ -953,6 +992,7 @@ window.PPLes = (() => {
                 const f=e.move?clamp((now-e.move.t)/620,0,1):1;
                 const {x,y}=f===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),f);
                 add(y,()=>{
+                    PPPatina.shadow(g,x,y,60);
                     dot(g,x,y,23,9,'#280f09a6','#f46446',1.8);
                     g.save();g.translate(x,y);
                     if(!PPTvorove.patrol(g,e,f,68,now)){
@@ -966,6 +1006,7 @@ window.PPLes = (() => {
             if(!cs){
                 const {x,y}=hero;
                 add(y,()=>{
+                    PPPatina.shadow(g,x,y,76);
                     dot(g,x,y,22,9,'#161007ab','#ccfc77',2);
                     const frame=s.shot||s.aim&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(k*12)):PPTvorove.idle(now,3);
                     const dir=walk?turn(walk.was,v.facing,k):v.facing;
@@ -974,6 +1015,7 @@ window.PPLes = (() => {
                 });
             }
             list.sort((a,b)=>a.y-b.y);for(const l of list)l.paint();
+            PPPatina.light(g,G,zone,now,hero,lamps);
             fx?.air(g,G,zone,now);
             fx?.tick(s,E,cs,flame);
             if(!cs){
@@ -1054,7 +1096,10 @@ window.PPLes = (() => {
             update(E,s,t);
             if(!E.running||!cv.isConnected)return;
             const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);
-            scene(g,w,h,t,E,null);
+            const G=scene(g,w,h,t,E,null);
+            PPOkoli.overlay(g,G,E,t,true);
+            if(!s.aim||s.aim.prop)PPOkoli.overlay(g,G,E,t);
+            PPSkody.draw(g,G,E,t);
             radar(E,document.getElementById('ve2mini'));
             const moving=s.walk||s.shot||s.roofs.some(x=>x>0&&x<1)||E.enemies.some(e=>e.move&&t-e.move.t<670);
             if(moving)ve2Kick(90);
@@ -1132,6 +1177,7 @@ window.PPLes = (() => {
     function opening(cs){
         if(!cs?.les||!cs._pendingOpening)return false;
         delete cs._pendingOpening;
+        const object=cs._openingObject;delete cs._openingObject;
         const E=window._explore3D,enemy=E?._pendingEnemy;
         const u=cs.units.find(a=>a.isPlayer&&a.alive);
         const t=cs.units.find(a=>a.team==='enemy'&&a.alive&&enemy&&eq(a,enemy.cell));
@@ -1140,9 +1186,11 @@ window.PPLes = (() => {
         if((weaponHasMagazine(w)?u.magazine:getAmmoCount(w.ammoType))<1)return false;
         const burst=cs.burstModeActive;
         cs._openingStrike=true;cs.burstModeActive=false;cs.selectedUnit=u;
-        cs.log.push('První výstřel • '+t.name+' • před zahájením tahu');
+        if(!object)cs.log.push('První výstřel • '+t.name+' • před zahájením tahu');
         try {
-            playerAttackTarget(t);
+            if(object){
+                if(!PPOkoli.opening(cs,u,object))return false;
+            }else playerAttackTarget(t);
             enemy.opened=true;
         }finally{
             delete cs._openingStrike;

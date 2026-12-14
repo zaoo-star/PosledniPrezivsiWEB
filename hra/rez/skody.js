@@ -1,10 +1,10 @@
-// Herní škody na kulisách. Zdraví jednotek, odměny a cenu akce řeší výhradně původní boj.
+// Poškození kulis a následky výbuchů na obou typech bojiště.
 window.PPSkody=(()=>{
     'use strict';
     const events=new WeakMap(),reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const xy=o=>({x:o.x,y:o.y});
     const same=(a,b)=>a.x===b.x&&a.y===b.y;
-    const basic={tree:0,bush:23,log:5,car:7,wall:16,barrel:6,sandbag:5,machine:31,crate:5,fence:19};
+    const basic={tree:0,bush:23,log:5,car:7,wall:16,barrel:6,sandbag:5,machine:31,crate:5,fence:19,barricade:19,pipe:19,wreckage:7,wire:19};
     const wood=i=>i<=4||[11,12,19,23,33,34].includes(i);
     const thick=i=>[0,1,7,12,16,31,32].includes(i);
     const label=i=>i===6?'sudy':i===7?'vrak':i===16||i===32?'zdivo':i===21||i===33?'sloup':i===11||i===34?'značka':wood(i)?'dřevo':'harampádí';
@@ -16,7 +16,15 @@ window.PPSkody=(()=>{
             if(t&&Object.hasOwn(basic,t.type)&&!t.indestructible&&!t.objective)targets.push({x,y,i:basic[t.type],t});
         }));
         return {targets,dist:(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y)),
-            point:xy,clear:()=>true,breakAt(p,blast){
+            point:xy,valid:p=>!!cs.terrain[p.y]?.[p.x],
+            clear(a,b){
+                const n=this.dist(a,b);
+                for(let j=1;j<n;j++){
+                    const x=Math.round(a.x+(b.x-a.x)*j/n),y=Math.round(a.y+(b.y-a.y)*j/n);
+                    if(cs.terrain[y]?.[x]?.blocked)return false;
+                }
+                return true;
+            },breakAt(p,blast){
                 if(p.gone)return false;
                 if(!blast&&thick(p.i)&&!p.t.chipped){p.t.chipped=true;return false;}
                 cs.terrain[p.y][p.x]={type:'empty',debris:p.i};
@@ -47,27 +55,89 @@ window.PPSkody=(()=>{
         }
         return best;
     }
-    function blast(cs,target,radius=2,from=null){
-        if(!target||!cs?.terrain)return;
-        const field=cs.les?PPLes.scenery(cs):plain(cs);
-        const todo=[{p:target,radius,wait:from?145:30}],visited=new Set();
-        let count=0;
-        // Fronta je omezená počtem původních sudů. Každý se smí rozpadnout jen jednou.
-        for(const {p,radius:r,wait} of todo){
-            queue(cs,p,'blast',6,p===target?from:null,wait);
-            field.scorch?.(p);
-            const affected=field.targets.filter(q=>!q.gone&&!visited.has(q)&&field.dist(p,q)<=r&&field.clear(p,q));
-            for(const q of affected){
-                visited.add(q);
-                if(!field.breakAt(q,true))continue;
-                count++;
-                queue(cs,q,'debris',q.i,null,wait+45);
-                if(q.i===6&&!same(q,p))todo.push({p:q,radius:1,wait:Math.min(620,wait+148)});
+    const fieldFor=cs=>cs.les?PPLes.scenery(cs):plain(cs);
+    const volatile=o=>!!o&&(o.t?o.t.explode===true:[6,17,20].includes(o.i));
+    const remaining=o=>thick(o.i)&&!(o.p||o.t).chipped?2:1;
+    const name=o=>o.t?.name||({5:'Kamenný kryt',6:'Výbušné sudy',7:'Vrak auta',11:'Rozcestník',
+        16:'Cihlová zeď',17:'Nádrže',19:'Zátaras',20:'Chemické nádrže',21:'Pouliční lampa',
+        23:'Křoví',31:'Vozík',32:'Zbytky zdi',33:'Sloup vedení',34:'Výstražná tabule',35:'Hromada pneumatik'})[o.i]||'Strom';
+    // Náhled i zásah používají stejný výpočet nad dosud nezměněným terénem.
+    // První výbuch zasahuje kulisy dle rádiusu události, další přeskakují jen na sousední pole.
+    function plan(cs,field,target,radius=1){
+        const waves=[{p:target,radius,delay:0}],broken=new Map(),cells=new Map();
+        const scheduled=new Set();
+        for(const wave of waves){
+            const {p,radius:r,delay}=wave;
+            for(const q of field.targets){
+                if(q.gone||broken.has(q)||field.dist(p,q)>r||!field.clear(p,q))continue;
+                broken.set(q,delay);
+                if(!volatile(q))continue;
+                const id=q.x+','+q.y;
+                if(scheduled.has(id))continue;
+                scheduled.add(id);
+                if(same(p,q))wave.source=q;
+                else waves.push({p:q,radius:1,source:q,delay:Math.min(620,delay+148)});
+            }
+            if(!wave.source)continue;
+            // Silnější zásah uprostřed, bez násobení při překryvu. Zeď stíní i v kole, kdy sama padne.
+            for(let y=p.y-2;y<=p.y+2;y++)for(let x=p.x-2;x<=p.x+2;x++){
+                const v={x,y},d=field.dist(p,v);
+                if(!field.valid(v)||d>2||!field.clear(p,v))continue;
+                const power=d<2?36:18,key=x+','+y;
+                if((cells.get(key)?.power||0)<power)cells.set(key,{x,y,power});
             }
         }
+        const units=cs.ve2?[{isPlayer:true,team:'player',alive:true,cell:cs.ve2.hero},...cs.enemies]:cs.units;
+        const hits=[];
+        for(const u of units||[]){
+            if(!u.alive)continue;
+            const p=cs.ve2?u.cell:u;
+            const area=cells.get(p.x+','+p.y);
+            if(area)hits.push({u,p,amount:Math.max(1,area.power-Math.min(12,Math.floor((u.defense||0)*.25)))});
+        }
+        return {waves,broken,cells,hits,total:scheduled.size};
+    }
+    function detonate(cs,field,pattern,from){
+        const {waves,broken,hits,total}=pattern;
+        for(const wave of waves){
+            const {p,delay,source}=wave;
+            queue(cs,p,'blast',source?.i||6,delay?null:from,(from?145:30)+delay);
+            field.scorch?.(p);
+        }
+        let count=0;
+        for(const [q,delay] of broken){
+            if(!field.breakAt(q,true))continue;
+            count++;
+            queue(cs,q,'debris',q.i,null,(from?190:75)+delay);
+        }
+        if(total>1)cs.log?.push('Řetězový výbuch • počet ohnisek '+total);
         if(count)cs.log?.push('Výbuch ničí okolí · zničené překážky '+count);
-        _cv2Kick(1850);
+        if(!cs.ve2)for(const {u,amount} of hits){
+            if(!u.alive||u.hp<=0)continue;
+            const loss=Math.min(amount,u.hp);
+            u.hp=Math.max(0,u.hp-loss);
+            cs.log?.push('Výbuch • '+u.name+' −'+loss+' HP');
+            if(u.hp<=0&&!_tryUndyingSave(u,cs)){
+                u.alive=false;
+                cs.log?.push('Výbuch vyřadil '+u.name+'.');
+            }
+            if(u.isPlayer&&cs===window.combatState)state.char.hp=u.hp;
+        }
+        (cs.ve2?ve2Kick:_cv2Kick)(2060);
         return count;
+    }
+    function blast(cs,target,radius=2,from=null){
+        if(!target||!cs?.terrain)return;
+        const field=fieldFor(cs);
+        return detonate(cs,field,plan(cs,field,target,radius),from);
+    }
+    function impact(cs,field,o,pattern,from){
+        if(pattern)return detonate(cs,field,pattern,from);
+        const broken=field.breakAt(o,false);
+        cs.log?.push((broken?'Zničeno':'Poškozeno')+' · '+name(o));
+        queue(cs,o,broken?'debris':'chip',o.i,from,144);
+        (cs.ve2?ve2Kick:_cv2Kick)(1120);
+        return broken;
     }
     function miss(cs,from,to,ranged,explosive=false){
         if(!from||!to||!cs?.terrain)return;
@@ -76,7 +146,7 @@ window.PPSkody=(()=>{
         const end=p||to;
         if(!ranged&&!p){_kcAttackAnim(from,to,false);return;}
         _kcAttackAnim(from,end,ranged);
-        if(explosive||p?.i===6)return blast(cs,end,explosive?2:1,from);
+        if(explosive||volatile(p))return blast(cs,end,explosive?2:1,from);
         const broken=p&&field.breakAt(p,false);
         if(p)cs.log?.push((broken?'Zničeno':'Poškozeno')+' · '+label(p.i));
         queue(cs,end,p?broken?'debris':'chip':'dust',p?.i,ranged?from:null,144);
@@ -164,6 +234,7 @@ window.PPSkody=(()=>{
             if(reduced.matches){
                 g.globalAlpha=(1-f)*.5;oval(g,0,0,blast?57:19,blast?29:9,'#eea944');g.restore();continue;
             }
+            if(blast&&e.i===20)g.filter='hue-rotate(70deg)';
             if(blast&&age<502){
                 const k=age/502,r=15+129*Math.sqrt(k);
                 g.save();g.scale(1,.55);g.lineWidth=7*(1-k);g.strokeStyle='#e49a52';
@@ -214,5 +285,5 @@ window.PPSkody=(()=>{
         }
         if(!list.length)events.delete(cs);
     }
-    return {draw,ground,blast,miss,patch,marked,rubble,thick};
+    return {draw,ground,blast,miss,patch,marked,rubble,thick,fieldFor,volatile,remaining,name,plan,impact};
 })();

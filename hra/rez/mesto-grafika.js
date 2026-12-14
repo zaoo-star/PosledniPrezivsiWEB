@@ -86,6 +86,7 @@ window.PPMestoArt=(()=>{
             if((t.road||t.plaza)&&r()<.32)stains(g,r,t.x,t.y,.39+r()*.7,r()<.18);
             if(t.building&&r()<.44)stains(g,r,t.x-23,t.y+15,.9,false);
         }
+        PPPatina.city(g);
         // Litava a tři mosty. Okraje a šířka odpovídají průchozím polím.
         const Y=21*48;
         g.fillStyle='#333c39';g.fillRect(-1760,Y-54,3520,108);
@@ -454,7 +455,7 @@ window.PPMestoArt=(()=>{
                 const W=small?(size<2?60:size):size;
                 oval(g,x+W*.15,y,W*.46,W*.14,'#170f0866');
                 if(!small)oval(g,x,y+5,W*.36,W*.12,'#130c0954');
-            }else oval(g,x+6,y,21,6,'#160d08a8');
+            }else PPPatina.shadow(g,x,y,66);
         }
         for(const t of [hero.to,...hero.path])if(t){
             oval(g,t.x,t.y,5,3,'#30280f');oval(g,t.x,t.y,3.8,2,'#ffec93');
@@ -555,7 +556,7 @@ window.PPMestoArt=(()=>{
             }
         }
         if(inView({x:0,y:585},250))cables(g,now);
-        if(night||dusk){
+        if(dusk){
             g.fillStyle=night?'#12204440':'#bb672723';g.fillRect(left-1,top-1,w/z+2,h/z+2);
         }
         g.globalCompositeOperation='screen';
@@ -563,6 +564,7 @@ window.PPMestoArt=(()=>{
             light(g,x,y,r*(night?1:.64),night?'#ffae467e':'#ffb83b44');light(g,x,y,r*.21,'#ffb63e9a');
         }
         g.globalCompositeOperation='source-over';
+        PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,lights);
         fx?.air(g,{left,top,w,h,z},'obec',now);
         for(const p of foreground)person(p);
         g.setTransform(dpr,0,0,dpr,0,0);
@@ -575,14 +577,18 @@ window.PPMestoArt=(()=>{
         labels.sort((a,b)=>priority(a)-priority(b));
         g.font='500 13px "PA Oswald",sans-serif';g.textAlign='center';g.textBaseline='middle';
         for(const {p,height,person,fade} of labels){
-            if(hidden.has(p)||fade&&p!==m.target||z<.66&&person&&p!==m.target)continue;
+            if(hidden.has(p)||fade&&p!==m.target||z<.60&&person&&p!==m.target)continue;
             const x=(p.x-left)*z,y=(p.y-height-top)*z-7;
             const speaking=caller===p;
-            const text=speaking?m.call.text:(person?'●  ':'')+p.name,bw=g.measureText(text).width+14;
+            const text=speaking?m.call.text:p.name,bw=g.measureText(text).width+14;
             if(y<12||y>h-12||x<bw/2+1||x>w-bw/2-1||used.some(a=>Math.abs(a.y-y)<25&&Math.abs(a.x-x)<(bw+a.w)/2+4))continue;
             if(Math.abs(x-(hero.x-left)*z)<bw/2+17&&y>(hero.y-top-78)*z&&y<(hero.y-top+13)*z)continue;
             used.push({x,y,w:bw});targets.push({p,x,y,w:bw+6,h:33,label:true});
             const col=speaking?'#13201a':person?'#99ecdd':'#ffda88';
+            if(!speaking&&p!==m.target){
+                g.save();g.lineWidth=3.3;g.lineJoin='round';g.strokeStyle='#100d0b';g.strokeText(text,x,y+.5);
+                g.fillStyle=person?'#b9ebbd':'#ffe0a2';g.fillText(text,x,y+.5);g.restore();continue;
+            }
             if(speaking)poly(g,'#ffeac5',x-6,y+9,x+5,y+9,x+1,y+18);
             g.beginPath();g.roundRect(x-bw/2,y-11,bw,22,4);
             g.fillStyle=speaking?'#ffeac5':person?'#08221fde':'#241709ed';g.fill();g.strokeStyle=col;g.lineWidth=1;g.stroke();

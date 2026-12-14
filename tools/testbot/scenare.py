@@ -617,6 +617,126 @@ async def crossing(c):
 
 
 
+async def aim_at_scenery(c, opening=False):
+    """Přímá volba na mapě, cena akce a společný výpočet řetězce."""
+    await prepare(c)
+    p=c.page
+    c.step("Střelba na sudy z průzkumu" if opening else "Zaměření sudu přímo v souboji")
+    await p.evaluate("""()=>{
+        state.diceHelpSeen=1;
+        state.world.currentLocation='forest_edge';
+        state.equipped.weapon={...ITEMS.find(i=>i.id==='rifle')};
+        addAmmo('556',40);
+        show3DExploration();
+    }""")
+    await p.wait_for_function("window._explore3D?.les && PPLes.point(_explore3D,_explore3D.ve2.hero)")
+    await p.evaluate("""opening=>{
+        const E=_explore3D;
+        E.enemies.slice(2).forEach(e=>e.alive=false);
+        E.enemies.slice(0,2).forEach((a,i)=>{
+            const cell={x:8+i,y:13-i};
+            Object.assign(a,{enemyId:'raider',name:'Nájezdník',cell});
+        });
+        E.ve2.hero={x:7,y:17};ve2Kick(600);
+        const original=PPLes.opening;
+        PPLes.opening=cs=>{
+            cs.units.filter(a=>a.team==='enemy').forEach(t=>{t.hp=t.maxHp=400;t.speed=1});
+            cs.combatModifier=null;
+            return original(cs);
+        };
+        if(!opening){
+            E.running=false;E.inCombat=true;start3DCombat(E.enemies[0]);
+        }
+    }""",opening)
+    if opening:
+        await p.wait_for_timeout(500)
+        await p.evaluate("""()=>{
+            _explore3D.enemies[0].cell={x:8,y:13};
+            _explore3D.enemies[1].cell={x:9,y:12};ve2Kick();
+        }""")
+        xy=await p.evaluate("""()=>{
+            const E=_explore3D,r=document.querySelector('#ve2c').getBoundingClientRect();
+            const t=PPLes.point(E,{x:8,y:14});return [r.x+t.x,r.y+t.y-16*t.z];
+        }""")
+        await p.touchscreen.tap(*xy)
+        await c.tap('.ok-fire')
+        await p.wait_for_function("window.combatState?.les?.damage?.marks.length && _explore3D.enemies[0].opened")
+        await c.check("První rána před tahem zranila oba cíle a zaplatila se jednou","""()=>{
+            const cs=combatState,u=cs.units.find(a=>a.isPlayer);
+            return cs.units.filter(a=>a.team==='enemy'&&a.hp<400).length===2 &&
+                !cs.terrain[14][8].blocked && getAmmoCount('556')+u.magazine===39 &&
+                cs.log.filter(l=>l.includes('První výstřel')).length===1;
+        }""")
+        await c.audit()
+        return
+    await p.wait_for_function("window.combatState?.selectedUnit?.isPlayer&&!combatState._turnLocked&&document.querySelector('#okOpen')")
+    await p.evaluate("""()=>{
+        const cs=combatState,u=cs.selectedUnit;
+        cs.combatModifier=null;
+        cs.units.filter(a=>a.team==='enemy').forEach((t,i)=>Object.assign(t,{x:8+i,y:13-i,hp:400,maxHp:400}));
+        u.actionsLeft=2;u.x=7;u.y=17;u.confused=0;
+        window.__mag=u.magazine;window.__health=u.hp;
+        renderHeroesCombatUI();
+    }""")
+    await p.wait_for_timeout(620)
+    async def touch():
+        xy=await p.evaluate("""()=>{
+            const r=document.querySelector('#cv2c').getBoundingClientRect();
+            const a=combatState._cv2G.center(8,14);
+            return [r.x+a.x,r.y+a.y-a.cw*.34];
+        }""")
+        await p.touchscreen.tap(*xy)
+    await c.check("Po doznění hlášky lze klepnout na Okolí", """()=>{
+        const b=document.querySelector('#okOpen'),r=b.getBoundingClientRect();
+        showNotification('Příběh', 'Nová zpráva');
+        const n=document.querySelector('#notificationContainer').lastElementChild;
+        try{
+            const x=r.left+r.width/2,y=r.top+r.height/2;
+            Object.assign(n.style,{position:'fixed',width:'120px',left:(x-86)+'px',top:(y-18)+'px'});
+            n.getAnimations().forEach(a=>a.finish());
+            return b.contains(document.elementFromPoint(x,y));
+        }finally{n.remove()}
+    }""")
+    await c.tap('#okOpen')
+    await touch()
+    await c.check("Náhled předpověděl dva cíle","document.querySelector('.ok-data').innerText.includes('nepřátelé 2')")
+    await c.tap('.ok-off')
+    await c.check("Zrušení nespotřebovalo akci ani náboj","""()=>{
+        const cs=combatState,u=cs.selectedUnit;
+        return cs.terrain[14][8].blocked && u.actionsLeft===2 && u.magazine===__mag;
+    }""")
+    await touch()
+    await p.evaluate("""()=>{
+        const b=document.querySelector('.ok-fire'),miss=manualMissChance;
+        try{manualMissChance=()=>0;b.click();b.click()}finally{manualMissChance=miss}
+    }""")
+    await c.check("Dvojí potvrzení odečetlo jedinou akci, škoda klesá se vzdáleností","""()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer);
+        const [a,b]=cs.units.filter(t=>t.team==='enemy');
+        return !cs.terrain[14][8].blocked&&u.actionsLeft===1&&u.magazine===__mag-1&&
+            u.hp===__health && a.hp<b.hp&&b.hp<400&&cs.les.damage.marks.length===1;
+    }""")
+    await c.check("Řetěz tří sudů započítá nejsilnější zásah, zachová cíl scénáře a ochrání postavu za zdí","""()=>{
+        const t=Array.from({length:7},()=>Array.from({length:8},()=>({type:'empty'})));
+        for(let x=2;x<=4;x++)t[3][x]={type:'barrel',explode:true};
+        t[2][4]={type:'wall',blocked:true,indestructible:true};
+        t[3][5]={type:'barrel',explode:true,objective:true};
+        const units=[[4,4],[4,1],[1,3],[6,3]].map(([x,y])=>({x,y,hp:100,alive:true}));
+        const cs={units,terrain:t,log:[]},f=PPSkody.fieldFor(cs),o=f.targets[0];
+        // Při jediném dílu zdi ještě levý sud zasáhne cíl šikmo za rohem.
+        if(!PPSkody.plan(cs,f,o).hits.some(h=>h.u===units[1]&&h.amount===18))return false;
+        t[2][3]={...t[2][4]};
+        const plan=PPSkody.plan(cs,f,o);
+        if(plan.total!==3||!t[3][2].explode||plan.hits.length!==3)return false;
+        PPSkody.impact(cs,f,o,plan,null);
+        const once=units.map(u=>u.hp).join(',');
+        PPSkody.blast(cs,o,1);
+        return once==='64,100,64,82' && once===units.map(u=>u.hp).join(',')&&t[3][5].objective&&t[2][4].blocked;
+    }""")
+    await c.audit()
+
+
+
 async def collapse(c):
     await prepare(c)
     p=c.page
@@ -653,7 +773,7 @@ async def collapse(c):
                 return open(cs);
             }finally{
                 manualMissChance=miss;
-                window.__after=t.hp===1000&&!cs.terrain[14][8].blocked&&!PPLes.cover(cs,t,{x:8,y:13});
+                window.__after=t.hp<1000&&t.hp>=964&&cs.log.some(l=>l.includes("Výbuch •"))&&!cs.terrain[14][8].blocked&&!PPLes.cover(cs,t,{x:8,y:13});
             }
         };
         ve2Kick();
@@ -665,7 +785,7 @@ async def collapse(c):
     await p.touchscreen.tap(*xy)
     await c.tap('#lesFire')
     await p.wait_for_function("window.combatState?.les && _explore3D.enemies[0].opened && __counts.actor>0")
-    await c.check("Krysa bez zásahu, sudy za ní vybuchly a přestaly krýt cíl",
+    await c.check("Minutá střela spustila výbuch sudů, který poranil krysu a zrušil kryt",
         """__before && __after && combatState.les.damage.marks.some(a=>a.x===8&&a.y===14)
          && _explore3D.les.damage===combatState.les.damage""")
     await p.wait_for_function("combatState.selectedUnit?.isPlayer&&!combatState._turnLocked")
@@ -1883,6 +2003,7 @@ async def field_hp(c):
 
 def scenarios():
     tests={
+        "svet-sudy":aim_at_scenery, "svet-sudy-prvni":partial(aim_at_scenery,opening=True),
         "svet-skody":collapse, "svet-postavy":actor_atlas,
         "svet-prechod":crossing, "svet-obnova":resume_field, "svet-mapy":world_maps, "svet-chuze":walk, "svet-vybava":clothes,
         "svet-stribro":partial(first_shot,amount=5,silver=True),

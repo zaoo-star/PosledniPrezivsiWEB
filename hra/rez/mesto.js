@@ -54,7 +54,7 @@ window.PPMesto=(()=>{
         const {canvas:c}=m,w=c.clientWidth,h=c.clientHeight;
         if(!w||!h)return;
         const dpr=clamp(window.devicePixelRatio,1,2);
-        if(first)m.z=clamp(Math.min(w/420,h/620),.73,1.15);
+        if(first)m.z=clamp(Math.min(w/555,h/730),.65,1.05);
         m.w=w;m.h=h;m.dpr=dpr;
         c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
     }
