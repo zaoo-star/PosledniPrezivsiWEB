@@ -35,7 +35,7 @@ window.PPOsada = (() => {
         frame.addEventListener('cancel', e => {e.preventDefault(); close()});
         const view = document.createElement('iframe');
         view.title = button.textContent;
-        view.src = 'rez/osada.html?v=tah2';
+        view.src = 'rez/osada.html?v=krok1';
         view.onload = () => {
             if (view.isConnected) view.contentWindow.postMessage({type:'town-state',host:snapshot()}, location.protocol==='file:'?'*':location.origin);
         };

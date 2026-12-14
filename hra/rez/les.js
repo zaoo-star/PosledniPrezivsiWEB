@@ -68,7 +68,8 @@ window.PPLes = (() => {
         const delta=(to-from+12)%8-4;
         return (from+Math.round(delta*Math.min(1,k*3.8))+8)%8;
     }
-    function player(g,x,y,h,dir,frame){
+    function player(g,x,y,h,dir,frame,who,step,now){
+        if(who&&window.PPTela&&window.PPSatna?.live(g,x,y,h,dir,frame,who,step,now))return true;
         if(window.PPSatna?.draw(g,x,y,h,dir,frame,load))return true;
         const art=load('les-poutnik');
         if(frame>=17)frame=frame>=18&&frame<20?0:13;
@@ -76,6 +77,12 @@ window.PPLes = (() => {
         const k=h/150;
         g.drawImage(art,frame*160,dir*192,160,192,x-80*k,y-170*k,160*k,192*k);
         return true;
+    }
+    function action(u,a,p,now){
+        const tiles=p.moving&&a?Math.max(1,Math.round(Math.max(Math.abs(a.x-a.sx),Math.abs(a.y-a.sy)))):0;
+        return {walk:p.moving?(p.progress??p.k)*tiles:null,guard:true,defend:u.defending,
+            attack:a?.strike?(now-a.strike.t)/360:2,ranged:a?.strike?.ranged,
+            hit:a?.hitT?(now-a.hitT)/320:2,fall:p.fall};
     }
     function actor(g,G,cs,u,a,p,now,h){
         const here=G.center(u.x,u.y);
@@ -94,7 +101,7 @@ window.PPLes = (() => {
             if(enemy?.alive)u.facing=facing(here,G.center(enemy.x,enemy.y),u.facing);
         }
         if(a?.hitT&&now-a.hitT<230||!u.alive)frame=21;
-        return player(g,0,0,h*.94,u.facing??4,frame);
+        return player(g,0,0,h*.94,u.facing??4,frame,u,action(u,a,p,now),now);
     }
     // Klasifikace podle herní lokace. Podzemí má pro vlastní režim jiné názvy scén.
     function terrain(loc) {
@@ -767,7 +774,10 @@ window.PPLes = (() => {
                         (dist(dest,e.cell)<=2||eq(side,e.cell))))end.x=start.x;
                 }
                 v.facing=facing(start,end,was);
-                s.walk={from:v.hero,to:dest,start,end,t,was,duration:stepDuration*(pit(dest)?1.35:1)};
+                // Přímý průchod mezi dvěma hexagony může zkrátit krok.
+                // Vzdálenost na podlaze měříme před izometrickým zkrácením.
+                const length=Math.hypot(end.x-start.x,(end.y-start.y)*1.9)/65;
+                s.walk={from:v.hero,to:dest,start,end,t,was,length,duration:stepDuration*(pit(dest)?1.35:1)};
                 return;
             }
             const loot=s.loot,goal=s.goal;
@@ -798,7 +808,7 @@ window.PPLes = (() => {
             const v=E.ve2;
             if(!E.running||v.busy||E.inCombat||E._diceBusy||document.getElementById('ve2over')?.dataset.k)return;
             if(s.walk&&t-s.walk.t>=s.walk.duration){
-                const w=s.walk;s.walk=null;
+                const w=s.walk;s.walk=null;s.stride=((s.stride||0)+w.length)%1;
                 v.trail.unshift(w.from);v.trail.length=Math.min(24,v.trail.length);
                 v.hero=w.to;
                 if(physics)physics.impulse(...worldPoint(w.from),1.07,1.31);
@@ -1384,7 +1394,8 @@ window.PPLes = (() => {
                     const frame=s.shot||s.aim&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(k*12)):PPTvorove.idle(now,3);
                     const dir=walk?turn(walk.was,v.facing,k):v.facing;
                     if(walk&&!fieldArt.eco())footfall(g,walk,k);
-                    if(!player(g,x,y,80,dir,frame))image(g,_cv2Img('figurka0'),x,y,82);
+                    const stride=walk?(s.stride||0)+k*walk.length:null;
+                    if(!player(g,x,y,80,dir,frame,v,{walk:stride,aiming:frame===17},now))image(g,_cv2Img('figurka0'),x,y,82);
                 }});
             }
             list.sort((a,b)=>a.y-b.y);for(const l of list)l.paint();
@@ -1540,7 +1551,8 @@ window.PPLes = (() => {
         if(PPDvur.scrap(loc))load('les-srot');
         const models=PPDomy.textures(terrain(loc));
         for(const name of caches.keys())if(name.startsWith('les-dum-')&&!models.includes(name))caches.delete(name);
-        const layers=[ground,'les-objekty','les-poutnik',...models];
+        const layers=[ground,'les-objekty',...models];
+        if(!window.PPTela?.supported)layers.push('les-poutnik');
         layers.push('les-svet');
         load('les-trosky');load('les-ohen');load('les-vraky');load('les-plamen');load('les-ruiny');
         window.PPSatna?.preload(load);
@@ -1611,7 +1623,7 @@ window.PPLes = (() => {
     const reach=w=>typeof w.range==='number'&&w.range>1?w.range:
                 w.range==='long'||/sniper|gauss/.test(w.id)?9:
                 /shell|fuel/.test(w.ammoType)?4:/9mm|arrow/.test(w.ammoType)?6:7;
-    const api={dist,reach,ready,actor,fight,terrain,opening,resume,art:{load,player,turn,facing,ruin}};
+    const api={dist,reach,ready,actor,fight,terrain,opening,resume,art:{load,player,turn,facing,ruin,action}};
     for(const action of ['init','bind','aim','cancel','draw','group','exit','point','radar','finish','bindFight','board','aiPath','cover','scenery']){
         api[action]=(owner,...args)=>forState(owner)[action](owner,...args);
     }

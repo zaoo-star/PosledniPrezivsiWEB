@@ -46,6 +46,21 @@ window.PPSatna=(()=>{
         const {cut,g,boot,glove}=kit;
         return [load('les-'+cut+'-'+g),load('les-hlavy'),boot?load('les-boty-'+g):true,glove?load('les-ruce-'+g):true];
     }
+    function item(g,kit,d,f,wx,wy){
+        const im=kit.icon;
+        if(!im?.naturalWidth)return;
+        const id=kit.item,short=/pistol|knife|sling|gauntlet|malorian/.test(id);
+        const bow=/bow/.test(id),blade=/blade|sword|machete|knife|saber|zirael/.test(id);
+        const side=d>4?-1:1,profile=Math.abs(Math.sin(d*Math.PI/4)),aim=f===17;
+        const scale=(short?30:bow?54:62)*(aim?1.05:1);
+        g.save();g.translate(wx,wy);g.scale(side,1);
+        g.rotate((aim?.5:f>=14&&f<=16?-.19:.93)+(d===4?-.5:d===0?.35:0));
+        g.scale(.56+.44*profile,1);
+        if(blade){g.rotate(Math.PI);g.translate(0,-3);}
+        if(/pistol/.test(id)){g.scale(-1,1);g.rotate(.34);g.drawImage(im,-.72*scale,-.64*scale,scale,scale);}
+        else g.drawImage(im,-(bow?.45:.25)*scale,-(bow?.5:.7)*scale,scale,scale);
+        g.restore();
+    }
     function pose(kit,images,d,f){
         const cv=document.createElement('canvas');
         cv.width=178;cv.height=160;
@@ -61,21 +76,7 @@ window.PPSatna=(()=>{
             tint.globalAlpha=1;tint.globalCompositeOperation='source-over';
             g.drawImage(paint,x,y);
         }
-        function held(){
-            const im=kit.icon;
-            if(!im?.naturalWidth)return;
-            const id=kit.item,short=/pistol|knife|sling|gauntlet|malorian/.test(id);
-            const bow=/bow/.test(id),blade=/blade|sword|machete|knife|saber|zirael/.test(id);
-            const side=d>4?-1:1,profile=Math.abs(Math.sin(d*Math.PI/4)),aim=f===17;
-            const scale=(short?30:bow?54:62)*(aim?1.05:1);
-            g.save();g.translate(wx,wy);g.scale(side,1);
-            g.rotate((aim?.5:f>=14&&f<=16?-.19:.93)+(d===4?-.5:d===0?.35:0));
-            g.scale(.56+.44*profile,1);
-            if(blade){g.rotate(Math.PI);g.translate(0,-3);}
-            if(/pistol/.test(id)){g.scale(-1,1);g.rotate(.34);g.drawImage(im,-.72*scale,-.64*scale,scale,scale);}
-            else g.drawImage(im,-(bow?.45:.25)*scale,-(bow?.5:.7)*scale,scale,scale);
-            g.restore();
-        }
+        const held=()=>item(g,kit,d,f,wx,wy);
         // V zadním pohledu by předmět zcela zmizel za batohem.
         const back=d===4&&(f<=13||f>=18);
         if(behind&&!back)held();
@@ -109,5 +110,28 @@ window.PPSatna=(()=>{
         g.drawImage(cv,x-89*k,y-128*k,178*k,160*k);
         return true;
     }
-    return {draw,preload:load=>layers(load,outfit()).every(Boolean),outfit};
+    function live(g,x,y,h,d,f,who,step,now){
+        const kit=outfit(),name=kit.cut+'-'+kit.g;
+        g.save();g.translate(x,y);
+        const ok=PPTela.draw(g,who,{name,scale:kit.g==='z'?.965:1},d,step,h,now,kit,(p,w,yaw)=>{
+            if(!kit.icon?.naturalWidth)return;
+            g.save();
+            g.translate(p.x*w,p.y*w);
+            g.scale(h/106,h/106);
+            item(g,kit,Math.round(yaw*4/Math.PI+8)%8,f,0,0);
+            g.restore();
+        });
+        g.restore();return ok;
+    }
+    function preload(load){
+        const kit=outfit();
+        if(!window.PPTela?.supported)return layers(load,kit).every(Boolean);
+        const keys=[kit.cut+'-'+kit.g,'hlava'+kit.head];
+        if(kit.boot)keys.push('boty-'+kit.g);
+        if(kit.glove)keys.push('ruce-'+kit.g);
+        Promise.all(keys.map(k=>PPTela.request(k))).then(ok=>{
+            if(!ok.every(Boolean))layers(load,kit);
+        });
+    }
+    return {draw,live,color,preload,outfit};
 })();

@@ -67,7 +67,7 @@ def bend(chain,joints):
         a.location=x
         a.rotation_euler=aim(x,y)
         for obj0 in a.children:
-            if len(obj0.data.vertices)<70:
+            if len(obj0.data.vertices)<(32 if realtime else 70):
                 obj0.location.z=-.5*(Vector(x)-Vector(y)).length
                 obj0.scale.z=-2*obj0.location.z
 def rhythm(i):
@@ -165,7 +165,7 @@ def beast():
         for i in range(3):
             segment(skull,(s*wide*.71,.01,-.02*i),(s*wide*1.27,.17,-.084-i*.067),.078,dark if i==0 else pale,.065)
     ends=[]
-    for j in range(1 if bear else 5):
+    for j in range(0 if frog and realtime else 1 if bear else 5):
         a=node('Ocas',ends[-1] if ends else body)
         a.location=(0,.166,0) if j else (0,.501,.068)
         size=.073 if bear else .038 if rat else .062 if cat else .181*(1-j*.19) if rept else .082+.034*sin(j*.91)
@@ -182,22 +182,50 @@ def beast():
     def update(i):
         run,t,atk,lift=rhythm(i)
         dip=.052*cos(2*t) if run else 0
+        leap=frog and run and realtime
+        if leap:
+            # Krátký dřep, odraz oběma zadními a dopad nejprve na přední.
+            phase=(i-1)/12
+            air=max(0,min(1,(phase-.14)/.65))
+            flight=4*air*(1-air)
+            dip=.385*flight-.078*max(0,cos(t+.21))
+        elif run and realtime:
+            dip*=.46 if bear else .63 if cat or rat else .84
         body.location=(0,-atk*.132,height+dip+lift)
         body.rotation_euler=(.057*cos(t) if run else .19*atk,0,.06*sin(t))
+        if leap:body.rotation_euler=(-.32*sin(air*2*pi),0,0)
         skull.location=(0,-.588-.097*atk,.148 if rat or frog else .317-.09*atk)
         skull.rotation_euler=(.13+.14*sin(2*t)-.25*atk,0,.48 if i==19 else -.2 if i==18 else 0)
         jaw.location=(0,-.014,-.102)
         jaw.rotation_euler.x=.65 if i in (14,15) else .18+.07*sin(t) if run or i==13 else 0
-        for s,n in necks:n.rotation_euler=(.26*sin(t+s)+atk*.83,0,s*.27*cos(i))
+        for s,n in necks:n.rotation_euler=(.26*sin(t+s)+atk*.83,0,s*.27*cos(t+s if realtime and run else i))
         for j,o in enumerate(ends):
+            if realtime and run:
+                o.rotation_euler=(1.03 if j==0 and cat else -.39 if not j and not rat else -.09 if cat else .05,0,.24*sin(t-.71*j))
+                continue
             o.rotation_euler=(1.03 if j==0 and cat else -.39 if not j and not rat else -.09 if cat else .05,.0,.2*sin(t-.71*j+i*.13) if j else .29*sin(i*.36))
         for s,front,leg,paw in legs:
             q=t+(0 if s==front else pi)+(.43 if front>0 else 0)
+            if run and realtime:
+                # Kočka našlapuje téměř současně na stejnou stranu,
+                # medvěd přenáší váhu pomaleji, psi střídají diagonální páry.
+                offset=2.24 if cat else 1.49 if bear else .91 if rept else .25
+                q=t+(0 if s==front else pi)+(offset if front>0 else 0)
             step=max(0,-sin(q)) if run else 0
             x=s*(width-.022)
             y=front*.371-atk*.136
             tip=(x+s*.061,y-(.293*cos(q) if run else .048*s)-(.16*atk if front<0 else 0),.043+.213*step)
             knee=(x+s*.047,y-front*.145-.134*cos(q)*run,height*.55+.099*step+lift*.32)
+            if leap:
+                contact=max(0,min(1,(phase-(.08 if front<0 else .17))/.65))
+                jump=4*contact*(1-contact)
+                stretch=.18*sin(air*pi)*(1 if front>0 else -1)
+                tip=(x+s*.11,y-.048*s+stretch,.043+.344*jump)
+                knee=(x+s*.131,y-front*.172+stretch*.44,.214+.428*jump)
+            elif run and realtime:
+                phase=(q/pi)%2
+                slide=(phase*2-1) if phase<=1 else cos((phase-1)*pi)
+                tip=(tip[0],y+.293*slide,.043+(.117 if cat else .156)*step)
             heel=(tip[0],tip[1]+.067+.093*(front==1),tip[2]+.11)
             bend(leg,[(x,y,body.location.z),knee,heel,tip])
             paw.location=tip
@@ -305,6 +333,18 @@ def portrait_details():
 
 
 def render(update):
+    if realtime:
+        sys.path.insert(0,str(folder))
+        sys.dont_write_bytecode=True
+        import kostry
+        frames=[]
+        for i in range(20):
+            update(i)
+            frames.append(kostry.sample(scene))
+        update(0)
+        bpy.context.view_layer.update()
+        kostry.save(druh,frames,out.parent,rig if human else None)
+        return
     if '--portrait' in sys.argv:
         update(0)
         scene.render.resolution_x=scene.render.resolution_y=192
@@ -617,8 +657,42 @@ def drone():
         run,t,atk,lift=rhythm(i)
         body.location=(0,-atk*.187,.845+.072*cos(t*2)+lift)
         body.rotation_euler=(.1*sin(t)+.23*atk,.164*cos(t),.11*sin(t*2))
-        for rotor,side in propellers:rotor.rotation_euler.z=i*side*1.204
+        for rotor,side in propellers:rotor.rotation_euler.z=(t*2 if realtime and run else i*1.204)*side
     return update
+def fish():
+    # Ohebná páteř s vlnou postupující od hlavy k ocasní ploutvi.
+    fins=material('99583c');scales=material('496760')
+    ell(skull,(0,0,0),(.277,.337,.266),scales)
+    ell(jaw,(0,-.055,0),(.227,.266,.096),bone)
+    for s in (-1,1):
+        ell(skull,(.186*s,-.202,.103),(.075,.067,.077),eye)
+        ell(skull,(.205*s,-.238,.11),(.044,.045,.045),black)
+        ell(skull,(.231*s,.114,.008),(.066,.123,.193),steel)
+        for k in range(3):
+            segment(skull,(.13*s,-.252+.04*k,-.05),(.143*s,-.276+.04*k,-.2),.034,bone,.04)
+    spine=[]
+    for j in range(8):
+        joint=node('Šupiny',spine[-1] if spine else body)
+        joint.location=(0,.157,0) if j else (0,-.29,0)
+        k=1-.111*j
+        ell(joint,(0,0,0),(.293*k,.28*k+.05,.361*k),scales if j%2 else iron)
+        if j<5:
+            segment(joint,(0,0,.21*k),(0,.14,.56*k),.088,fins,.031)
+        if j==1:
+            for s in (-1,1):ell(joint,(.273*s,.137,-.111),(.078,.262,.111),fins,(.17,s*.27,-s*.83))
+        spine.append(joint)
+    for s in (-1,1):ell(joint,(0,.158,s*.137),(.054,.281,.119),fins,(s*.765,0,0))
+    def update(i):
+        run,t,atk,lift=rhythm(i)
+        body.location=(0,-.21*atk,.49+.09*sin(2*t)+lift)
+        body.rotation_euler.x=.14*cos(t)+.21*atk
+        skull.location=(0,-.584,.04)
+        skull.rotation_euler.z=.146*sin(t)
+        jaw.location=(0,-.026,-.148)
+        jaw.rotation_euler.x=.24+.39*atk+.09*cos(t*2)
+        for j,a in enumerate(spine):a.rotation_euler.z=(.115+.014*j)*sin(t-j*.79)
+    return update
+if druh=='ryba':render(fish())
 def worm():
     rings=[]
     for j in range(10):

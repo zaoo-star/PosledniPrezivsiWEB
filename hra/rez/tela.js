@@ -1,0 +1,331 @@
+// Jediná prostorová kamera pro postavy na izometrickém plátně. Mapa si dál
+// řídí třídění, výběr cíle, stíny a počasí. Klouby ani GL objekty se neukládají.
+window.PPTela=(()=>{
+    'use strict';
+    const base=new URL('.',document.currentScript.src);
+    const pack=new Map(),data=new Map(),loaded=new Map(),reading=new Map();
+    const groups={
+        lide:'tulak hlidka zena lecitel kupec mechanik rosa postacka technik hostinsky',
+        lidstvo:'lapka vojak chodec obr kralovna stin general vedec',
+        zvirata:'pes divoky vlk bestie krysa kocka jester zaba medved hydra ryba',
+        tvory:'had vran netopyr stroj vez pavouk cerv dron'
+    };
+    for(const [group,list] of Object.entries(groups))for(const id of list.split(' '))pack.set(id,group);
+    const detail=document.currentScript.hasAttribute('data-detail');
+    const size=detail?768:192,span=3.54,cy=.706,tilt=.463,up=Math.sqrt(1-tilt*tilt),tau=2*Math.PI;
+    // V atlasu se při omezeném pohybu rozběhne animace až na pokyn.
+    const reduced=detail?{matches:false}:matchMedia('(prefers-reduced-motion: reduce)');
+    const eco=()=>typeof fieldArt!=='undefined'&&fieldArt.eco();
+    const ready=()=>{window.ve2Kick?.(240);window._cv2Kick?.(240);};
+    let gl,canvas,program,uniform,failed=!window.DecompressionStream||!window.WebGL2RenderingContext,serial=0;
+    const models=new Map(),actors=new WeakMap();
+    const vs=`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 point;
+    layout(location=1) in vec2 indexAO;
+    layout(location=2) in vec3 normal;
+    layout(location=3) in float glow;
+    layout(location=4) in vec4 paint;
+    uniform mat4 bone[56];
+    uniform vec4 view;
+    uniform vec4 tint;
+    out vec3 shade;
+    out vec3 pos;
+    void main(){
+        mat4 m=bone[int(indexAO.x)];
+        mat3 rot=mat3(view.x,view.y,0., -view.y,view.x,0., 0.,0.,1.);
+        vec3 p=rot*(m*vec4(point/8192.,1.)).xyz;
+        mat3 axis=mat3(m);
+        vec3 lengths=vec3(dot(axis[0],axis[0]),dot(axis[1],axis[1]),dot(axis[2],axis[2]));
+        vec3 n=normalize(rot*axis*(normal/max(lengths,vec3(.000001))));
+        float a=cos(view.w),b=sin(view.w);
+        mat3 fall=mat3(1.,0.,0., 0.,a,b, 0.,-b,a);
+        p=fall*p;
+        p.z+=view.z;
+        n=fall*n;
+        gl_Position=vec4(p.x/1.77,(p.y*.463+p.z*.88635-.706)/1.77,(p.y*.88635-p.z*.463)/4.,1.);
+        vec3 key=normalize(vec3(-.6,-.52,1.));
+        vec3 eye=vec3(0.,-.88635,.463);
+        float occlusion=indexAO.y/255.;
+        float diff=max(0.,dot(key,n));
+        float rim=max(0.,dot(n,normalize(vec3(.6,.68,.67))));
+        float sheen=pow(max(0.,dot(normalize(key+eye),n)),18.)*(.105+paint.w*.47);
+        vec3 pigment=mix(paint.rgb,tint.rgb,tint.a);
+        vec3 ambient=vec3(.53,.57,.65)+n.z*.16;
+        vec3 light=ambient+diff*vec3(.86,.78,.62)+rim*vec3(.64,.4,.19);
+        shade=pigment*light*occlusion + vec3(1.,.91,.73)*sheen*occlusion
+             +rim*vec3(.235,.144,.064)*occlusion+paint.rgb*glow*.84;
+        pos=point/8192.;
+    }`;
+    const fs=`#version 300 es
+    precision highp float;
+    in vec3 shade;
+    in vec3 pos;
+    out vec4 pixel;
+    void main(){
+        vec3 p=fract(floor(pos*92.)*vec3(.105,.113,.121));
+        p+=dot(p,p.zyx+31.7);
+        float grain=fract((p.x+p.y)*p.z);
+        pixel=vec4(shade*(.948+.104*grain),1.);
+    }`;
+    function init(){
+        if(failed)return false;
+        if(gl)return !!program&&!gl.isContextLost();
+        canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+        gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,powerPreference:'low-power'});
+        if(!gl){failed=true;return false;}
+        canvas.addEventListener('webglcontextlost',e=>{
+            e.preventDefault();program=null;models.clear();reading.clear();
+        });
+        canvas.addEventListener('webglcontextrestored',()=>{gl=null;reading.clear();ready();});
+        const prog=gl.createProgram();
+        for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+            const s=gl.createShader(type);
+            gl.shaderSource(s,src);gl.compileShader(s);
+            if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+            gl.attachShader(prog,s);gl.deleteShader(s);
+        }
+        gl.linkProgram(prog);
+        if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+        gl.useProgram(prog);program=prog;
+        gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+        uniform={};
+        for(const k of ['bone','view','tint'])uniform[k]=gl.getUniformLocation(program,k);
+        return true;
+    }
+    function add(id,bytes){data.set(id,bytes);}
+    function getPack(id){
+        const group=pack.get(id)||'hrdina';
+        if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
+            const s=document.createElement('script');
+            s.src=new URL('modely-'+group+'.js?v=krok1',base);
+            s.onload=()=>{s.remove();resolve();};
+            s.onerror=()=>{s.remove();reject(Error(group));};
+            document.head.append(s);
+        }));
+        return loaded.get(group);
+    }
+    function upload(bytes){
+        const [nv,nt,count]=new Uint16Array(bytes,0,3);
+        const [frames,hand,head,trunk]=new Uint8Array(bytes,6,4);
+        const off=12+frames*count*20;
+        if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6)throw Error('Neplatná síť');
+        const pose=new Int16Array(bytes,12,count*frames*10);
+        const vao=gl.createVertexArray(),vb=gl.createBuffer(),ib=gl.createBuffer();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER,vb);
+        gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,off,nv*16),gl.STATIC_DRAW);
+        for(const [i,n,type,norm,offset] of [[0,3,gl.SHORT,false,0],[1,2,gl.UNSIGNED_BYTE,false,6],
+            [2,3,gl.BYTE,true,8],[3,1,gl.UNSIGNED_BYTE,true,11],[4,4,gl.UNSIGNED_BYTE,true,12]]){
+            gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,norm,16,offset);
+        }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(bytes,off+nv*16),gl.STATIC_DRAW);
+        return {count,frames,hand,head,trunk,pose,vao,vb,ib,indices:nt*3,mat:new Float32Array(count*16)};
+    }
+    async function read(id){
+        try{
+            await getPack(id);
+            if(!data.has(id))throw Error('Chybí model '+id);
+            const bytes=Uint8Array.from(atob(data.get(id)),c=>c.charCodeAt(0));
+            const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+            const buf=await new Response(stream).arrayBuffer();
+            if(!init())return false;
+            const m=upload(buf);
+            models.set(id,m);
+            // Malá společná paměť i při častém přecházení mezi oblastmi.
+            if(models.size>24){
+                const first=models.keys().next().value,o=models.get(first);
+                gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);
+                models.delete(first);reading.delete(first);
+            }
+            ready();return true;
+        }catch(e){console.warn('Náhradní animace',id,e);return false;}
+    }
+    function request(id){
+        if(failed)return Promise.resolve(false);
+        if(!reading.has(id))reading.set(id,read(id));
+        return reading.get(id);
+    }
+    function get(id){
+        const m=models.get(id);
+        if(!m){request(id);return null;}
+        models.delete(id);models.set(id,m);
+        return m;
+    }
+    const clamp=n=>Math.max(0,Math.min(1,n));
+    const ease=k=>k*k*(3-2*k);
+    const dirs=[0,32,90,148,180,212,270,328,360];
+    function angle(d){
+        const x=(d%8+8)%8,i=Math.floor(x);
+        return (dirs[i]+(dirs[i+1]-dirs[i])*(x-i))*Math.PI/180;
+    }
+    function sequence(keys,t){
+        for(let i=1;i<keys.length;i++){
+            const [b,y]=keys[i],[a,x]=keys[i-1];
+            if(t<=b)return [x,y,ease(clamp((t-a)/(b-a)))];
+        }
+        return [keys.at(-1)[1],0,0];
+    }
+    const attacks=[[0,13],[.23,14],[.46,15],[.69,16],[1,13]];
+    const aim=[[0,13],[.24,17],[.68,17],[1,13]];
+    function pose(id,step,s,now,player){
+        const {walk,guard,hit,attack,defend,ranged,aiming,fall,look}=step;
+        const rest=defend&&player?22:guard?13:0;
+        const quiet=reduced.matches;
+        const idle=quiet?0:now/1000+s.seed;
+        const fly=['vran','netopyr','dron'].includes(id);
+        let pair,cycle=walk;
+        if(fly)cycle=idle*(id==='dron'?2.4:id==='vran'?1.1:1.75);
+        if(id==='ryba'||id==='had'||id==='cerv')cycle=(walk??0)+idle*.34;
+        if(quiet)pair=[aiming&&player?17:rest,0,0];
+        else if(fall!=null)pair=[13,player?21:17,clamp(fall*5)];
+        else if(hit>=0&&hit<1)pair=sequence([[0,rest],[.23,player?21:17],[1,rest]],hit);
+        else if(attack>=0&&attack<1)pair=sequence(player&&ranged?aim:attacks,attack);
+        else if(aiming&&player)pair=[17,0,0];
+        else if(cycle!=null&&id!=='vez'){
+            // Fázi určuje uražená vzdálenost, let a vlnění mají vlastní rytmus.
+            if(id==='chodec')cycle+=.052*Math.sin(cycle*tau);
+            const f=(cycle-Math.floor(cycle))*12,i=Math.floor(f);
+            pair=[1+i,1+(i+1)%12,f-i];
+        }else{
+            const breathing=.5-.5*Math.cos(idle*(2.18+.31*Math.sin(s.seed)));
+            const lookAround=look?.75:Math.max(0,1-Math.abs(idle%9.8-7)*.99);
+            if(!guard&&lookAround>0)pair=[0,19,ease(lookAround)];
+            else if(guard&&!player)pair=[13,18,breathing*.105];
+            else pair=[rest,guard&&player?20:18,breathing*(defend?.12:.87)];
+        }
+        const lift=(fly?.145+.068*Math.sin(idle*5):id==='ryba'?.054:0)*(1-clamp(fall||0));
+        return {pair,lift};
+    }
+    // Přímá interpolace polohy a délky. Kvaterniony se otáčejí kratším obloukem.
+    function matrices(m,[i,j,t],track,blend){
+        const a=m.pose,out=m.mat;
+        const saved=track.last??=new Float32Array(m.count*10);
+        if(blend.start)track.from=saved.slice();
+        const from=track.from,r=from?blend.weight:0;
+        for(let k=0;k<m.count;k++){
+            const p=(i*m.count+k)*10,q=(j*m.count+k)*10,b=k*16,h=k*10;
+            const l=1-t;
+            const wgt=a[p+3]*a[q+3]+a[p+4]*a[q+4]+a[p+5]*a[q+5]+a[p+6]*a[q+6]<0?-t:t;
+            let x=a[p+3]*l+a[q+3]*wgt,y=a[p+4]*l+a[q+4]*wgt,z=a[p+5]*l+a[q+5]*wgt,w=a[p+6]*l+a[q+6]*wgt;
+            // Při změně postoje se dokončí poslední načatý pohyb. Plynule
+            // navazujeme i u přerušeného kroku nebo při rychlém obratu.
+            if(r){
+                const sign=from[h+3]*x+from[h+4]*y+from[h+5]*z+from[h+6]*w<0?-r:r;
+                x=x*(1-r)+from[h+3]*sign;y=y*(1-r)+from[h+4]*sign;
+                z=z*(1-r)+from[h+5]*sign;w=w*(1-r)+from[h+6]*sign;
+            }
+            const f=1/Math.sqrt(x*x+y*y+z*z+w*w);
+            saved[h+3]=x*f*32000;saved[h+4]=y*f*32000;saved[h+5]=z*f*32000;saved[h+6]=w*f*32000;
+            x*=f;y*=f;z*=f;w*=f;
+            for(let u=0;u<3;u++){
+                saved[h+u]=(a[p+u]*l+a[q+u]*t)*(1-r)+(r?from[h+u]*r:0);
+                saved[h+7+u]=(a[p+7+u]*l+a[q+7+u]*t)*(1-r)+(r?from[h+7+u]*r:0);
+            }
+            const sx=saved[h+7]/4096,sy=saved[h+8]/4096,sz=saved[h+9]/4096;
+            out[b]=(1-2*(y*y+z*z))*sx;out[b+1]=2*(x*y+z*w)*sx;out[b+2]=2*(x*z-y*w)*sx;
+            out[b+4]=2*(x*y-z*w)*sy;out[b+5]=(1-2*(x*x+z*z))*sy;out[b+6]=2*(z*y+x*w)*sy;
+            out[b+8]=2*(x*z+y*w)*sz;out[b+9]=2*(y*z-x*w)*sz;out[b+10]=(1-2*(x*x+y*y))*sz;
+            out[b+12]=saved[h]/4096;out[b+13]=saved[h+1]/4096;out[b+14]=saved[h+2]/4096;out[b+15]=1;
+        }
+    }
+    function part(m,color,alpha){
+        const tint=color?parseInt(color.slice(1),16):0;
+        gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
+        gl.uniformMatrix4fv(uniform.bone,false,m.mat);
+        gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);
+    }
+    function grip(m,c,sin,lift){
+        if(m.hand===255)return;
+        const a=m.mat,b=m.hand*16;
+        const coord=i=>a[b+12+i]-a[b+4+i]*.04-a[b+8+i]*.302;
+        const x=coord(0),y=coord(1),z=coord(2);
+        const u=x*c-y*sin,v=y*c+x*sin;
+        return {x:u/span,y:-(v*tilt+(z+lift)*up)/span,behind:v>0};
+    }
+    function actorState(who,dir){
+        if(!actors.has(who)){
+            const image=document.createElement('canvas');image.width=image.height=size;
+            actors.set(who,{ctx:image.getContext('2d'),yaw:angle(dir),stamp:-1e5,seed:++serial*2.39996});
+        }
+        return actors.get(who);
+    }
+    function draw(g,who,model,dir,step,h,now,kit,held){
+        if(failed||!who||!model||!Number.isFinite(dir))return false;
+        const transform=g.getTransform(),margin=Math.abs(h*transform.a)*1.8;
+        if(transform.e< -margin||transform.e>g.canvas.width+margin||transform.f< -margin||transform.f>g.canvas.height+margin)return true;
+        try{
+            if(!init())return false;
+            const id=model.name,body=get(id);
+            let head,boot,glove;
+            if(kit){
+                head=get('hlava'+kit.head);
+                if(kit.boot)boot=get('boty-'+kit.g);
+                if(kit.glove)glove=get('ruce-'+kit.g);
+                if(!head||kit.boot&&!boot||kit.glove&&!glove)return false;
+            }
+            if(!body)return false;
+            const s=actorState(who,dir),dt=now-s.stamp;
+            const target=angle(dir);
+            const delta=Math.atan2(Math.sin(target-s.yaw),Math.cos(target-s.yaw));
+            const mode=step.fall!=null?'fall':step.hit<1?'hit':step.attack<1?'attack':step.aiming?'aim':
+                step.walk!=null?'walk':step.defend?'defend':step.guard?'guard':'rest';
+            const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
+                ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
+            const skin=id+(kit?.signature||'')+(model.color||'');
+            const signature=skin+!!step.guard+!!step.aiming+!!step.defend+!!step.look;
+            const interval=detail?15:(move||s.until>s.stamp)?(eco()?46:24):(eco()?210:94);
+            if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||detail&&Math.abs(delta)>.0001){
+                s.yaw=dt>600||reduced.matches||detail?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
+                const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit);
+                if(s.skin!==skin||dt>350||dt<0||reduced.matches){
+                    s.parts=[{},{},{}];s.until=0;
+                }
+                const start=!!s.mode&&mode!==s.mode&&s.skin===skin&&dt>=0&&dt<=350&&!reduced.matches;
+                if(start){
+                    s.duration=mode==='hit'||mode==='fall'?40:mode==='attack'?58:108;
+                    s.until=now+s.duration;
+                }
+                const blend={start,weight:now<s.until?ease(clamp((s.until-now)/s.duration)):0};
+                s.skin=skin;s.mode=mode;
+                const drop=reduced.matches?0:ease(clamp((step.fall||0)*1.4));
+                const lift=anim.lift+.14*drop;
+                gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+                gl.uniform4f(uniform.view,c,sn,lift,1.48*drop);
+                matrices(body,anim.pair,s.parts[0],blend);
+                part(body,kit?.body?PPSatna.color(kit.body):model.color,kit?.body ? .19 : .25);
+                if(head){
+                    head.mat.set(body.mat.subarray(body.head*16,body.head*16+16),head.head*16);
+                    part(head,kit.helm&&PPSatna.color(kit.helm),.17);
+                }
+                if(boot){matrices(boot,anim.pair,s.parts[1],blend);part(boot,PPSatna.color(kit.boot),.24);}
+                if(glove){matrices(glove,anim.pair,s.parts[2],blend);part(glove,PPSatna.color(kit.glove),.22);}
+                s.hand=grip(body,c,sn,lift);
+                s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,0);
+                s.stamp=now;s.last=signature;s.moving=move;s.reduced=reduced.matches;
+            }
+            const w=h*(model.scale||1)*(kit?2.06:2.03);
+            const item=()=>held?.(s.hand,w,s.yaw);
+            if(s.hand?.behind)item();
+            g.drawImage(s.ctx.canvas,-w/2,-w*(.5+cy/span),w,w);
+            if(s.hand&&!s.hand.behind)item();
+            return true;
+        }catch(e){
+            failed=true;
+            console.warn('Přepínám na atlas postav',e);
+            return false;
+        }
+    }
+    const timers=new WeakMap();
+    function idle(cv,kick){
+        if(timers.has(cv))clearTimeout(timers.get(cv));
+        if(reduced.matches||failed||!cv.isConnected)return;
+        // I při čekání na povel mají postavy dýchat. Neudržovat plnou
+        // snímkovou frekvenci ve stojící scéně ani budit neviditelné plátno.
+        timers.set(cv,setTimeout(()=>{
+            if(cv.isConnected&&cv.clientWidth&&!document.hidden)kick();
+        },eco()?240:96));
+    }
+    return {add,draw,request,angle,idle,get supported(){return !failed;},get count(){return models.size;}};
+})();

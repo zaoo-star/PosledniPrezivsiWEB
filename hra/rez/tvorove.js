@@ -1,4 +1,4 @@
-// Jeden atlas na druh. Pět úhlů, levé profily se zrcadlí. Rozměr je vztažený k postavě hráče.
+// Druh určuje kostru a případné zbarvení. Záložní atlasy mají pět úhlů a zrcadlené levé profily.
 window.PPTvorove=(()=>{
     'use strict';
     const kinds=new Map(),paint=new Map();
@@ -17,7 +17,7 @@ window.PPTvorove=(()=>{
     model('bestie','acid_beast',1.13,'#aba73d','jed');
     model('bestie','irradiated_beast',1.23,'#686d35','zar');
     model('zaba','mutant_frog',.94);
-    model('zaba','mutant_fish',.97,'#376d85');
+    model('ryba','mutant_fish',.97,'#376d85');
     model('zaba','swamp_creature swamp_beast',1.26,'#404a2b','jed');
     model('jester','deathclaw',1.32,'#754124');
     model('pavouk','cave_spider',.91);
@@ -27,6 +27,8 @@ window.PPTvorove=(()=>{
     model('stroj','robot');
     model('stroj','elite_robot sentinel',1.02,'#4e657d');
     model('stroj','ancient_guardian ai_guardian',1.07,'#b18339','blesk');
+    model('kupec','trader mysterious_trader');
+    model('hlidka','guard');
     model('lapka','raider_weak',.94,'#423535');
     model('lapka','raider raider_boss');
     model('lapka','slaver slaver_boss',1.03,'#734723');
@@ -85,6 +87,7 @@ window.PPTvorove=(()=>{
     function nameOf(u){
         if(u.isCompanion)return cv2CompanionArt(u.companionId,u.icon);
         const id=String(u.enemyId||u.id||'');
+        if(u.isSettler||id.startsWith('settler_'))return 'survivor';
         const pit=/^abyss_boss_(\d+)_r?(\d+)$/.exec(id);
         if(pit)return 'abyss'+abyssTier(+pit[1],+pit[2]);
         return id.replace(/^(?:comp|mini)_/,'').replace(/_(?:ranged|[0-9]+)$/,'');
@@ -159,10 +162,8 @@ window.PPTvorove=(()=>{
         }
         g.restore();
     }
-    function draw(g,m,dir,frame,h,now,seed,item=''){
+    function draw(g,m,dir,frame,h,now,seed,item,who,step){
         if(!m)return false;
-        const img=PPLes.art.load('les-tvor-'+m.name);
-        if(!img)return false;
         const flip=dir>4,row=flip?8-dir:dir,bird=air(m.name);
         if(bird&&!reduced.matches&&(frame===0||frame===13||frame>=18))frame=1+Math.floor((now+seed*733)/61)%12;
         if(frame===20)frame=18;
@@ -173,13 +174,23 @@ window.PPTvorove=(()=>{
             g.shadowColor=glow;g.shadowBlur=6;g.shadowOffsetX=0;
             if(m.effect==='duch')g.globalAlpha*=.62+.13*Math.cos(t*3);
         }
-        if(flip)g.scale(-1,1);
-        if(bird&&!reduced.matches)g.translate(0,-h*(.136+.059*Math.sin(t*5)));
-        const grip=item&&window.PPDlane?.[row*20+frame];
-        if(grip?.[2])accessory(g,item,grip,w,row,frame,now);
-        if(m.color)g.drawImage(colored(img,m.name+m.color+':'+x+':'+y,m.color,x,y),-w*.5,-w*.74,w,w);
-        else g.drawImage(img,x,y,128,128,-w*.5,-w*.74,w,w);
-        if(grip&&!grip[2])accessory(g,item,grip,w,row,frame,now);
+        const live=window.PPTela?.draw(g,who,m,dir,step,h,now,null,item?(p,width,yaw)=>{
+            g.save();g.translate(p.x*width,p.y*width);
+            if(Math.sin(yaw)<-.1)g.scale(-1,1);
+            accessory(g,item,[64,94.72],w,row,frame,now);
+            g.restore();
+        }:null);
+        if(!live){
+            const img=PPLes.art.load('les-tvor-'+(m.name==='ryba'?'zaba':m.name));
+            if(!img){g.restore();return false;}
+            if(flip)g.scale(-1,1);
+            if(bird&&!reduced.matches)g.translate(0,-h*(.136+.059*Math.sin(t*5)));
+            const grip=item&&window.PPDlane?.[row*20+frame];
+            if(grip?.[2])accessory(g,item,grip,w,row,frame,now);
+            if(m.color)g.drawImage(colored(img,m.name+m.color+':'+x+':'+y,m.color,x,y),-w*.5,-w*.74,w,w);
+            else g.drawImage(img,x,y,128,128,-w*.5,-w*.74,w,w);
+            if(grip&&!grip[2])accessory(g,item,grip,w,row,frame,now);
+        }
         if(glow&&!reduced.matches){
             g.fillStyle=glow;g.shadowBlur=2;
             for(let i=0;i<8;i++){
@@ -195,14 +206,14 @@ window.PPTvorove=(()=>{
         g.restore();return true;
     }
     function patrol(g,e,f,h,now){
-        const id=nameOf(e),m=kinds.get(id);
+        const id=nameOf(e),m=kinds.get(id)||kinds.get(e.isBoss?'commander':'raider');
         const i=e.cell.x+e.cell.y*7,dir=e.facing??(i%8);
         const d=f<1?PPLes.art.turn(e.move.was??dir,dir,f):dir;
-        return draw(g,m,d,f<1?1+Math.floor(f*12):idle(now,i),h,now,i,handItem(e,m));
+        return draw(g,m,d,f<1?1+Math.floor(f*12):idle(now,i),h,now,i,handItem(e,m),e,
+            {walk:f<1?f:null});
     }
     function combat(g,G,cs,u,a,p,now,h){
-        const m=kinds.get(nameOf(u));
-        if(!m)return false;
+        const m=kinds.get(nameOf(u))||kinds.get(u.isBoss?'commander':u.isCompanion?'survivor':'raider');
         const from=G.center(u.x,u.y);
         const {facing,turn}=PPLes.art;
         const strike=a?.strike,k=strike?(now-strike.t)/360:2,seed=u.x+u.y*7;
@@ -221,7 +232,7 @@ window.PPTvorove=(()=>{
         }
         if(a?.hitT&&now-a.hitT<230||!u.alive)frame=17;
         u.facing=d;
-        return draw(g,m,d,frame,h,now,seed,handItem(u,m));
+        return draw(g,m,d,frame,h,now,seed,handItem(u,m),u,PPLes.art.action(u,a,p,now));
     }
     const residents=['zena','tulak','lecitel','hlidka','zena','zena'];
     const clothes={rosa:'#783756',rada:'#42657f',sara:'#8a5e3a',karla:'#656734',lea:'#2e403e',zora:'#2c4867',jan:'#474837',tibor:'#844629',urban:'#433238',boris:'#b4804b'};
@@ -240,7 +251,8 @@ window.PPTvorove=(()=>{
         const name=resident(p);
         const seed=p.id.charCodeAt(0)*13+p.id.length;
         const frame=p.frame||(target?(Math.sin(now*.008)>0?18:0):idle(now,seed));
-        return draw(g,{name,scale:1,color:clothes[p.id]},p.dir,frame,65,now,seed,locals[p.id]);
+        return draw(g,{name,scale:1,color:clothes[p.id]},p.dir,frame,65,now,seed,locals[p.id],p,
+            {walk:p.frame?p.stride:null,look:target});
     }
     return {idle,combat,patrol,citizen,resident,portrait,known:u=>kinds.has(nameOf(u)),model:id=>kinds.get(id)};
 })();

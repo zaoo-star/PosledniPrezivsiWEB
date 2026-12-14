@@ -489,7 +489,11 @@ window.PPMestoArt=(()=>{
                 g.strokeStyle=you?'#ccff67':'#5fffee';g.lineWidth=2;
                 g.beginPath();g.ellipse(x,y,20,9,0,0,Math.PI*2);g.stroke();
             }
-            if(you)player(g,x,y,78,p.dir,p.frame||PPTvorove.idle(now,3));
+            if(you){
+                const aiming=!!m.shot;
+                player(g,x,y,78,p.dir,aiming?17:p.frame||PPTvorove.idle(now,3),p,
+                    {walk:p.frame&&m.mode!=='aim'?p.stride:null,aiming},now);
+            }
             else{
                 g.save();g.translate(x,y);
                 const drawn=PPTvorove.citizen(g,p,now,p===m.target);

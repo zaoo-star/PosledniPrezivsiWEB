@@ -125,7 +125,7 @@ window.PPHlasy=(()=>{
         const model=PPTvorove.model(id)?.name;
         if(['vez','stroj','dron'].includes(model))return 'robot';
         if(['chodec','obr','kralovna','hydra'].includes(model)||/zombie|ghoul/.test(id))return 'zombie';
-        if(['krysa','kocka','divoky','pes','vlk','bestie','zaba','jester','pavouk','had','netopyr','vran','medved','cerv'].includes(model))return 'animal';
+        if(['krysa','kocka','divoky','pes','vlk','bestie','zaba','jester','ryba','pavouk','had','netopyr','vran','medved','cerv'].includes(model))return 'animal';
         return '';
     }
     // Jen hlídka v záběru a v doslechu. Každá se ozve nanejvýš jednou za průzkum.

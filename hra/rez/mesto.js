@@ -210,7 +210,10 @@ window.PPMesto=(()=>{
             a.duration=(a.speed||292)*(straight?1.32:1);
         }
         if(!a.to)return;
-        const k=Math.min(1,a.progress+=dt/a.duration);
+        const before=a.progress,k=Math.min(1,before+dt/a.duration);
+        a.progress=k;
+        const span=Math.hypot(a.cell.x-a.to.x,1.9*(a.cell.y-a.to.y));
+        a.stride=((a.stride||0)+(k-before)*span/(a.speed?54:64))%1;
         a.dir=turn(a.from,a.heading,k);
         a.x=a.cell.x+(a.to.x-a.cell.x)*k;a.y=a.cell.y+(a.to.y-a.cell.y)*k;
         a.frame=1+Math.min(11,Math.floor(k*12));

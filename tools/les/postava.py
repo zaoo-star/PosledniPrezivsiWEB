@@ -73,8 +73,9 @@ def obj(parent,loc,mat,rot=(0,0,0)):
     a.rotation_euler=rot
     a.data.materials.append(mat)
     return a
+realtime='--kostry' in sys.argv
 def ell(p,xyz,scale,m,rot=(0,0,0)):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16,ring_count=10)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10 if realtime else 16,ring_count=6 if realtime else 10)
     a=obj(p,xyz,m,rot)
     a.scale=scale
     for f in a.data.polygons:f.use_smooth=True
@@ -85,16 +86,16 @@ def box(p,xyz,scale,m,rad=.012,rot=(0,0,0)):
     for v in a.data.vertices:
         for i in range(3):v.co[i]*=scale[i]
     if rad:
-        b=a.modifiers.new('Hrany','BEVEL');b.width=rad;b.segments=2
+        b=a.modifiers.new('Hrany','BEVEL');b.width=rad;b.segments=1 if realtime else 2
     return a
 def cone(p,xyz,h,r1,r2,m,k=1,rot=(0,0,0)):
-    bpy.ops.mesh.primitive_cone_add(vertices=18,radius1=r1,radius2=r2,depth=h)
+    bpy.ops.mesh.primitive_cone_add(vertices=10 if realtime else 18,radius1=r1,radius2=r2,depth=h)
     a=obj(p,xyz,m,rot)
     a.scale.y=k
     return a
 def cord(p,points,r,m):
     cu=bpy.data.curves.new('Šev','CURVE')
-    cu.dimensions='3D';cu.bevel_depth=r;cu.bevel_resolution=1
+    cu.dimensions='3D';cu.bevel_depth=r;cu.bevel_resolution=0 if realtime else 1
     sp=cu.splines.new('POLY');sp.points.add(len(points)-1)
     for pt,xyz in zip(sp.points,points):pt.co=(*xyz,1)
     a=bpy.data.objects.new('Šev',cu)
@@ -193,6 +194,7 @@ def pose(i):
     attack=[0,.29,1,.65][i-13] if i>=13 else 0
     guard=i>=13
     z=.954-.062*cos(t)**2 if moving else .91 if guard else .959
+    if moving and realtime:z=.936-.046*cos(t)**2
     trunk.location=(.026*sin(t),-.024-attack*.051,z)
     trunk.rotation_euler=(.135 if moving else .086+attack*.137,.034*sin(t),.19*cos(t) if moving else .36*attack)
     head.rotation_euler=(-.09,0,-trunk.rotation_euler.z*.66)
@@ -201,6 +203,12 @@ def pose(i):
         q=t+(0 if side>0 else pi)
         swing=max(0,-sin(q)) if moving else 0
         y=-.38*cos(q) if moving else (.135 if guard else .044)*side
+        if realtime and moving:
+            # Zatížené chodidlo se proti pohybu pánve vrací rovnoměrně.
+            # Volná noha přechází do dalšího došlapu plynulým obloukem.
+            phase=(q/pi)%2
+            y=.35*(2*phase-1) if phase<=1 else .35*cos((phase-1)*pi)
+            swing*=.83
         a=Vector((.12*side,0,z))
         b=Vector(((.134 if moving else .175)*side,y,.132+.169*swing))
         v=b-a
@@ -210,6 +218,8 @@ def pose(i):
         hip.location=a;hip.rotation_euler=aim(a,knee)
         shin.location=knee;shin.rotation_euler=aim(knee,b)
         boot.location=b;boot.rotation_euler=(swing*.35,0,side*.11)
+        if realtime and moving:
+            boot.rotation_euler.x=.34*swing-.12*cos(q)
         arm.rotation_euler=(.68*cos(q) if moving else (-.34 if guard else .065),-side*.14,0)
         wrist.rotation_euler=(-.41+.16*cos(q) if moving else (-1.48 if guard else -.24),0,side*.075)
         if side==1 and guard:

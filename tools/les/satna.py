@@ -19,6 +19,10 @@ scene.world.color=(.24,.26,.29)
 scene.view_settings.look='AgX - High Contrast'
 light((3,1.8,2.2),225,2.5,(.63,.8,1))
 head.scale=(.855,)*3
+if realtime:
+    sys.path.insert(0,str(folder))
+    sys.dont_write_bytecode=True
+    import kostry
 FRAMES=23
 DIRECTIONS=[0,32,90,148,180,212,270,328]
 def render(name,files):
@@ -103,10 +107,13 @@ def faces():
             if k==9:
                 for s in [-1,1]:box(head,(s*.19,-.026,.041),(.099,.268,.258),sheet,.037)
         show(set(scene.objects)-old)
+        if realtime:
+            kostry.save('hlava'+str(k),[kostry.sample(scene)],out,rig)
+            continue
         for j,deg in enumerate(DIRECTIONS):
             root.rotation_euler.z=radians(deg)
             files.append(save(f'hlava{k}-{j}'))
-    render('hlavy',files)
+    if not realtime:render('hlavy',files)
 
 def body(mode,female):
     tag=mode+('-z' if female else '-m')
@@ -199,7 +206,7 @@ def body(mode,female):
             for j in range(3):
                 box(trunk,(.21,.2,.24+j*.088),(.091,.141,.062),iron)
     show(visible|(set(scene.objects)-original))
-    files=[];coords=[]
+    files=[];coords=[];frames=[]
     for j,deg in enumerate(DIRECTIONS):
         root.rotation_euler.z=radians(deg)
         for f in range(FRAMES):
@@ -239,10 +246,16 @@ def body(mode,female):
                     arm.rotation_euler=(-1.28,-s*.13,.13 if s>0 else -.42)
                     fore.rotation_euler=(-.32,-.1,-s*.24)
             bpy.context.view_layer.update()
+            if realtime:
+                frames.append(kostry.sample(scene))
+                continue
             hand=rig[1][5]
             v=world_to_camera_view(scene,cam,hand.matrix_world@Vector((0,-.04,-.302)))
             coords.append([*point(head),round(v.x*112,1),round((1-v.y)*136,1),int(v.z>world_to_camera_view(scene,cam,trunk.matrix_world.translation).z)])
             files.append(save(tag+f'-{j}-{f}'))
+        if realtime:
+            kostry.save(tag,frames,out,rig)
+            return
     render(tag,files)
     if mode=='kosile':(out/(tag+'.json')).write_text(json.dumps(coords))
 
