@@ -945,6 +945,8 @@ async def expedition(c):
     }""")
     await p.wait_for_timeout(600)
     await c.check("Celé ovládání průzkumu reaguje na dotyk",fits)
+    await c.check("Volný průzkum bez vedlejšího příběhu a jeho ovládání",
+                  "!_explore3D.story && !document.querySelector('#trailQuest') && !window.PPZone")
     await c.check("Cesta vlevo je bezpečná, východ střeží nepřítel","""()=>{
         const E=_explore3D;
         const path=ve2Plan(E,ve2At(-4,6));
@@ -1019,129 +1021,6 @@ async def expedition(c):
     await c.check("Ukončení bez výhry nesmaže nepřítele ani historii beden",
                   "_explore3D.enemies[0].alive && !_explore3D.killedEnemies.length && _explore3D.lootRemaining===1 && document.getElementById('exploreLog').textContent.includes('Prohledal')")
     await c.audit()
-
-
-async def trail(c):
-    """Dotykový průchod celým příběhem, bez živého účtu a bez zásahu do hráčova uložení."""
-    await prepare(c)
-    p=c.page
-    async def option(i):
-        await p.locator('.tr-options button').nth(i).tap()
-    async def walk(key):
-        c.step("Pěšky k bodu "+key)
-        xy=await p.evaluate("""key=>{
-            const el=document.querySelector('#ve2c'),q=_explore3D.story;
-            const pt=q.rooms[q.zone].points.find(a=>a.key===key).cell,x=_ve2Xf(el),b=el.getBoundingClientRect();
-            return [b.x+x.ox+pt.x*x.s,b.y+x.oy+(pt.y-22)*x.s];
-        }""",key)
-        await p.touchscreen.tap(*xy)
-        await p.wait_for_selector('.tr-sheet')
-    async def room(i):
-        await p.wait_for_function('i=>_explore3D.story.zone===i',arg=i)
-        await p.wait_for_timeout(360)
-    await p.evaluate("""()=>{
-        state.diceHelpSeen=1;
-        state.world.currentLocation='forest_edge';
-        if(innerWidth===360||innerWidth===844)state.world.trailRecords={count:1,trust:2};
-        show3DExploration();
-        window.__baseLoot=_explore3D.lootItems;
-        window.__oldTrust=JSON.stringify(state.world.trailRecords);
-    }""")
-    await p.wait_for_timeout(560)
-    await c.tap('#trailQuest')
-    await option(1)
-    await option(0)
-    await c.check("Kryt je skrytý do průzkumu stanice","document.querySelectorAll('.tr-options button')[3].disabled")
-    await option(1)
-    await room(1)
-    await walk('note')
-    await option(0)
-    await walk('search')
-    await c.check("Obtížnost odpovídá důvěře a vlastnostem postavy","""()=>{
-        const q=_explore3D.story;
-        return q.trust===(q.id?2:0) && document.querySelector('.tr-options button').textContent.includes(diceChance('per',q.id?9:10)+' %');
-    }""")
-    await option(0)
-    await c.tap('.dice-ov.show .dice-go:visible')
-    await p.wait_for_selector('.tr-sheet')
-    await c.check("Hod se započítal a průzkum pokračuje","_explore3D.story.done.search && !_explore3D._diceBusy")
-    await option(0)
-    await walk('supply')
-    await option(1)
-    await option(2)
-    await room(2)
-    await c.check("Přímá cesta vede do střetu","!!ve2Plan(_explore3D,ve2At(0,4)).contact")
-    if await p.evaluate("innerWidth===430"):
-        # Průchod přes boj namísto ovládacího panelu. Poslední zásah připravíme podobně jako ve field().
-        await p.evaluate("""()=>{
-            const E=_explore3D,en=E.enemies[0];
-            en._diceMet=true;
-            ve2Engage(E,en);
-        }""")
-        await enter_combat(c)
-        await p.evaluate("""()=>{
-            const cs=combatState,u=cs.units.find(a=>a.isPlayer),t=cs.units.find(a=>a.team==='enemy');
-            cs.combatModifier=null;
-            cs.terrain=cs.terrain.map(row=>row.map(()=>({type:'empty'})));
-            cs.selectedUnit=u;u.actionsLeft=2;u.acted=false;u.x=2;u.y=6;cs._turnLocked=false;cs._actionInProgress=false;
-            t.x=3;t.y=5;t.hp=1;renderHeroesCombatUI();
-        }""")
-        await c.tap('#ttOpen')
-        await c.tap('[data-tactic=power]')
-        await p.wait_for_timeout(2400)
-        for _ in range(5):
-            if await p.locator('#ve2c:visible').count():
-                break
-            nxt=p.locator('#modalContent button:visible').filter(has_text="Pokračovat").first
-            if await nxt.count():
-                await nxt.tap()
-            await p.wait_for_timeout(1150)
-        await c.check("Po boji zůstaly první stopa i místnost, cesta je volná",
-                      "!window.combatState && _explore3D.story.done.note && _explore3D.story.zone===2 && !_explore3D.enemies[0].alive")
-    else:
-        await walk('decoy' if await p.evaluate('_explore3D.story.id') else 'panel')
-        await option(0)
-        await c.check("Rozhovor se stopou nebo náhradní díl odvede hlídku","_explore3D.enemies[0].ignored && !ve2Plan(_explore3D,ve2At(0,4)).contact")
-        await option(0)
-    await walk('signal')
-    await option(0)
-    await room(3)
-    await walk('survivor')
-    await c.check("Bez druhé stopy chybí třetí volba","document.querySelectorAll('.tr-options button')[2].disabled")
-    await c.tap('.tr-close')
-    await walk('evidence')
-    await option(0)
-    await walk('survivor')
-    await c.audit()
-    await option(2)
-    await option(0)
-    await room(0)
-    await c.check("Původní bedny zůstaly, odměna a zápis čekají na východ","""_explore3D.lootItems===__baseLoot &&
-        _explore3D.story.end===2 && !state.inv.some(i=>i.id==='medkit') && __oldTrust===JSON.stringify(state.world.trailRecords)""")
-    if await p.evaluate('_explore3D.story.id'):
-        await p.evaluate("exit3DExploration(false)")
-        await c.check("Opuštění bez východu nedá odměnu ani důvěru","__oldTrust===JSON.stringify(state.world.trailRecords) && !state.inv.some(i=>i.id==='medkit')")
-        return
-    await p.evaluate("_explore3D.enemies.forEach(e=>e.ignored=true)")
-    await c.tap('.cv2-act [onclick="ve2ExitBtn()"]')
-    await c.tap('[onclick*="confirm3DExit(true)"]')
-    await p.wait_for_function("!window._explore3D && state.world.trailRecords?.count===1")
-    await c.check("Východ vydal odměnu a uložil rozhodnutí","""()=>{
-        const saved=JSON.parse(localStorage.getItem('survival_hero_save'));
-        return state.inv.some(i=>i.id==='medkit') && saved.world.trailRecords.trust===2 && saved.world.trailRecords.ending===2;
-    }""")
-    await p.wait_for_timeout(300)
-    await p.evaluate("closeModal();show3DExploration()")
-    await c.check("Další děj přebírá důvěru","_explore3D.story.id===1 && _explore3D.story.trust===2")
-    await c.tap('#trailQuest')
-    await option(0)
-    await option(1)
-    await room(1)
-    await walk('note')
-    await c.check("Vít po dobrém konci odhalil tajný vchod","_explore3D.story.flags.tunnel && _explore3D.story.contact==='Vít'")
-    await option(0)
-    await room(3)
-    await c.check("Chodba přeskočila hlídku","!_explore3D.story.done.signal && !_explore3D.story.rooms[2].enemies[0].ignored")
 
 
 async def tactics(c):
@@ -1222,7 +1101,6 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
-        out[f"stopy-{w}"]=(trail,(w,h))
         out[f"vyprava-{w}"]=(expedition,(w,h))
         out[f"kostky-{w}"]=(dice_ui,(w,h))
         out[f"mobil-{w}"]=(mobile,(w,h))
