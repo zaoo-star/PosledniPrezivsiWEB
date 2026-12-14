@@ -99,6 +99,138 @@ class Zivot(unittest.TestCase):
         self.assertLessEqual(result[1],3)
         self.assertFalse(result[2])
 
+    def psi(self,location='junkyard',n=0):
+        self.js("""([location,n])=>{
+            checkAchievements();closeModal();
+            state.world.currentLocation=location;state.firstTravelDone=true;
+            ve2Start(WORLD_LOCATIONS.find(x=>x.id===location));
+            window.E=_explore3D;window.X=PPKraj.view(E);window.M=X.map;
+            window.W=M.world();window.S=M.session(E.les);
+            window.H=M.houses[n];E.ve2.hero=H.cell;X.r.shelters=[n];X.event=null;
+            const ring=M.all.filter(a=>M.dist(a,H.door)===2&&!M.solid(a)&&!M.inner(a)&&M.dist(a,H.cell)>2&&
+                E.lootItems.every(o=>!M.eq(a,o.cell))&&M.passages.every(p=>M.dist(p.gate,a)>1));
+            window.pack=E.enemies.slice(0,2);
+            E.enemies.forEach((e,i)=>{
+                e.alive=i<2;
+                if(e.alive)Object.assign(e,{cell:ring[i],enemyId:i?'mutant_dog':'wild_dog'});
+            });
+            state.resources.raw_meat=2;state.char.hp=15;state.status.energy=30;
+            window.btn=label=>Array.from(document.querySelectorAll('.kr-actions button')).find(b=>b.textContent.startsWith(label));
+            window.advance=(start,ms)=>{
+                for(let t=start;t<start+ms;t+=80){
+                    if(S.next>t)continue;
+                    W.tick(E,S,t);
+                    const used=new Set();
+                    for(const e of pack){
+                        if(e.move&&M.dist(e.cell,e.move.from)!==1)throw Error('Přeskok');
+                        for(const q of e.move?[e.move.from,e.cell]:[e.cell]){
+                            if(used.has(M.id(q))||M.inner(q)||M.solid(q))throw Error('Neprůchodné pole');
+                            used.add(M.id(q));
+                        }
+                    }
+                }
+                W.tick(E,S,start+ms);
+            };
+            ve2Status();PPTabor.open(E);
+        }""",[location,n])
+
+    def test_psi_v_uzkem_pruchodu(self):
+        self.psi('forest_edge',3)
+        self.assertTrue(self.js("""()=>{
+            const plan=W.baitPlan(E,H.door);
+            W.divert(E,plan,1000);advance(1000,10000);
+            return X.bait.arrived&&plan.pack.size===2&&pack.every(e=>M.dist(e.cell,plan.cell)===1);
+        }"""))
+
+    def test_maso_u_ukrytu(self):
+        self.psi()
+        for label in ('Tvůj úkryt','Hodit maso','Syrové maso'):
+            self.page.locator('.kr-actions button').filter(has_text=label).first.tap()
+        self.assertEqual(self.js('state.resources.raw_meat'),2)
+        data=self.js("""()=>{
+            const b=btn('Potvrdit');b.click();b.click();
+            const {start,until,pack:dogs,cell}=X.bait;
+            const lured=dogs.size;
+            advance(start,10000);
+            const arrived=X.bait.arrived&&pack.every(e=>M.dist(e.cell,cell)===1&&!e.move);
+            E.ve2.hero=M.near(pack[0].cell)[0];
+            const close=PPKraj.notice(E,pack[0]);
+            E.ve2.hero=H.cell;advance(start+10000,5000);
+            PPTabor.house(X,0);
+            return [state.resources.raw_meat,lured,until-start,arrived,close,!X.bait,btn('Přespat').disabled];
+        }""")
+        self.assertEqual(data,[1,2,15000,True,True,True,True])
+
+    def test_maso_bez_ztrat(self):
+        self.psi()
+        data=self.js("""()=>{
+            state.resources.raw_meat=0;
+            state.inv.push({id:'steak',count:1,_partial:true});
+            btn('Tvůj úkryt').click();
+            const missing=btn('Hodit maso').disabled;
+            const item={...ITEMS.find(i=>i.id==='meat'),count:2};
+            state.inv.push(item);
+            PPTabor.house(X,0);btn('Hodit maso').click();btn('Sušené').click();
+            btn('Zpět').click();
+            const afterBack=item.count;
+            btn('Hodit maso').click();btn('Sušené').click();
+            pack.forEach(e=>e.alive=false);btn('Potvrdit').click();
+            const gone=item.count;
+            pack[0].alive=true;pack[0].enemyId='raider';
+            PPTabor.house(X,0);
+            const absent=!btn('Hodit maso');
+            E.ve2.hero=M.all.find(a=>!M.inner(a)&&!M.solid(a)&&M.dist(a,pack[0].cell)===3&&M.dist(a,H.door)>2);
+            pack[0].enemyId='wild_dog';
+            PPTabor.open(E);btn('Hodit maso').click();btn('Sušené').click();btn('Potvrdit').click();
+            return [missing,afterBack,gone,absent,item.count,!!X.bait];
+        }""")
+        self.assertEqual(data,[True,2,2,True,1,True])
+
+    def test_ticho_bez_leceni(self):
+        self.psi()
+        data=self.js("""()=>{
+            state.resources.raw_meat=0;
+            const supplies=()=>JSON.stringify([state.char.hp,state.status.energy,state.inv,PPKraj.get().rest]);
+            const before=supplies();
+            btn('Tvůj úkryt').click();btn('Tiše počkat').click();
+            W.tick(E,S,performance.now());PPLes.cancel(E);
+            const stopped=!X.quiet;
+            X.r.shelters=[];PPTabor.house(X,0);btn('Tiše počkat').click();
+            const end=X.quiet.until;
+            advance(end-6000,6000);
+            const cleared=pack.every(e=>e.alive&&M.dist(e.cell,H.door)>3);
+            PPTabor.house(X,0);
+            return [stopped,!X.quiet,cleared,supplies()===before,state.char.hp,btn('Přespat').disabled,
+                btn('Zabydlet').disabled,M.eq(E.ve2.hero,H.cell)];
+        }""")
+        self.assertEqual(data,[True,True,True,True,15,True,True,True])
+
+    def test_stopovani_jen_cerstve_stopy_hrace(self):
+        src=(base.HRA/'rez/hlidky.js').read_text().replace('const minds=new WeakMap();',
+            'const minds=window.minds=new WeakMap();')
+        self.js("(()=>{"+src+"})()")
+        self.psi()
+        result=self.js("""()=>{
+            const [dog,other]=pack;other.alive=false;
+            const start=dog.cell,t=30000;
+            const mark=M.all.find(q=>M.dist(q,start)===4&&M.dist(q,H.cell)>4&&M.dist(q,H.door)>3&&
+                !M.solid(q)&&!M.inner(q)&&M.passages.every(p=>M.dist(q,p.gate)>1));
+            E.ve2.trail=[mark];
+            X.tracks=[{from:mark,at:t-20000},{from:mark,at:t-10,other:true,animal:true}];
+            W.tick(E,S,t);
+            const mind=minds.get(dog);
+            const check=now=>{
+                delete dog.move;dog.cell=start;mind.due=0;mind.track=[];mind.watch=now+2000;
+                W.tick(E,S,now);
+                return [mind.checkedAt??0,mind.followUntil>now];
+            };
+            const old=check(t);
+            X.tracks.unshift({from:mark,at:t-500});
+            const once=check(t+10),again=check(t+20);
+            return [old,once,again];
+        }""")
+        self.assertEqual(result,[[0,False],[29500,True],[29500,False]])
+
     def mesto(self):
         src=(base.HRA/'rez/mesto.js').read_text().replace('window.PPMesto=','window.testCity=').replace(
             'return {open,close};','return {step};')

@@ -8,7 +8,7 @@ window.PPTabor=(()=>{
     const buttons={walk:'Chůze',run:'Běh',sneak:'Plížení',crouch:'Přikrčit se'};
     // Stejné ilustrace jako ve výbavě a na dolním panelu průzkumu.
     const art={
-        alert:'tlacitka/hazard-sign',walk:'items/hiking_boots',run:'tlacitka/run',sneak:'items/camouflage',crouch:'items/knee_pads',
+        wait:'tlacitka/hourglass',alert:'tlacitka/hazard-sign',walk:'items/hiking_boots',run:'tlacitka/run',sneak:'items/camouflage',crouch:'items/knee_pads',
         lamp:'items/flashlight',bag:'tlacitka/cardboard-box',wall:'items/stone_wall',house:'tlacitka/village',
         bed:'tlacitka/bed',build:'tlacitka/anvil-impact',down:'tlacitka/dungeon-gate',up:'tlacitka/tower',
         search:'tlacitka/magnifying-glass',repair:'tlacitka/wrench',car:'tlacitka/fuel',event:'tlacitka/compass',
@@ -124,8 +124,13 @@ window.PPTabor=(()=>{
         const key=map.id(p),has=!!r.boxes[key],wreck=K.car();
         if(at&&!at.model?.fallen){
             const own=r.shelters.includes(n),blocked=K.hostiles(E)>0;
+            const dogs=map.world().dogsNear(E,at.door).length;
             rows.push([own?'Tvůj úkryt':'Prohlédnout dům',()=>house(x,n),
-                blocked?'Sklep a patro • nelze spát':own?'Sklep, patro a přespání':'Sklep, patro a zabydlení',false,'place','house']);
+                dogs?'Počkat nebo odlákat psy':blocked?'Počkat, sklep a patro':own?'Sklep, patro a přespání':'Sklep, patro a zabydlení',false,'place','house']);
+        }
+        else{
+            const bait=baitButton(x,p,()=>open(E));
+            if(bait)rows.push(bait);
         }
         rows.push([x.lamp?'Zhasnout':'Rozsvítit',()=>{x.lamp=!x.lamp;x.last=null;finish(x,x.lamp?'Za tmy svítíš před sebe.':'Světlo zhasnuto.',false);},
             x.lamp?'Svítilna svítí':'Svítilna je vypnutá',false,x.lamp?'lit':'','lamp']);
@@ -216,12 +221,60 @@ window.PPTabor=(()=>{
         info.append(benefits);
         return info;
     }
+    // Odvést pozornost lze pouze skutečnou porcí, ne zásobou z neodevzdané kořisti.
+    const meats={raw_meat:'Syrové maso',meat:'Sušené maso',cooked_meat:'Pečené maso',steak:'Steak',mutant_steak:'Mutantí steak'};
+    function portions(id){
+        const stacks=state.inv.filter(i=>i.id===id&&!i._partial&&(i.count??1)>=1);
+        const reserve=id==='raw_meat'?Math.max(0,Math.floor(state.resources.raw_meat||0)):0;
+        return {total:reserve+stacks.reduce((n,i)=>n+(i.count??1),0),first:stacks[0],reserve};
+    }
+    const nearBait=x=>x.bait&&x.bait.until>performance.now();
+    function throwMeat(x,from,id,back){
+        const {map,E}=x,n=here(x);
+        const start=n<0?E.ve2.hero:x.houses[n].door;
+        if(!eq(start,from)||n>=0&&x.houses[n].model?.fallen||nearBait(x)||map.session(E.les).walk)return back();
+        const life=map.world(),plan=life.baitPlan(E,from);
+        if(!plan)return finish(x,'Psi už jsou daleko nebo nemají kudy doběhnout. Maso ti zůstalo.',false);
+        const {first,reserve}=portions(id);
+        if(first){if(!removeItemFromInventory(first,1))return back();}
+        else if(reserve>0)state.resources.raw_meat--;
+        else return finish(x,'Už nemáš vybranou porci masa.',false);
+        const hint=life.divert(E,plan,performance.now());
+        finish(x,hint);
+        ve2Kick(650);
+    }
+    function baitButton(x,from,back){
+        const life=x.map.world();
+        if(!life.dogsNear(x.E,from).length)return null;
+        const ids=Object.keys(meats).filter(id=>portions(id).total);
+        const busy=nearBait(x),possible=!busy&&ids.length&&life.baitPlan(x.E,from);
+        const note=busy?'Maso už leží venku':!ids.length?'Chybí kus masa':!possible?'Není kam hodit':'Odlákat psy';
+        return ['Hodit maso',()=>{
+            const rows=ids.map(id=>[meats[id],()=>confirm(x,'Hodit maso?',
+                'Spotřebuješ 1× '+meats[id].toLowerCase()+'. Psi se na chvíli zabaví. Nechoď těsně kolem nich.',()=>throwMeat(x,from,id,back),back),
+                'U sebe '+portions(id).total,false,'',id]);
+            rows.push(['Zpět',back,null,false,'','back']);
+            panel(x,'Odlákat psy','Vyber jeden kus. Hodíš ho stranou na volné místo. Maso bude psy lákat 15 sekund.',rows);
+        },note,!possible,'','raw_meat'];
+    }
+    function waitButton(x,n){
+        return ['Tiše počkat',()=>{
+            if(!lodgingState(x,n).present||x.map.session(x.E.les).walk)return;
+            x.map.world().waitInside(x.E,x.houses[n].door,performance.now());
+            ve2ClosePanel();ve2Hint('Tiše čekáš • pohybem přerušíš');ve2Kick(400);
+        },'6 s • bez léčení',false,'','wait'];
+    }
     function house(x,n){
         const s=lodgingState(x,n);
         if(!s.present)return finish(x,'Sem už se nedá vstoupit.',false);
         const {claimed,enemies,wait,material,supplies,gain}=s;
         const back=()=>house(x,n);
         const rows=[];
+        if(enemies){
+            rows.push(waitButton(x,n));
+            const bait=baitButton(x,x.houses[n].door,back);
+            if(bait)rows.push(bait);
+        }
         if(!claimed)rows.push(['Zabydlet dům',()=>confirm(x,'Zabydlet dům?',
             'Použiješ 4× dřevo a 2× látku. Úkryt ti zůstane i na další výpravy. Za každé přespání tu získáš až 60 energie a 20 HP.',()=>{
                 // Mezi otevřením nabídky a potvrzením se situace mohla změnit.

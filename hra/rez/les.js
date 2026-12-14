@@ -488,7 +488,7 @@ window.PPLes = (() => {
             if(E.les)session(E.les).radar=null;
             return true;
         }
-        const field={id,dist,valid,all,near,pos,eq,passages,houses,objects,solid,clear,inner,zone,damage,session,reapply,barrier,
+        const field={id,dist,valid,all,near,pos,eq,passages,houses,objects,solid,clear,inner,zone,damage,session,world,reapply,barrier,
             takeCar(o){damage.taken=o.key;o.p.taken=true;damage.objects[o.key]=2;remove(null,o);geometryDirty=true;},
             collapse(E){
                 const h=houses.find(h=>h.model&&!h.model.gaps&&!h.model.fallen&&!PPKraj.view(E)?.r.shelters.includes(houses.indexOf(h))&&
@@ -575,6 +575,8 @@ window.PPLes = (() => {
         }
         function cancel(E,keep=false){
             if(!E?.les)return;
+            const view=PPKraj.view(E);
+            if(view?.quiet){view.quiet=null;ve2Hint('Přestal jsi čekat.');}
             const s=session(E.les);
             if(s.beforeAim){Object.assign(s,s.beforeAim);s.beforeAim=null;}
             freeMode(s,keep&&s.free);PPOkoli.discard(E);s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;s.work=null;
@@ -885,7 +887,7 @@ window.PPLes = (() => {
             else {
                 const n=x?PPTabor.here(x):-1;
                 if(n>=0&&!houses[n].model?.fallen){
-                    ve2Hint(PPKraj.hostiles(E)?'Klepni na postavu • sklep a patro':'Klepni na postavu • patro, sklep a odpočinek');return;
+                    ve2Hint(PPKraj.hostiles(E)?'Klepni na postavu • počkat v domě':'Klepni na postavu • patro, sklep a odpočinek');return;
                 }
                 const hole=pit(v.hero);
                 const edge=passages.some(e=>dist(v.hero,e.gate)<=2||dist(v.hero,e.last)<=2);
@@ -1215,9 +1217,13 @@ window.PPLes = (() => {
             if(stroke){g.strokeStyle=stroke;g.lineWidth=sz;g.stroke();}
         }
         function badge(g,x,y,text,c='#ffdf97'){
-            g.save();const scale=g.getTransform().a;
+            g.save();const {a:scale,e:offset}=g.getTransform();
             const size=clamp(12.4*(g.canvas.width/g.canvas.clientWidth||1)/scale,13,22);
             g.font='600 '+size+'px "PA Oswald", sans-serif';g.textAlign='center';
+            const left=-offset/scale,right=(g.canvas.width-offset)/scale;
+            if(x<left||x>right){g.restore();return;}
+            const margin=g.measureText(text).width/2+5;
+            x=clamp(x,left+margin,right-margin);
             g.lineJoin='round';g.lineWidth=3.5;g.strokeStyle='#130e0b';g.strokeText(text,x,y+.5);
             g.shadowColor='#080603';g.shadowBlur=3;
             g.fillStyle=c;g.fillText(text,x,y+.5);g.restore();
@@ -1505,7 +1511,8 @@ window.PPLes = (() => {
                     g.restore();
                     if(!cs)labels.push(()=>{
                         const h=PPTvorove.model(e.enemyId)?.scale>1.1?92:76;
-                        badge(g,x,y-h,e.name,'#ff9877');
+                        const bait=viewE?.bait,lured=bait&&now<bait.until&&bait.pack.has(e);
+                        badge(g,x,y-h,lured?(dist(e.cell,bait.cell)<=1&&!e.move?'Žere maso':'Jde za masem'):e.name,lured?'#ffde8a':'#ff9877');
                     });
                 }});
             }

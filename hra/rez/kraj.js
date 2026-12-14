@@ -236,6 +236,7 @@ window.PPKraj=(()=>{
         if(!x)return true;
         const {dist,pos,clear}=x.map,p=E.ve2.hero,d=dist(p,e.cell);
         if(d<=1)return true;
+        if(x.bait?.until>performance.now()&&x.bait.pack.has(e))return false;
         if(!clear(e.cell,p))return false;
         if(x.mode==='walk'||x.mode==='run'||e.alertUntil>performance.now())return true;
         const a=pos(e.cell),b=pos(p),angle=(e.facing||0)*Math.PI/4;

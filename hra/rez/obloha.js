@@ -184,8 +184,23 @@ window.PPObloha=(()=>{
         }
         g.restore();
     }
+    let meat;
     function marks(g,G,x,t,badge){
         const {map,r,E}=x;
+        const lure=x.bait;
+        if(lure&&t<lure.until){
+            if(!meat){meat=new Image();meat.src='img/items/raw_meat.webp';}
+            const a=map.pos(lure.from),b=map.pos(lure.cell);
+            const k=reduce.matches?1:clamp((t-lure.start)/430,0,1);
+            const u=a.x+(b.x-a.x)*k,v=a.y+(b.y-a.y)*k;
+            const lift=22*(1-k)+Math.sin(k*Math.PI)*66;
+            g.save();
+            g.beginPath();g.ellipse(u,v,19,9,0,0,Math.PI*2);
+            g.fillStyle='#160f08ac';g.fill();g.strokeStyle='#ffcb70';g.lineWidth=2;g.stroke();
+            if(meat.naturalWidth)g.drawImage(meat,u-19,v-lift-25,38,38);
+            g.restore();
+            if(k===1)badge(g,u,v+22,'Maso • '+Math.ceil((lure.until-t)/1000)+' s','#ffdb87');
+        }
         const a=x.event;
         if(r.camp&&K.visible(E,r.camp)){
             const {x:u,y:v}=map.pos(r.camp);
@@ -265,6 +280,11 @@ window.PPObloha=(()=>{
         for(const n of x.r.shelters){
             const h=x.map.houses[n];if(!h||h.model?.fallen)continue;
             const a=point(h.cell);g.strokeStyle=K.hostiles(x.E)?'#ffae62':'#9fe1fa';g.lineWidth=4;g.beginPath();g.moveTo(a.x-11,a.y);g.lineTo(a.x,a.y-9);g.lineTo(a.x+11,a.y);g.stroke();
+        }
+        if(x.bait?.until>performance.now()){
+            const a=point(x.bait.cell);
+            g.beginPath();g.arc(a.x,a.y,6,0,Math.PI*2);
+            g.fillStyle='#ffcd68';g.fill();g.strokeStyle='#291807';g.lineWidth=2;g.stroke();
         }
         for(const q of x.tip||[])cross(q,'#eb704e');
         if(x.event&&!x.event.done)cross(x.event.cell,'#fadb8d');
