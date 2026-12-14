@@ -48,10 +48,14 @@ window.PPRutina=(()=>{
             }
         }
         p.speed=p.pace;
-        if(late&&p.id==='jan'){
+        if(rain&&!late&&p.turn%3!==1){
+            const roofs=['pivo','dilna','hotel','chram','doktor'].map(k=>m.byId[k]).filter(q=>q&&!q.gone);
+            const roof=roofs.sort((a,b)=>distance(a,p.cell)-distance(b,p.cell))[0];
+            task=[roof?.id,'rest','Schovává se před deštěm'];
+        }else if(late&&p.id==='jan'){
             task=[['zamek','kasna','deska','trh'][p.turn%4],'scan','Drží noční hlídku'];
-        }else if(late||rain&&p.turn%3!==1){
-            task=late?list[3]:[list[0][0],'rest','Čeká, až přestane pršet'];
+        }else if(late){
+            task=list[3];
         }else{
             // Ráno se chystá provoz, přes den převažují pochůzky, večer návrat.
             const offset=state.time.hours<9?0:state.time.hours<17?1:2;
@@ -113,7 +117,8 @@ window.PPRutina=(()=>{
             const b=nearby.find(p=>p!==a&&a.cell.next.includes(p.cell));
             if(!b)continue;
             const [first,second]=replies[b.id]&&!replies[a.id]?[b,a]:[a,b];
-            const [q,r]=PPTeren.wet()?['Taky ti teče do bot?','Už od rána.']:night()?['Ještě nespíš?','Nemůžu zabrat.']:
+            const [q,r]=m.props.some(o=>o.gone&&o.tiles?.some(t=>distance(t,a.cell)<6))?['Vidíš ty trosky?','Tudy už nechoď.']:
+                a.job?.[0]==='pivo'||b.job?.[0]==='pivo'?['Tohle jsi měl zaplatit ty!','Včera jsem platil já.']:PPTeren.wet()?['Taky ti teče do bot?','Už od rána.']:night()?['Ještě nespíš?','Nemůžu zabrat.']:
                 replies[first.id]||['Co je nového?','Stav se u mě.'];
             for(const p of [first,second]){
                 const other=p===first?second:first;
@@ -145,7 +150,7 @@ window.PPRutina=(()=>{
         const clock=Date.now();
         for(const [obj,until] of m.fireTiles||[])if(until>clock)for(const t of obj.tiles)busy.add(t);
         for(const p of m.people){
-            if(p.job?.[0]&&m.byId[p.job[0]].gone){p.path=[];p.job=null;p.wait=0;}
+            if(p.job?.[0]&&m.byId[p.job[0]]?.gone){p.path=[];p.job=null;p.wait=0;}
             if(p.to){
                 step(p,dt);
                 if(!p.to){

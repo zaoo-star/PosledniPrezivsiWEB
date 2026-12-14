@@ -98,6 +98,7 @@ window.PPCesta = (() => {
         if(check?.until>Date.now()) apply('Kontroly na cestách',Math.ceil(minutes*(1+(check.value||0.30))),'check');
         const guide=PPVztahy.escort();
         if(guide) apply('Doprovod · '+PPVztahy.name(guide.id),Math.ceil(minutes*0.85),'guide');
+        if(PPKraj.drives(state.world.currentLocation,id)) apply('Auto · 1 benzín',Math.ceil(minutes*.65),'car');
         const first=!state.firstTravelDone && (state.world?.visitedLocations?.length||0)<2;
         if(first) apply('Zkrácení první cesty',Math.min(minutes,3),'first');
         apply('Nejkratší možná cesta',Math.max(2,minutes),'min');
@@ -357,13 +358,19 @@ window.PPCesta = (() => {
             show(hero,row('compass','Už jsi na cestě','Další cestu můžeš naplánovat po příchodu nebo návratu.')+notices+more);
             return;
         }
-        if(here) {show(hero,notices+more);return;}
+        if(here) {show(hero,PPKraj.tradeRow(id)+notices+more);return;}
         if(!path) {hint(from,to,hero,notices+more);return;}
         const p=plan(path,id);
         const blocked=p.enc.active && isInSafeStorageZone();
         const danger=level(path)>=3;
         let body=message?'<p class="ct-changed" role="status">'+esc(message)+'</p>':'';
         body+=summary(path,p);
+        const car=PPKraj.car();
+        if(car?.at===from.id){
+            const drive=PPKraj.drives(from.id,id);
+            body+='<div class="kr-trade">'+(drive?'Autem · spotřeba 1 benzín.':!state.resources.fuel?'Bez benzínu půjdeš pěšky.':'Auto zůstane zaparkované.')+
+                (state.resources.fuel?'<button onclick="PPKraj.car().enabled=!PPKraj.car().enabled;PPCesta.preview(\''+jsArg(id)+'\')">'+(drive?'Jít pěšky':'Jet autem')+'</button>':'')+'</div>';
+        }
         if(blocked) body+=row('backpack','Příliš těžký batoh','Před odchodem musíš odložit aspoň '+decimal(requiredDrop())+' kg.');
         body+=notices+conditions(path,p)+breakdown(p)+more;
         const click="startTravel('"+jsArg(id)+"',{from:'"+jsArg(from.id)+"',minutes:"+p.minutes+",danger:"+Number(path.danger||0)+"})";

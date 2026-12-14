@@ -198,6 +198,7 @@ window.PPUlice=(()=>{
         }
         if(wave||p?.gone)rebuild(m);
         PPRutina.alarm(m,at);
+        PPSousede.alarm(m,at);
         state.cityDamage=data;
         saveGame(true);
         m.note(wave?'Výbuch • okolí je poškozené':!p?'Zásah':p.route?'Postava prchla z ulic':

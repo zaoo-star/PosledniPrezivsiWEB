@@ -63,7 +63,19 @@ window.PPHlidky=(()=>{
             const hero=E.ve2.hero,night=state.time.hours<6||state.time.hours>=20;
             const wet=PPTeren.wet(),n=dist(hero,e.cell);
             const {kind,rand,origin}=m;
-            const detected=t>=m.watch&&n<=(night?4:5)&&clear(e.cell,hero);
+            const current=PPKraj.view(E);
+            const reach=night?current?.lamp?6:4:5;
+            const detected=t>=m.watch&&n<=reach&&clear(e.cell,hero)&&PPKraj.notice(E,e);
+            if(current&&kind==='human'&&(event||detected)&&!event?.relay){
+                e.alertUntil=t+7500;
+                for(const other of E.enemies){
+                    if(!other.alive||other===e||dist(e.cell,other.cell)>6||!PPKraj.isHuman(other))continue;
+                    const ally=minds.get(other)||newMind(other,E.enemies.indexOf(other),t);
+                    ally.event={cell:event?.cell||hero,relay:true};ally.due=t;
+                    other.alertUntil=t+7600;
+                }
+                if(!event)PPHlasy.speak(E,e,'Hej! Pojď sem!',1);
+            }
             const retreat=kind==='shy'&&(event||detected);
             let goal=event?.cell,action='scan',target=null;
             if(event||detected){
@@ -73,7 +85,18 @@ window.PPHlidky=(()=>{
                 }
                 goal??=hero;
             }else if(kind==='hunter'){
-                goal=E.ve2.trail.find(a=>dist(a,e.cell)<=6&&dist(a,hero)>2);
+                const animal=current&&E.enemies.find(a=>a.alive&&a!==e&&dist(a.cell,e.cell)<=6&&
+                    minds.get(a)?.kind==='shy'&&clear(e.cell,a.cell));
+                if(animal){
+                    const prey=minds.get(animal);
+                    if(dist(e.cell,animal.cell)===1&&!animal.move&&dist(animal.cell,hero)>3&&
+                        ![current.map.session(E.les).foe,current.map.session(E.les).touchActor].includes(animal)){
+                        animal.alive=false;
+                        E.lootItems.push({kind:'Ostatky',art:animal.enemyId,cell:animal.cell,locked:false,collected:false});
+                        E.lootRemaining++;ve2Status();rest(e,m,t,'sniff',animal.cell);return;
+                    }
+                    prey.event={cell:e.cell};prey.due=t;goal=animal.cell;
+                }else goal=E.ve2.trail.find(a=>dist(a,e.cell)<=6&&dist(a,hero)>2);
             }
             if(!goal&&m.turn&&rand()<(wet?.3:.12)&&kind!=='machine'&&kind!=='lost'){
                 rest(e,m,t,'rest');m.turn=0;return;
@@ -128,6 +151,15 @@ window.PPHlidky=(()=>{
                 if(!e.alive)continue;
                 const m=minds.get(e)||newMind(e,i,t);
                 if(ping&&dist(e.cell,ping.cell)<=ping.range)m.event=ping;
+                if(PPKraj.view(E)&&m.kind==='human'&&!m.event&&!e.move&&t>(m.investigate||0)){
+                    const body=E.lootItems.find(o=>o.kind==='Ostatky'&&!o.collected&&dist(o.cell,e.cell)<6&&clear(e.cell,o.cell));
+                    const hazard=damage.marks.find(q=>dist(e.cell,q)<4)||objects.find(o=>o.gone&&o.wall&&dist(e.cell,o)<4);
+                    const fire=objects.find(o=>!o.wall&&dist(e.cell,o)<4&&(o.p.fire&&!damage.out[o.key]&&!o.gone||PPTeren.heat(damage.fires[o.key])>0));
+                    if(body||hazard||fire){
+                        m.investigate=t+32500;m.event={cell:body?.cell||fire||hazard,relay:true};m.due=t;
+                        if(PPKraj.visible(E,e.cell))PPHlasy.speak(E,e,body?'Kdo ho tady nechal?':fire?'Hoří! Pozor!':'Tady to někdo zboural.',0);
+                    }
+                }
                 if(e.move){
                     const end=e.move.t+(e.move.duration||620);
                     if(t<end){delay=Math.min(delay,end-t);continue;}
@@ -144,6 +176,8 @@ window.PPHlidky=(()=>{
                     continue;
                 }
                 sites??=hazards(E);
+                const eventCell=PPKraj.view(E)?.event;
+                if(eventCell&&!eventCell.done)sites.avoid.add(id(eventCell.cell));
                 const allowed=q=>!solid(q)&&!occupied.has(id(q))&&!excluded.has(id(q))&&!sites.avoid.has(id(q))&&
                     !route.has(id(q))&&!pit(q)&&!inner(q)&&dist(home,q)>1&&soon.every(a=>dist(a,q)>2);
                 if(event||!m.track.length||!allowed(m.track[0])||dist(e.cell,m.track[0])!==1){

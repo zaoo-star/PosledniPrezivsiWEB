@@ -460,6 +460,7 @@ window.PPMestoArt=(()=>{
             if(m.bridges.some(b=>!b.gone&&Math.abs(b.x-x)<100))continue;
             line(g,'#ecfac140',1,x,960+k*31%97,x+10+Math.sin(k+now*.004)*7,960+k*31%97);
         }
+        PPObloha.ground(g,{left,top,w,h,z},'obec',now);
         PPUlice.ground(m,now,inView);
         const items=[...m.outside,...m.props,hero,...people].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
@@ -470,6 +471,7 @@ window.PPMestoArt=(()=>{
                 const small=typeof art==='number'||['deska','lampa','kasna'].includes(art);
                 const W=small?(size<2?60:size):size;
                 oval(g,x+W*.15,y,W*.46,W*.14,'#170f0866');
+                if(!small)PPObloha.shadow(g,x,y,W*.61);
                 if(!small)oval(g,x,y+5,W*.36,W*.12,'#130c0954');
             }else PPPatina.shadow(g,x,y,66);
         }
@@ -572,6 +574,13 @@ window.PPMestoArt=(()=>{
                     lights.push([x-s*.08,y-s*.19,s*.44]);
             }
             g.globalAlpha=1;
+            if(night&&p.id&&!p.gone&&!fade&&['hotel','pivo','doktor','dilna','vlak'].includes(p.id)){
+                const on=p.id==='doktor'||p.id==='hotel'||p.id==='pivo'&&hour>18||hour===5;
+                if(on){
+                    const u=x-s*.09,v=y-s*.2;
+                    light(g,u,v,26,'#ffb45286');g.fillStyle='#ffdc8d';g.fillRect(u-4,v-5,3,7);g.fillRect(u+1,v-5,3,7);
+                }
+            }
             if(p.damage)PPUlice.cracks(g,p,height);
             if(m.mode==='aim'&&p.tiles){
                 if(typeof art==='number'){
@@ -595,6 +604,7 @@ window.PPMestoArt=(()=>{
         g.globalCompositeOperation='source-over';
         PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,lights);
         fx?.air(g,{left,top,w,h,z},'obec',now);
+        PPObloha.sky(g,{left,top,w,h,z},'obec',now,hero,hero.dir,null,lights);
         for(const p of m.fleeing){
             g.save();
             if(!p.path.length)g.globalAlpha=1-p.progress;

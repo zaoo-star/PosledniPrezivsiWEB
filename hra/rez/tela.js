@@ -247,6 +247,17 @@ window.PPTela=(()=>{
                 saved[h+u]=(a[p+u]*l+a[q+u]*t)*(1-r)+(r?from[h+u]*r:0);
                 saved[h+7+u]=(a[p+7+u]*l+a[q+7+u]*t)*(1-r)+(r?from[h+7+u]*r:0);
             }
+            if(blend.bend&&m.pose.length>=23*m.count*10){
+                const key=(22*m.count+k)*10;
+                const wt=blend.bend;
+                for(let u=0;u<3;u++)saved[h+u]+=(a[key+u]-saved[h+u])*wt;
+                const sign=x*a[key+3]+y*a[key+4]+z*a[key+5]+w*a[key+6]<0?-1:1;
+                x=x*(1-wt)+a[key+3]*wt*sign/32000;
+                y=y*(1-wt)+a[key+4]*wt*sign/32000;
+                z=z*(1-wt)+a[key+5]*wt*sign/32000;
+                w=w*(1-wt)+a[key+6]*wt*sign/32000;
+                const length=Math.hypot(x,y,z,w)||1;x/=length;y/=length;z/=length;w/=length;
+            }
             const sx=saved[h+7]/4096,sy=saved[h+8]/4096,sz=saved[h+9]/4096;
             out[b]=(1-2*(y*y+z*z))*sx;out[b+1]=2*(x*y+z*w)*sx;out[b+2]=2*(x*z-y*w)*sx;
             out[b+4]=2*(x*y-z*w)*sy;out[b+5]=(1-2*(x*x+z*z))*sy;out[b+6]=2*(z*y+x*w)*sy;
@@ -299,7 +310,7 @@ window.PPTela=(()=>{
             const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
                 ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
             const skin=id+(kit?.signature||'')+(model.color||'');
-            const signature=skin+!!step.guard+!!step.aiming+!!step.defend+!!step.look;
+            const signature=skin+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
             const interval=detail?15:(move||s.until>s.stamp)?(eco()?46:24):(eco()?210:94);
             if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||detail&&Math.abs(delta)>.0001){
                 s.yaw=dt>600||reduced.matches||detail?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
@@ -312,7 +323,8 @@ window.PPTela=(()=>{
                     s.duration=mode==='hit'||mode==='fall'?40:mode==='attack'?58:108;
                     s.until=now+s.duration;
                 }
-                const blend={start,weight:now<s.until?ease(clamp((s.until-now)/s.duration)):0};
+                const bend=kit&&step.lean?(step.activity==='search'?.75+.23*Math.sin(now*.012):step.lean):0;
+                const blend={start,weight:now<s.until?ease(clamp((s.until-now)/s.duration)):0,bend};
                 s.skin=skin;s.mode=mode;
                 const drop=reduced.matches?0:ease(clamp((step.fall||0)*1.4));
                 const lift=anim.lift+.14*drop;

@@ -140,7 +140,7 @@ window.PPHlasy=(()=>{
         if(!G||!s||quiet()||performance.now()<s.next)return;
         s.heard??=new WeakSet();
         const guard=E.enemies.find(e=>{
-            if(!e.alive||s.heard.has(e)||PPLes.dist(E.ve2.hero,e.cell)>5)return false;
+            if(!e.alive||!PPKraj.visible(E,e.cell)||s.heard.has(e)||PPLes.dist(E.ve2.hero,e.cell)>5)return false;
             const a=G.center(e.cell.x,e.cell.y);
             return a.x>35&&a.x<G.w-35&&a.y>100&&a.y<G.h-56;
         });
@@ -258,5 +258,5 @@ window.PPHlasy=(()=>{
         }
         if(speaker)show(cs,cv,line,...speaker,others);else clear(cs);
     }
-    return {enter,remark,found,toggle,clear,map,battle,fight,patrol};
+    return {enter,remark,found,toggle,clear,map,battle,fight,patrol,speak};
 })();
