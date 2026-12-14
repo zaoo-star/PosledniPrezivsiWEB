@@ -7,6 +7,7 @@ window.PPTactics = (() => {
     }
     function covered(cs,p,foe) {
         if(!p||!foe)return false;
+        if(cs.les)return PPLes.cover(cs,p,foe);
         const dx=foe.x-p.x,dy=foe.y-p.y,n=Math.max(Math.abs(dx),Math.abs(dy));
         if(n<2)return false;
         return !!cs.terrain?.[p.y+Math.round(dy/n)]?.[p.x+Math.round(dx/n)]?.blocked;

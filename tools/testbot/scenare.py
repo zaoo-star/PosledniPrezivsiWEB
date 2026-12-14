@@ -409,6 +409,96 @@ async def abyss(c):
                   "state.abyss?.currentFloor===5 && combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
 
 
+async def forest(c):
+    await prepare(c)
+    p=c.page
+    ev=p.evaluate
+    c.step("Otevření Okraje lesa z mapy světa")
+    await ev("""()=>{
+        state.diceHelpSeen=1;
+        state.world.currentLocation='forest_edge';
+        state.companions=[{id:'dog',uniqueId:'dog',name:'Pes',hp:50,maxHp:50,level:1,damage:3,defense:1,inCombat:true}];
+        switchTab('map');renderGame();
+    }""")
+    await c.tap('button[onclick*="show3DExploration"][onclick*=",true"]')
+    await p.wait_for_function("window._explore3D?.les && PPLes.point(_explore3D,_explore3D.ve2.hero)")
+    await c.check("Společný limit průzkumu klesl právě o jeden",
+                  "checkDailyActionLimit('explore3d','forest_edge',EXPLORE3D_DAILY).remaining===EXPLORE3D_DAILY-1")
+    await ev("""()=>{
+        const E=_explore3D;
+        E.enemies[1].alive=false;
+        Object.assign(E.enemies[0],{enemyId:'rat',name:'Krysa'});
+        E.lootItems[1].locked=false;
+        ve2Status();ve2Kick();
+    }""")
+    async def touch(x,y,dy=0):
+        xy=await ev("""([x,y,dy])=>{
+            const b=document.querySelector('#ve2c').getBoundingClientRect(),a=PPLes.point(_explore3D,{x,y});
+            return [b.x+a.x,b.y+a.y+dy*a.z];
+        }""",[x,y,dy])
+        await p.touchscreen.tap(*xy)
+    c.step("Vstup dveřmi a odklopení střechy")
+    await p.wait_for_timeout(450)
+    if p.viewport_size['height']<500:
+        await c.tap('.ve2-radar')
+        b=await p.locator('#ve2big').bounding_box()
+        await p.touchscreen.tap(b['x']+b['width']*171/420,b['y']+b['height']*145/340)
+    else:
+        await touch(6,11,-33)
+    await p.wait_for_function("PPLes.dist(_explore3D.ve2.hero,_explore3D.lootItems[1].cell)<=1",timeout=6700)
+    await p.wait_for_timeout(620)
+    if p.viewport_size['height']>=500:
+        await touch(5,9,-20)
+    await p.wait_for_function("_explore3D.lootItems[1].collected",timeout=4000)
+    await c.check("Obsah skříně přibyl jen jednou","_explore3D.loot.length===1")
+    c.step("Cesta z budovy kolem překážek a automatické zahájení souboje")
+    await c.tap('[onclick="ve2ExitBtn()"]')
+    await enter_combat(c)
+    await c.check("Souboj zůstal v lese se společníkem a původní pozicí hráče","""()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer),e=cs.units.find(a=>a.team==='enemy');
+        return !!cs.les&&cs.units.some(a=>a.isCompanion)&&PPLes.dist(u,_explore3D.ve2.hero)===0&&
+            PPLes.dist(e,_explore3D.enemies[0].cell)===0&&cs.terrain[15][9].blocked&&!cs.terrain[u.y][u.x].blocked;
+    }""")
+    await c.check("Šest sousedů, cesta obchází vrak a kryt je směrový","""()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer),old={x:u.x,y:u.y};
+        Object.assign(u,{x:7,y:16});calculateValidMoves(u);
+        const ok=cs.validMoves.length===6&&cs.validMoves.every(a=>PPLes.dist(u,a)===1);
+        Object.assign(u,old);calculateValidMoves(u);
+        const r=PPLes.aiPath(cs,7,15,11,15);
+        return ok&&r.length>3&&r.every((a,i)=>!cs.terrain[a.y][a.x].blocked&&PPLes.dist(a,r[i-1]||{x:7,y:15})===1)
+            &&PPLes.cover(cs,{x:8,y:15},{x:11,y:15})&&!PPLes.cover(cs,{x:8,y:15},{x:6,y:15});
+    }""")
+    c.step("Jeden krok, útok, výhra a návrat na konkrétní pole")
+    await ev("""()=>{
+        const cs=combatState,u=cs.units.find(a=>a.isPlayer),e=cs.units.find(a=>a.team==='enemy');
+        cs.combatModifier=null;cs.selectedUnit=u;u.actionsLeft=2;u.acted=false;cs._turnLocked=false;cs._actionInProgress=false;
+        e.hp=1;manualMissChance=()=>0;
+        renderHeroesCombatUI();selectAction('move');
+        window.__step=PPLes.aiPath(cs,u.x,u.y,e.x,e.y)[0];
+    }""")
+    async def battle_tap(target):
+        xy=await ev("""()=>{const cs=combatState,t="""+target+""",b=document.querySelector('#cv2c').getBoundingClientRect();
+            const p=cs._cv2G.center(t.x,t.y);return [b.x+p.x,b.y+p.y]}""")
+        await p.touchscreen.tap(*xy)
+        await p.wait_for_timeout(580)
+    await battle_tap('__step')
+    await c.check("Za krok ubyl jeden akční bod","combatState.selectedUnit.actionsLeft===1 && !PPLes.dist(combatState.selectedUnit,__step)")
+    await c.tap('.cv2-act button[onclick*="attack"]')
+    await battle_tap("cs.units.find(a=>a.team==='enemy')")
+    for _ in range(10):
+        if await p.locator('#ve2c:visible').count():
+            break
+        nxt=p.locator('#modalContent button:visible').filter(has_text="Pokračovat").first
+        if await nxt.count():
+            await nxt.tap()
+        await p.wait_for_timeout(800)
+    await c.check("Vítěz zůstal na místě a může prohledat ostatky","""!window.combatState&&!!document.querySelector('#ve2c')&&
+        PPLes.dist(_explore3D.ve2.hero,__step)===0&&_explore3D.lootItems.at(-1).kind==='Ostatky'&&_explore3D.loot.length===1""")
+    await c.tap('[onclick="ve2ExitBtn()"]')
+    await c.tap('[onclick*="confirm3DExit(true)"]')
+    await p.wait_for_function("!window._explore3D && document.querySelector('#modal.show #modalContent')?.textContent.includes('Našel jsi východ')")
+
+
 async def field(c,only_loot=False,gather=False):
     await prepare(c)
     p=c.page
@@ -1194,6 +1284,7 @@ def scenarios():
     }
     out={k:(fn,SIZE) for k,fn in tests.items()}
     for w,h in SCREENS:
+        out[f"les-{w}"]=(forest,(w,h))
         out[f"vyprava-{w}"]=(expedition,(w,h))
         out[f"kostky-{w}"]=(dice_ui,(w,h))
         out[f"mobil-{w}"]=(mobile,(w,h))
