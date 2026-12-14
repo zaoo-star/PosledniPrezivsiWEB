@@ -215,10 +215,12 @@ window.PPKraj=(()=>{
         if(!x||!li?.cell||li.kind==='Ostatky')return;
         x.r.opened[x.map.id(li.cell)]=Date.now();
     }
+    // I obejitá nebo dosud neobjevená hlídka zůstává na mapě.
+    const hostiles=E=>E.enemies.reduce((n,e)=>n+(e.alive?1:0),0);
     function speed(E){
         const x=records.get(E);
         if(!x)return 1;
-        if(state.status.energy<3&&x.mode==='run'){x.mode='walk';ve2Hint('Dochází ti dech • pokračuješ pěšky');}
+        if(state.status.energy<3&&x.mode==='run'){x.mode='walk';PPTabor.tag(x);ve2Hint('Dochází ti dech • pokračuješ pěšky');}
         return ({run:.64,crouch:1.75,sneak:1.41,walk:1})[x.mode]*(state.char.hp<state.char.maxHp*.25?1.16:1);
     }
     function foot(E,p,q){
@@ -281,6 +283,6 @@ window.PPKraj=(()=>{
         if(x.story.length)ve2Hint(x.story.at(-1));
         x.story=[];
     }
-    return {get,place,morale,attach,remember,collect,show,view:e=>records.get(e),car,drives,depart,arrive,exchange,tradeRow,caravan,side,neighbors,onward,continueTo,
+    return {get,place,hostiles,morale,attach,remember,collect,show,view:e=>records.get(e),car,drives,depart,arrive,exchange,tradeRow,caravan,side,neighbors,onward,continueTo,
         cost,pay,can,night,notice,visible,sight,foot,speed,isHuman,hour,day};
 })();

@@ -99,11 +99,104 @@ class Kraj(unittest.TestCase):
         self.assertEqual(self.js('E.loot.length'),1)
         tap('Zpět do přízemí')
         tap('Vyjít')
-        self.assertIn('Horní patro',p.locator('.kr-room').inner_text())
+        self.assertEqual(p.locator('.kr-room .kr-head strong').text_content(),'Horní patro')
         self.js('again();E.ve2.hero=M.houses[0].cell;PPTabor.house(X,0)')
         self.assertTrue(p.locator('.kr-actions button').filter(has_text='Přespat').is_disabled())
         tap('Sejít');target(356,159);tap('Prohledat')
         self.assertEqual(self.js('E.loot.length'),0)
+
+    def test_nepritel_na_opacnem_konci_mapy(self):
+        self.start()
+        self.js("""()=>{
+            E.ve2.hero=M.houses[0].cell;
+            const far=M.all.find(p=>!M.solid(p)&&M.dist(p,E.ve2.hero)>12);
+            Object.assign(E.enemies[0],{alive:true,ignored:true,cell:far});
+            ve2Status();PPTabor.open(E);
+        }""")
+        p=self.page
+        p.locator('.kr-actions button').filter(has_text='Prohlédnout dům').tap()
+        self.assertIn('1 nepřítel',p.locator('.kr-safety').inner_text())
+        self.assertIn('1',p.locator('#ve2foes').inner_text())
+        for label in ('Zabydlet','Přespat'):
+            self.assertTrue(p.locator('.kr-actions button').filter(has_text=label).is_disabled())
+        for label in ('Sejít','Vyjít','Skrýš'):
+            self.assertTrue(p.locator('.kr-actions button').filter(has_text=label).is_enabled())
+        self.assertEqual(self.js('[state.resources.wood,state.resources.cloth,X.r.shelters]'), [12,3,[]])
+
+    def test_nebezpeci_pri_potvrzeni_a_pri_navratu(self):
+        self.start()
+        self.js("""()=>{
+            window.dom=()=>{
+                E.ve2.hero=M.houses[0].cell;PPTabor.house(X,0);
+            };
+            window.zasoby=()=>[state.resources.wood,state.resources.cloth,X.r.shelters,
+                ...['food','water'].map(k=>state.inv.find(i=>i.id===k).count),!!PPKraj.get().rest];
+            dom();
+        }""")
+        p=self.page
+        def button(label):
+            return p.locator('.kr-actions button').filter(has_text=label)
+        button('Zabydlet').tap()
+        self.js("E.enemies[0].alive=true")
+        button('Potvrdit').tap()
+        self.assertTrue(button('Zabydlet').is_disabled())
+        self.assertEqual(self.js('zasoby()'),[12,3,[],100,100,False])
+        self.js('E.enemies[0].alive=false;dom()')
+        button('Zabydlet').tap()
+        self.js("()=>{const b=document.querySelector('.kr-actions button.yes');b.click();b.click()}")
+        self.assertEqual(self.js('zasoby()'),[8,1,[0],100,100,False])
+        self.js("again();E.enemies[1].alive=true;dom()")
+        self.assertEqual(p.locator('.kr-head strong').text_content(),'Tvůj úkryt')
+        self.assertTrue(button('Přespat').is_disabled())
+        self.js("E.enemies[1].alive=false;dom()")
+        button('Přespat').tap()
+        self.js("E.enemies[2].alive=true")
+        button('Potvrdit').tap()
+        self.assertTrue(button('Přespat').is_disabled())
+        self.assertEqual(self.js('zasoby()'),[8,1,[0],100,100,False])
+        self.js("E.enemies[2].alive=false;state.char.hp=18;state.status.energy=7;dom()")
+        button('Přespat').tap()
+        button('Potvrdit').tap()
+        self.assertEqual(self.js('zasoby()'),[8,1,[0],99,99,True])
+        self.assertEqual(self.js('[state.char.hp,state.status.energy]'),[38,67])
+
+    def test_prespani_bez_ukrytu_a_zasob(self):
+        self.start()
+        self.js("""()=>{
+            E.ve2.hero=M.houses[0].cell;
+            state.status.energy=10;state.char.hp=12;PPTabor.house(X,0);
+        }""")
+        def tap(label):
+            self.page.locator('.kr-actions button').filter(has_text=label).tap()
+        tap('Přespat')
+        self.js("window.jidlo=state.inv.shift()")
+        tap('Potvrdit')
+        self.assertTrue(self.page.locator('.kr-actions button').filter(has_text='Přespat').is_disabled())
+        self.assertEqual(self.js("[!!PPKraj.get().rest,state.inv[0].count]"),[False,100])
+        self.js("state.inv.unshift(jidlo);PPTabor.house(X,0)")
+        tap('Přespat')
+        tap('Potvrdit')
+        self.assertEqual(self.js("[state.char.hp,state.status.energy,X.r.shelters]"), [17,40,[]])
+
+    def test_nabidka_na_mobilu(self):
+        self.start()
+        p=self.page
+        for w,h in ((390,844),(320,600),(360,720),(812,375),(640,320)):
+            p.set_viewport_size(dict(width=w,height=h))
+            self.js("E.ve2.hero=M.houses[0].cell;PPTabor.open(E)")
+            for panel in ('field','house'):
+                if panel=='house':
+                    p.locator('.kr-actions .place').tap()
+                p.wait_for_function("[...document.querySelectorAll('.kr-actions img,.kr-safety img')].every(i=>i.naturalWidth>0)")
+                self.assertEqual(self.js("""()=>{
+                    const el=document.querySelector('.kr-sheet');
+                    return [el.dataset.view,el.scrollWidth<=el.clientWidth,
+                        [...el.querySelectorAll('button')].every(b=>b.offsetHeight>=44&&b.scrollWidth<=b.clientWidth),
+                        el.querySelectorAll('.kr-actions img').length===el.querySelectorAll('.kr-actions button').length];
+                }"""),[panel,True,True,True],(w,h))
+            p.locator('.kr-head button').tap()
+        self.js("X.mode='run';state.status.energy=2;PPKraj.speed(E)")
+        self.assertEqual(self.js("document.querySelector('#krMode').textContent"),'Chůze')
 
     def test_auto_a_prijezd(self):
         self.start()

@@ -6,31 +6,73 @@ window.PPTabor=(()=>{
     const fresh=t=>t&&Date.now()-t<K.day;
     const usable=E=>E&&E===window._explore3D&&E.running&&!E.inCombat&&!E.ve2.busy&&!E._diceBusy&&!window.combatState;
     const buttons={walk:'Chůze',run:'Běh',sneak:'Plížení',crouch:'Přikrčit se'};
+    // Stejné ilustrace jako ve výbavě a na dolním panelu průzkumu.
+    const art={
+        alert:'tlacitka/hazard-sign',walk:'items/hiking_boots',run:'tlacitka/run',sneak:'items/camouflage',crouch:'items/knee_pads',
+        lamp:'items/flashlight',bag:'tlacitka/cardboard-box',wall:'items/stone_wall',house:'tlacitka/village',
+        bed:'tlacitka/bed',build:'tlacitka/anvil-impact',down:'tlacitka/dungeon-gate',up:'tlacitka/tower',
+        search:'tlacitka/magnifying-glass',repair:'tlacitka/wrench',car:'tlacitka/fuel',event:'tlacitka/compass',
+        back:'tlacitka/exit-door',yes:'tlacitka/checked-shield',help:'items/herbs',trade:'tlacitka/handshake',
+        talk:'tlacitka/chat-bubble',pack:'tlacitka/backpack',loot:'vypravy/nalez0'
+    };
+    const icon=key=>{
+        const i=document.createElement('img');i.alt='';i.draggable=false;
+        i.src='img/'+(art[key]||'items/'+key)+'.webp';
+        return i;
+    };
+    function divider(label,energy){
+        const d=document.createElement('div');d.className='kr-sep';d.textContent=label;
+        if(energy){
+            const v=Math.max(0,Math.min(100,Math.round(state.status.energy)));
+            const m=document.createElement('span');m.className='kr-energy';
+            m.innerHTML='Energie <i></i><b>'+v+' / 100</b>';
+            m.style.setProperty('--charge',v+'%');
+            if(v<3)m.classList.add('low');
+            d.append(m);
+        }
+        return d;
+    }
     function panel(x,title,note,actions,opts={}){
         const E=x.E,o=document.getElementById('ve2over');
         if(!o||!usable(E))return;
         PPLes.cancel(E);
         o.dataset.k='field';PPHlasy.clear(E);
         const box=document.createElement('section');
-        box.className='kr-sheet';
-        box.innerHTML='<header><div><small></small><strong></strong></div><button aria-label="Zavřít">×</button></header>'+
+        box.className='kr-sheet';box.dataset.view=opts.view||'detail';
+        box.setAttribute('role','dialog');box.setAttribute('aria-label',title);
+        box.innerHTML='<div class="kr-head"><div><small></small><strong></strong></div><button type="button" aria-label="Zavřít"></button></div>'+
             '<p></p><div class="kr-actions"></div>';
         box.querySelector('small').textContent=opts.sub||'PRŮZKUM';
         box.querySelector('strong').textContent=title;
-        box.querySelector('p').textContent=note;
+        const line=box.querySelector('p'),grid=box.lastChild;
+        line.textContent=note;
         box.querySelector('button').onclick=()=>{ve2ClosePanel();ve2Hint('Klepni, kam chceš jít');};
-        o.replaceChildren(box);
-        for(const [text,fn,details,disabled,style] of actions){
-            const b=document.createElement('button');b.type='button';b.textContent=text;
-            if(details){const s=document.createElement('small');s.textContent=details;b.appendChild(s);}
+        if(opts.info)line.before(opts.info);
+        let index=0;
+        for(const [text,fn,details,disabled,style,picture] of actions){
+            if(opts.view==='field'){
+                if(index===0)grid.append(divider('Pohyb',true));
+                if(index===4)grid.append(divider('V dosahu'));
+            }
+            const b=document.createElement('button');b.type='button';
+            const name=document.createElement('span');name.textContent=text;
+            if(details){const s=document.createElement('small');s.textContent=details;name.appendChild(s);}
+            if(picture)b.append(icon(picture));
+            b.append(name);
             b.disabled=!!disabled;b.className=style||'';
+            if(opts.view==='field'&&index<4)b.setAttribute('aria-pressed',String(style==='yes'));
             b.onclick=()=>{
                 if(!usable(E)||!b.isConnected||b.disabled||o.dataset.k!=='field')return;
                 b.disabled=true;fn();
                 if(b.isConnected)b.disabled=!!disabled;
             };
-            box.lastChild.appendChild(b);
+            grid.appendChild(b);index++;
         }
+        // V posledním řádku nemusí být dvojice. Tlačítko domu má vlastní řádek.
+        const paired=grid.querySelectorAll('button:not(.place)');
+        if(opts.view!=='room'&&paired.length%2)paired[paired.length-1].classList.add('wide');
+        if(opts.view==='field')box.append(line);
+        o.replaceChildren(box);
         return box;
     }
     function finish(x,line,save=true){
@@ -39,13 +81,13 @@ window.PPTabor=(()=>{
         if(save){K.remember(x.E);saveGame(true);}
     }
     function confirm(x,title,text,fn,back){
-        panel(x,title,text,[['Potvrdit',fn,null,false,'yes'],['Zpět',back]]);
+        panel(x,title,text,[['Potvrdit',fn,null,false,'yes','yes'],['Zpět',back,null,false,'','back']],{sub:'Potvrzení',view:'confirm'});
     }
     function paid(x,name,cost,fn,back){
         return [name,()=>confirm(x,name,'Spotřebuješ '+K.cost(cost)+'.',()=>{
             if(!K.pay(cost))return finish(x,'Chybí materiál.',false);
             fn();
-        },back),K.cost(cost),!K.can(cost)];
+        },back),K.cost(cost),!K.can(cost),'','repair'];
     }
     function here(x){
         const p=x.E.ve2.hero;
@@ -53,13 +95,15 @@ window.PPTabor=(()=>{
     }
     function tag(x){
         const b=document.querySelector('#krMode');
-        if(b){b.textContent=buttons[x.mode];b.classList.toggle('quiet',x.mode==='sneak'||x.mode==='crouch');}
+        if(!b)return;
+        b.replaceChildren(icon(x.mode),buttons[x.mode]);
+        b.classList.toggle('quiet',x.mode==='sneak'||x.mode==='crouch');
+        b.setAttribute('aria-label',buttons[x.mode]+' • Otevřít akce postavy');
     }
     function bind(E,cv){
         const x=K.view(E);if(!x)return;
         const b=document.createElement('button');
         b.id='krMode';b.type='button';b.title='Pohyb, světlo a táboření';
-        b.setAttribute('aria-label','Způsob pohybu, světlo a táboření');
         b.onclick=()=>open(E);
         cv.parentNode.appendChild(b);tag(x);
     }
@@ -73,22 +117,28 @@ window.PPTabor=(()=>{
         }
         const {r,map}=x,p=E.ve2.hero,n=here(x),at=n>=0?x.houses[n]:null;
         if(x.searchUntil>performance.now())x.searchUntil=0;
+        const tired=state.status.energy<3;
         const rows=Object.entries(buttons).map(([m,title],i)=>[title,()=>{
             x.mode=m;tag(x);finish(x,buttons[m]+' • '+['běžné tempo','hluk přitáhne pozornost','za zády hlídky projdeš tiše','pomalu a nízko u země'][i],false);
-        },['Běžné tempo','Rychleji za energii','Potichu za zády','Pomalu a v krytu'][i],m==='run'&&state.status.energy<3,x.mode===m?'yes':'']);
+        },['Běžné tempo',tired?'Chybí energie':'Ubírá energii','Tiše za zády','Pomalu v krytu'][i],m==='run'&&tired,x.mode===m?'yes':'',m]);
         const key=map.id(p),has=!!r.boxes[key],wreck=K.car();
-        rows.push([x.lamp?'Zhasnout světlo':'Rozsvítit světlo',()=>{x.lamp=!x.lamp;x.last=null;finish(x,x.lamp?'Za tmy svítíš před sebe.':'Světlo zhasnuto.',false);},'Po setmění a v podzemí']);
-        if(at&&!at.model?.fallen)rows.push(['Prohlédnout dům',()=>house(x,n),'Sklep, patro a odpočinek',false,'yes']);
-        rows.push([has?'Otevřít skrýš':'Schovat zásoby',()=>stash(x,key),'Na tomto políčku']);
-        rows.push(['Postavit zátaras',()=>walls(x),'Vyber sousední pole']);
-        if(wreck&&wreck.at===E.locationId)rows.push(['Automobil',()=>car(x),wreck.enabled?'Jízda zapnuta':'Zaparkovaný']);
+        if(at&&!at.model?.fallen){
+            const own=r.shelters.includes(n),blocked=K.hostiles(E)>0;
+            rows.push([own?'Tvůj úkryt':'Prohlédnout dům',()=>house(x,n),
+                blocked?'Sklep a patro • nelze spát':own?'Sklep, patro a přespání':'Sklep, patro a zabydlení',false,'place','house']);
+        }
+        rows.push([x.lamp?'Zhasnout':'Rozsvítit',()=>{x.lamp=!x.lamp;x.last=null;finish(x,x.lamp?'Za tmy svítíš před sebe.':'Světlo zhasnuto.',false);},
+            x.lamp?'Svítilna svítí':'Svítilna je vypnutá',false,x.lamp?'lit':'','lamp']);
+        rows.push([has?'Otevřít skrýš':'Schovat zásoby',()=>stash(x,key),'Na tomto poli',false,'','bag']);
+        rows.push(['Postavit zátaras',()=>walls(x),K.can({wood:2})?'2× dřevo':'Chybí dřevo',!K.can({wood:2}),'','wall']);
+        if(wreck&&wreck.at===E.locationId)rows.push(['Automobil',()=>car(x),wreck.enabled?'Jízda zapnuta':'Zaparkovaný',false,'','car']);
         const around=map.near(p);
         for(const o of map.objects.filter(o=>!o.gone&&!o.wall&&around.some(t=>eq(o,t))&&type(o)).slice(0,3)){
-            rows.push([type(o),()=>object(x,o),'Na dosah']);
+            rows.push([type(o),()=>object(x,o),'Na dosah',false,'',vehicle(o)?'repair':'loot']);
         }
-        if(x.event&&!x.event.done&&map.dist(p,x.event.cell)<=1)rows.push(['Událost v okolí',()=>event(x)]);
-        panel(x,'Co chceš udělat?','Klepnutím na svou postavu se sem můžeš kdykoliv vrátit. Podržením předmětu zjistíš, co s ním jde dělat.',rows,
-            {sub:'ENERGIE '+Math.round(state.status.energy)+' / 100'});
+        if(x.event&&!x.event.done&&map.dist(p,x.event.cell)<=1)rows.push(['Událost v okolí',()=>event(x),null,false,'','event']);
+        panel(x,'Akce postavy','Podrž prst na objektu a uvidíš, co s ním můžeš dělat.',rows,
+            {view:'field',sub:WORLD_LOCATIONS.find(a=>a.id===E.locationId)?.name||'Průzkum'});
     }
     function stash(x,key){
         if(key!==x.map.id(x.E.ve2.hero))return;
@@ -110,9 +160,15 @@ window.PPTabor=(()=>{
                 saveGame(true);stash(x,key);
             };
             const name=K.cost({[k]:1}).slice(3);
-            rows.push(['Uložit · '+name,()=>move(1),'U sebe '+n,!n],['Vzít · '+name,()=>move(-1),'Ve skrýši '+stored,!stored]);
+            rows.push(['Uložit',()=>move(1),name+' · '+n,!n,'',k],['Vzít',()=>move(-1),name+' · '+stored,!stored,'',k]);
         }
-        panel(x,'Skrýš v terénu',rows.length?'Přesouváš vždy jeden kus. K zásobám se dostaneš, až budeš stát na stejném políčku. Na mapě ho označuje modrý křížek.':'Nemáš žádné volné suroviny.',rows);
+        const scroll=document.querySelector('.kr-sheet[data-view=stash]')?.scrollTop||0;
+        const sheet=panel(x,'Skrýš v terénu',rows.length?'Přesouvej po jednom kuse. Místo označí modrý křížek.':'Nemáš žádné volné suroviny.',rows,{view:'stash'});
+        if(sheet&&rows.length){
+            const cols=document.createElement('div');cols.className='kr-sides';
+            cols.innerHTML='<span>U sebe</span><span>Ve skrýši</span>';
+            sheet.lastChild.before(cols);sheet.scrollTop=scroll;
+        }
     }
     function walls(x){
         const {map,E}=x,p=E.ve2.hero,rows=[];
@@ -123,34 +179,78 @@ window.PPTabor=(()=>{
             rows.push(['Na '+dir,()=>confirm(x,'Postavit zátaras?','Spotřebuješ 2× dřevo. Zátaras zůstane stát i po odchodu.',()=>{
                 if(!K.can({wood:2})||!map.barrier(E,q,true))return finish(x,'Na tomto místě už nejde stavět.',false);
                 K.pay({wood:2});finish(x,'Zátaras stojí. Podržením ho můžeš rozebrat.');
-            },()=>walls(x)),'2× dřevo',!K.can({wood:2})]);
+            },()=>walls(x)),'2× dřevo',!K.can({wood:2}),'','wall']);
         }
         panel(x,'Zátaras',rows.length?'Vyber volné místo. Průchody a přístupy do domů musí zůstat volné.':'Zde není vhodné místo. Popojdi do otevřeného prostoru.',rows);
     }
+    // Přespání má společnou prodlevu i při přechodu mezi domy a mapami.
+    const sleepDelay=20*60000,claimCost={wood:4,cloth:2};
+    const lodging=[{energy:30,hp:5},{energy:60,hp:20}];
+    const food=id=>state.inv.find(i=>i.id===id&&(i.count??1)>0);
+    function lodgingState(x,n){
+        const claimed=x.r.shelters.includes(n),enemies=K.hostiles(x.E);
+        const wait=Math.ceil(((K.get().rest||0)+sleepDelay-Date.now())/60000);
+        const present=!!x.houses[n]&&!x.houses[n].model?.fallen&&here(x)===n;
+        const material=K.can(claimCost),supplies=!!food('food')&&!!food('water');
+        return {claimed,enemies,wait,present,material,supplies,
+            canClaim:present&&!claimed&&!enemies&&material,
+            canSleep:present&&!enemies&&wait<=0&&supplies,
+            gain:lodging[Number(claimed)]};
+    }
+    function houseInfo({claimed,enemies}){
+        const info=document.createElement('div');
+        info.className='kr-lodging';
+        const status=document.createElement('div');status.className='kr-safety'+(enemies?' danger':'');
+        const count=enemies===1?'1 nepřítel':enemies<5?enemies+' nepřátelé':enemies+' nepřátel';
+        status.append(icon(enemies?'alert':'yes'),enemies?count+' na mapě • '+(claimed?'nelze přespat':'nelze se zabydlet ani spát'):'Oblast je volná');
+        info.append(status);
+        const benefits=document.createElement('div');
+        benefits.className='kr-benefits';
+        benefits.innerHTML='<span>Přespání</span><span>Energie</span><span>Zdraví</span>';
+        for(const [i,v] of lodging.entries()){
+            const row=document.createElement('div');
+            row.className=i===Number(claimed)?'current':'';
+            row.innerHTML='<b>'+(i?(claimed?'Tvůj úkryt':'Po zabydlení'):'Prázdný dům')+'</b><b>+'+v.energy+'</b><b>+'+v.hp+' HP</b>';
+            benefits.append(row);
+        }
+        info.append(benefits);
+        return info;
+    }
     function house(x,n){
-        const h=x.houses[n],r=x.r,claimed=r.shelters.includes(n);
-        if(!h||h.model?.fallen||here(x)!==n)return finish(x,'Sem už se nedá vstoupit.',false);
-        const rows=[['Sejít do sklepa',()=>PPPatro.enter(x,n,-1),'Schody dolů'],['Vyjít do patra',()=>PPPatro.enter(x,n,1),'Schody nahoru']];
-        if(!claimed)rows.push(paid(x,'Zabydlet dům',{wood:4,cloth:2},()=>{r.shelters.push(n);finish(x,'Máš nový úkryt. Odpočinek je tu účinnější.');},()=>house(x,n)));
-        const safe=!x.E.enemies.some(e=>e.alive&&x.map.dist(e.cell,h.cell)<=4);
-        const until=(K.get().rest||0)+20*60000,wait=Math.ceil((until-Date.now())/60000);
-        const text='Spotřebuješ 1 jídlo a 1 vodu. Obnovíš si až '+(claimed?'60 energie a 20 zdraví':'30 energie a 5 zdraví')+'. Znovu můžeš spát za 20 minut.';
-        const food=id=>state.inv.find(i=>i.id===id&&(i.count??1)>0);
-        const ready=!!food('food')&&!!food('water');
-        rows.push(['Přespat',()=>confirm(x,'Přespat v domě?',text,()=>{
-            if(!food('food')||!food('water')||K.get().rest+1200000>Date.now()||here(x)!==n)return;
-            removeItemFromInventory(food('food'));removeItemFromInventory(food('water'));
-            state.status.energy=Math.min(100,state.status.energy+(claimed?60:30));
-            state.char.hp=Math.min(state.char.maxHp,state.char.hp+(claimed?20:5));K.get().rest=Date.now();
-            finish(x,'Vyspal ses. Energii máš na '+Math.round(state.status.energy)+' %.');
-        },()=>house(x,n)),!safe?'Poblíž je hlídka':wait>0?'Za '+wait+' min':ready?'1 jídlo a 1 voda':'Chybí jídlo nebo voda',!safe||wait>0||!ready]);
-        rows.push(['Skrýš',()=>stash(x,x.map.id(x.E.ve2.hero)),'U nohou postavy']);
-        panel(x,claimed?'Tvůj úkryt':'Opuštěný dům',claimed?'Tady si můžeš bezpečněji odpočinout.':'Zabydlený dům poznáš na mapě podle modré střechy. Ve sklepě zkus najít dutou zeď.',rows);
+        const s=lodgingState(x,n);
+        if(!s.present)return finish(x,'Sem už se nedá vstoupit.',false);
+        const {claimed,enemies,wait,material,supplies,gain}=s;
+        const back=()=>house(x,n);
+        const rows=[];
+        if(!claimed)rows.push(['Zabydlet dům',()=>confirm(x,'Zabydlet dům?',
+            'Použiješ 4× dřevo a 2× látku. Úkryt ti zůstane i na další výpravy. Za každé přespání tu získáš až 60 energie a 20 HP.',()=>{
+                // Mezi otevřením nabídky a potvrzením se situace mohla změnit.
+                if(!lodgingState(x,n).canClaim||!K.pay(claimCost))return back();
+                x.r.shelters.push(n);x.map.session(x.E.les).radar=null;
+                finish(x,'Úkryt je tvůj. Přespáním získáš až 60 energie a 20 HP.');
+            },back),!material&&!enemies?'Chybí materiál':'4× dřevo, 2× látka',!s.canClaim,enemies?'locked':'','build']);
+        const sleepNote=enemies?'Vyčisti mapu':wait>0?'Za '+wait+' min':!supplies?
+            (!food('food')&&!food('water')?'Chybí zásoby':!food('food')?'Chybí jídlo':'Chybí voda'):'1 jídlo a 1 voda';
+        rows.push(['Přespat',()=>confirm(x,'Přespat '+(claimed?'v úkrytu?':'v domě?'),
+            'Spotřebuješ 1 jídlo a 1 vodu. Obnovíš si až '+gain.energy+' energie a '+gain.hp+' HP. Další přespání bude možné za 20 minut.',()=>{
+                const now=lodgingState(x,n);
+                if(!now.canSleep||now.claimed!==claimed)return back();
+                removeItemFromInventory(food('food'));removeItemFromInventory(food('water'));
+                const before=state.char.hp,energy=state.status.energy;
+                state.status.energy=Math.min(100,energy+gain.energy);
+                state.char.hp=Math.min(state.char.maxHp,before+gain.hp);K.get().rest=Date.now();
+                finish(x,'Po spánku • +'+Math.round(state.status.energy-energy)+' energie a +'+(state.char.hp-before)+' HP');
+            },back),sleepNote,!s.canSleep,enemies?'locked':'yes','bed']);
+        rows.push(['Sejít do sklepa',()=>PPPatro.enter(x,n,-1),null,false,'','down'],
+            ['Vyjít do patra',()=>PPPatro.enter(x,n,1),null,false,'','up'],
+            ['Skrýš',()=>stash(x,x.map.id(x.E.ve2.hero)),'Zásoby na tomto poli',false,'','bag']);
+        panel(x,claimed?'Tvůj úkryt':'Opuštěný dům','Přespání stojí 1 jídlo a 1 vodu. Další spánek za 20 minut.',rows,
+            {info:houseInfo(s),view:'house',sub:claimed?'Zabydleno • dům '+(n+1):'Dům '+(n+1)});
     }
     function car(x){
         const c=K.car();if(!c||c.at!==x.E.locationId)return;
         panel(x,'Opravené auto','Cesta bude o 35 % kratší. Na každou jízdu potřebuješ 1 benzín. Bez benzínu půjdeš pěšky a auto tu počká.',[
-            [c.enabled?'Zaparkovat':'Jezdit autem',()=>{c.enabled=!c.enabled;finish(x,c.enabled?'Na další cestu pojedeš autem, pokud máš palivo.':'Auto počká tady.');},'Benzín u sebe · '+(state.resources.fuel||0)]]);
+            [c.enabled?'Zaparkovat':'Jezdit autem',()=>{c.enabled=!c.enabled;finish(x,c.enabled?'Na další cestu pojedeš autem, pokud máš palivo.':'Auto počká tady.');},'Benzín u sebe · '+(state.resources.fuel||0),false,'','car']]);
     }
     const vehicle=o=>o.i===7&&o.p?.sprite!==2;
     function type(o){
@@ -172,12 +272,12 @@ window.PPTabor=(()=>{
         if(!type(o)||x.map.dist(o,x.E.ve2.hero)>1)return;
         const hot=o.p.fire&&!x.map.damage.out[o.key];
         if(hot)return finish(x,'Nejprve uhas oheň.',false);
-        const rows=[['Prohledat',()=>finish(x,search(x,o.key,type(o))),fresh(x.r.opened[o.key])?'Prohledáno':'Nález odneseš východem',fresh(x.r.opened[o.key])]];
+        const rows=[['Prohledat',()=>finish(x,search(x,o.key,type(o))),fresh(x.r.opened[o.key])?'Prohledáno':'Nález odneseš východem',fresh(x.r.opened[o.key]),'','search']];
         if(vehicle(o)&&!K.car())rows.push(paid(x,'Opravit auto',{scrap:8,metal:4,electronics:2},()=>{
             K.get().car={at:x.E.locationId,enabled:true};
             x.r.opened[o.key]=Date.now();x.map.takeCar(o);x.map.session(x.E.les).radar=null;x.last=null;saveGame(true);car(x);
         },()=>object(x,o)));
-        if(vehicle(o)&&K.car()?.at===x.E.locationId)rows.push(['Moje auto',()=>car(x)]);
+        if(vehicle(o)&&K.car()?.at===x.E.locationId)rows.push(['Moje auto',()=>car(x),null,false,'','car']);
         panel(x,type(o),vehicle(o)?'Prohledej zavazadlový prostor. S opraveným autem můžeš cestovat mezi lokacemi.':'Prohledání dělá hluk.',rows);
     }
     function event(x){
@@ -187,14 +287,14 @@ window.PPTabor=(()=>{
         const k=K.get();
         if(a.kind==='fall'&&!a.fallen)return finish(x,'Něco se sype ze střechy. Raději poodstup.',false);
         if(a.kind==='trade')return panel(x,'Putovní obchodník','„Do kopců pojedu až za světla. Chceš trochu benzínu?“',[
-            ['Vyměnit',()=>wrap(K.exchange(x.E.locationId)),'4 šroty za 1 benzín']]);
+            ['Vyměnit',()=>wrap(K.exchange(x.E.locationId)),'4 šroty za 1 benzín',false,'','trade']]);
         if(a.kind==='help')return panel(x,'Volání o pomoc','„Prosím, potřebuju něco na ránu. Mám jen špinavý hadr.“',[
-            ['Dát bylinu',()=>{if(K.pay({herbs:1})){k.helped=(k.helped||0)+1;wrap('Poutník přežil. V Bučovicích se o tom doslechnou.');}},'1× byliny',!K.can({herbs:1})],['Odejít',()=>wrap('Nechal jsi poutníka u cesty.')]]);
+            ['Dát bylinu',()=>{if(K.pay({herbs:1})){k.helped=(k.helped||0)+1;wrap('Poutník přežil. V Bučovicích se o tom doslechnou.');}},'1× byliny',!K.can({herbs:1}),'','help'],['Odejít',()=>wrap('Nechal jsi poutníka u cesty.'),null,false,'','back']]);
         if(a.kind==='flee')return panel(x,'Uprchlík','„Běž pryč, za mnou jde hlídka! Nakreslím ti do mapy, kde jsem je viděl.“',[
-            ['Zeptat se na cestu',()=>{x.tip=x.E.enemies.filter(e=>e.alive).map(e=>({...e.cell}));wrap('Červené křížky v plánu označují poslední známou polohu hlídek.');}]]);
+            ['Zeptat se na cestu',()=>{x.tip=x.E.enemies.filter(e=>e.alive).map(e=>({...e.cell}));wrap('Červené křížky v plánu označují poslední známou polohu hlídek.');},null,false,'','talk']]);
         if(a.kind==='fall')return panel(x,'Praskající stěna','Poblíž se drolí opuštěný dům. Pozůstatky pod trámy by mohly jít prohledat.',[
-            ['Prohlédnout suť',()=>wrap(search(x,'event'+a.n,'Suť'))]]);
-        panel(x,'Zapadlá brašna','Z bláta vyčnívá popruh.',[['Otevřít',()=>wrap(search(x,'event'+a.n,'Brašna'))]]);
+            ['Prohlédnout suť',()=>wrap(search(x,'event'+a.n,'Suť')),null,false,'','search']]);
+        panel(x,'Zapadlá brašna','Z bláta vyčnívá popruh.',[['Otevřít',()=>wrap(search(x,'event'+a.n,'Brašna')),null,false,'','pack']]);
     }
-    return {bind,open,here,house,stash,type,object,search,panel,finish,event,confirm};
+    return {bind,tag,open,here,house,stash,type,object,search,panel,finish,event,confirm};
 })();

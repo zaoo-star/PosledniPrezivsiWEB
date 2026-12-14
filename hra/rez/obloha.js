@@ -220,7 +220,10 @@ window.PPObloha=(()=>{
         }
         for(const n of r.shelters){
             const h=map.houses[n];
-            if(h&&!h.model?.fallen)badge(g,h.entry.x,h.entry.y+18,'Tvůj úkryt','#b9efff');
+            if(h&&!h.model?.fallen){
+                const danger=K.hostiles(E)>0;
+                badge(g,h.entry.x,h.entry.y+18,danger?'Úkryt • nelze spát':'Tvůj úkryt',danger?'#ffbc79':'#b9efff');
+            }
         }
     }
     function fog(g,G,x){
@@ -261,7 +264,7 @@ window.PPObloha=(()=>{
         for(const key of Object.keys(x.r.boxes))if(all[key])cross(all[key],'#78d8ff');
         for(const n of x.r.shelters){
             const h=x.map.houses[n];if(!h||h.model?.fallen)continue;
-            const a=point(h.cell);g.strokeStyle='#9fe1fa';g.lineWidth=4;g.beginPath();g.moveTo(a.x-11,a.y);g.lineTo(a.x,a.y-9);g.lineTo(a.x+11,a.y);g.stroke();
+            const a=point(h.cell);g.strokeStyle=K.hostiles(x.E)?'#ffae62':'#9fe1fa';g.lineWidth=4;g.beginPath();g.moveTo(a.x-11,a.y);g.lineTo(a.x,a.y-9);g.lineTo(a.x+11,a.y);g.stroke();
         }
         for(const q of x.tip||[])cross(q,'#eb704e');
         if(x.event&&!x.event.done)cross(x.event.cell,'#fadb8d');

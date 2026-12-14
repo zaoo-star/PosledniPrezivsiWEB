@@ -17,7 +17,7 @@ window.PPPatro=(()=>{
         const point=i=>({x:200+39*(i%5-Math.floor(i/5)),y:79+20*(i%5+Math.floor(i/5))});
         const neighbors=i=>[i-5,i+5,...(i%5===0?[]:[i-1]),...(i%5===4?[]:[i+1])].filter(q=>q>=0&&q<25&&!blocked(q));
         const title=down?'Sklep':'Horní patro';
-        const box=T.panel(x,title,'Klepni na podlahu nebo na předmět.',[['Zpět do přízemí',back]],{sub:'DŮM '+(n+1)+' · '+(down?'−1':'+1')});
+        const box=T.panel(x,title,'Klepni na podlahu nebo na předmět.',[['Zpět do přízemí',back,null,false,'','back']],{view:'room',sub:'DŮM '+(n+1)+' · '+(down?'−1':'+1')});
         if(!box)return;
         box.classList.add('kr-room');
         const cv=document.createElement('canvas'),g=cv.getContext('2d');

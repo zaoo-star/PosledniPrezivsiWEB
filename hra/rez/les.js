@@ -885,7 +885,7 @@ window.PPLes = (() => {
             else {
                 const n=x?PPTabor.here(x):-1;
                 if(n>=0&&!houses[n].model?.fallen){
-                    ve2Hint('Klepni na postavu • patro, sklep a odpočinek');return;
+                    ve2Hint(PPKraj.hostiles(E)?'Klepni na postavu • sklep a patro':'Klepni na postavu • patro, sklep a odpočinek');return;
                 }
                 const hole=pit(v.hero);
                 const edge=passages.some(e=>dist(v.hero,e.gate)<=2||dist(v.hero,e.last)<=2);
