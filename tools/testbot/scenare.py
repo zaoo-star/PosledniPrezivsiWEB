@@ -409,11 +409,14 @@ async def abyss(c):
                   "state.abyss?.currentFloor===5 && combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
 
 
-async def field(c,only_loot=False):
+async def field(c,only_loot=False,gather=False):
     await prepare(c)
     p=c.page
     ev=p.evaluate
     c.step("Řízené podmínky v lese s jedním protivníkem, dvěma bednami a psem")
+    if gather:
+        await ev("state.world.currentLocation='forest_edge';startTimedAction('gather');closeModal()")
+        await c.check("Běží sběr v lese","state.currentAction?.type==='gather'")
     await ev("""()=>{
         state.world.currentLocation='forest_edge';
         state.companions=[{id:'dog',uniqueId:'dog',name:'Pes',hp:50,maxHp:50,level:1,damage:3,defense:1,inCombat:true}];
@@ -446,6 +449,13 @@ async def field(c,only_loot=False):
     await ev("ve2Engage(_explore3D,_explore3D.enemies[0])")
     await enter_combat(c)
     await c.check("Společník je v boji","combatState.units.some(u=>u.isCompanion)")
+    if gather:
+        c.step("Během boje doběhne sběr")
+        await ev("window.__battle=combatState;state.currentAction.endTime=Date.now()-1")
+        await p.wait_for_timeout(1750)
+        await c.check("Bojiště je stále ovladatelné a pokus o sběr čeká na vyřízení",
+                      """!!document.querySelector('#modal.show #cv2c') && combatState===__battle &&
+                      state.currentAction?.type==='gather' && checkDailyActionLimit('gather','forest_edge').remaining===3""")
     c.step("Kontrolovaný poslední tah vedle oslabeného protivníka")
     await ev("""()=>{
         const cs=combatState,u=cs.units.find(a=>a.isPlayer),t=cs.units.find(a=>a.team==='enemy');
@@ -472,6 +482,88 @@ async def field(c,only_loot=False):
                   """!!document.querySelector('#modal.show #ve2c') && !window.combatState &&
                   _explore3D.killedEnemies.includes('mutant_rat') && !_explore3D.enemies[0].alive &&
                   _explore3D.lootItems[0].collected && _explore3D.lootRemaining===1""")
+
+    if gather:
+        await c.tap('.cv2-act [onclick="ve2ExitBtn()"]')
+        await c.tap('[onclick*="confirm3DExit(true)"]')
+        await p.wait_for_function("!window._explore3D && document.querySelector('#modal.show #modalContent')?.textContent.includes('Našel jsi východ')")
+        await p.wait_for_timeout(1400)
+        await c.check("Výsledek výpravy má přednost před sběrem",
+                      "state.currentAction?.type==='gather' && document.querySelector('#modal.show #modalContent').textContent.includes('Našel jsi východ')")
+        await ev("window.__wood=state.resources.wood||0;closeModal()")
+        await assert_gathered_once(c)
+
+
+async def assert_gathered_once(c):
+    p=c.page
+    await p.wait_for_function("!state.currentAction && document.querySelector('#modal.show #modalContent')?.textContent.includes('Nasbíráno')")
+    await p.evaluate("completeTimedAction('gather')")
+    await p.wait_for_timeout(1200)
+    await c.check("Suroviny i denní pokus se zapsaly jednou do uložené hry","""()=>{
+        const saved=JSON.parse(localStorage.getItem('survival_hero_save'));
+        return !saved.currentAction && saved.world.actionLimits.gather_forest_edge.count===1 &&
+            checkDailyActionLimit('gather','forest_edge').remaining===2 &&
+            saved.resources.wood===state.resources.wood && state.resources.wood>__wood;
+    }""")
+
+
+async def timed_reload(c):
+    await prepare(c)
+    p=c.page
+    await p.evaluate("""()=>{
+        state.world.currentLocation='forest_edge';
+        state.resources.wood=0;
+        state.currentAction={type:'gather',startTime:Date.now()-181000,duration:180000,endTime:Date.now()-1000};
+    }""")
+    await reload_save(c)
+    await p.evaluate("window.__wood=0")
+    await assert_gathered_once(c)
+    await p.evaluate("""()=>{
+        closeModal();startTimedAction('gather');
+        state.currentAction.endTime=Date.now()-1;
+        completeTimedAction('gather');
+    }""")
+    await c.check("Otevřený ukazatel průběhu nezablokuje normální sběr",
+                  "!state.currentAction && checkDailyActionLimit('gather','forest_edge').remaining===1")
+
+
+async def settlement_limit(c):
+    await prepare(c)
+    # Posluchač dostane jen lokální snímky. Nepřipojuj test k živé databázi.
+    await c.check("Příjem uprchlíků dodržuje počet míst a zachová starší osady nad limitem","""()=>{
+        const savedDB=firebaseDB, savedOnline=multiplayerEnabled;
+        const town=state.settlement;
+        const callbacks=[],removed=[];
+        try {
+            multiplayerEnabled=true;
+            firebaseDB={ref:path=>({
+                orderByChild(){return this},limitToLast(){return this},
+                on(evt,fn){if(path.startsWith('notifications/'))callbacks.push(fn)},
+                set:async()=>{},remove:async()=>{}
+            })};
+            initFriendsSystem();
+            const deliver=id=>callbacks[0]({
+                ref:{child:k=>({remove:async()=>removed.push(k)})},
+                val:()=>({[id]:{type:'crisis_settler',eventKey:'decision_randomSettlers',activatedAt:id,
+                              settlerType:'farmer',settlerName:'Test '+id,settlerTypeName:'Farmář',settlerIcon:'',message:'test'}})
+            });
+            Object.assign(town,{level:1,prosperity:71,morale:100,firstVisit:true,settlers:[]});
+            selectFirstSettler('farmer');selectFirstSettler('farmer');closeModal();
+            if(town.settlers.length!==1)return false;
+            deliver(1);deliver(1);
+            if(town.settlers.length!==2)return false;
+            deliver(2);deliver(3);
+            if(town.settlers.length!==3||!removed.includes('3'))return false;
+            town.settlers.push(...Array.from({length:5},(_,i)=>({name:'Starší '+i,type:'farmer',hp:100})));
+            const original=JSON.stringify(town.settlers);
+            deliver(4);checkSettlementLevelUp();
+            if(town.level!==1||town.prosperity!==71||JSON.stringify(town.settlers)!==original)return false;
+            town.level=3;deliver(5);deliver(6);
+            return town.settlers.length===9 && town.settlers[8].name==='Test 5';
+        } finally {
+            firebaseDB=savedDB;multiplayerEnabled=savedOnline;
+        }
+    }""")
 
 
 async def quests(c):
@@ -1090,6 +1182,7 @@ async def field_hp(c):
 
 def scenarios():
     tests={
+        "sber-boj":partial(field,gather=True),"sber-obnova":timed_reload,"osada-limit":settlement_limit,
         "hrac":player,"taktika":tactics,"odolnost":field_hp,"bedny":partial(field,only_loot=True),
         "start":start,"cesta":partial(travel,choice="adopt"),"zruseni":partial(travel,choice="cancel"),
         "odmitnuti":partial(travel,choice="reject"),"odlozeni":partial(travel,choice="later"),

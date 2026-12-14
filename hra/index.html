@@ -34975,6 +34975,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
             
             // Kontrola zda už neprobíhá jiná akce
+            if (finishDueActionFirst()) return;
             if (state.currentAction && state.currentAction.endTime > Date.now()) {
                 notifyWarning('Akce probíhá', 'Nejdříve dokonči nebo zruš probíhající akci!');
                 return;
@@ -35077,7 +35078,41 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             showActionProgress(actionType, actualTime);
         }
         
-        // Obnovení probíhající akce po refreshi/načtení hry
+        // Časovač patří konkrétní akci. Staré volání nesmí dokončit novější sběr stejného typu.
+        let timedActionTimer = null;
+        function watchTimedAction(action, delay = 1000) {
+            clearTimeout(timedActionTimer);
+            if (!action || !Number.isFinite(action.endTime)) return;
+            timedActionTimer = setTimeout(() => {
+                if (state.currentAction !== action) return;
+                if (Date.now() >= action.endTime) {
+                    completeTimedAction(action.type);
+                    return;
+                }
+                watchTimedAction(action);
+                if (state.activeTab === 'map' && document.getElementById('mapContainer') &&
+                    !document.querySelector('#modal.show')) renderWorldMap();
+            }, delay);
+        }
+
+        // Mezi doběhnutím časovače a převzetím výsledku nesmí nová cesta ani nový sběr přepsat původní akci.
+        function finishDueActionFirst() {
+            const action = state.currentAction;
+            if (!action || !Number.isFinite(action.endTime) || action.endTime > Date.now()) return false;
+            completeTimedAction(action.type);
+            if (state.currentAction === action) notifyInfo('Akce je hotová', 'Výsledek se ukáže po zavření aktuálního okna.');
+            return true;
+        }
+
+        // Po návratu z boje počkáme i na otevření výsledku výpravy.
+        let pendingTimedAction = null;
+        function timedActionBlocked() {
+            if (window.combatState || state.activeCombat || window._explore3D ||
+                window.pvpChallengeOverlayActive || document.hidden) return true;
+            const modal = document.querySelector('#modal.show');
+            return !!modal && !modal.querySelector('#actionProgressBar, [data-timed-progress]');
+        }
+
         function resumeCurrentAction() {
             if (!state.currentAction) return;
             
@@ -35088,7 +35123,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             if (now >= action.endTime) {
                 console.log('⏰ Akce dokončena během offline:', action.type);
                 // Dokonči akci
-                setTimeout(() => completeTimedAction(action.type), 500);
+                watchTimedAction(action, 500);
                 return;
             }
             
@@ -35101,8 +35136,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             showActionProgress(action.type, remainingMins, true);
             
             // Informuj hráče
-            const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍', gather: '🧺' };
-            const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum', gather: 'Sbírání' };
+            const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍', gather: '🧺', alchemy: '⚗️' };
+            const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum', gather: 'Sbírání', alchemy: 'Alchymie' };
             notifySuccess(
                 'Akce obnovena',
                 `${icons[action.type]} ${names[action.type]} pokračuje...`
@@ -35113,29 +35148,10 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍', gather: '🧺', alchemy: '⚗️' };
             const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum', gather: 'Sbírání', alchemy: 'Alchymie' };
             
-            // Spustíme interval pro kontrolu dokončení A aktualizaci UI
-            const checkProgress = () => {
-                if (!state.currentAction || state.currentAction.type !== actionType) return;
-                
-                const now = Date.now();
-                if (now >= state.currentAction.endTime) {
-                    completeTimedAction(actionType);
-                } else {
-                    setTimeout(checkProgress, 1000); // Každou sekundu
-                }
-                
-                // Překresli mapu kvůli progress baru KAŽDOU SEKUNDU
-                if (state.activeTab === 'map' && document.getElementById('mapContainer')) {
-                    const modal = document.getElementById('modal');
-                    if (!modal?.classList.contains('show')) {
-                        renderWorldMap();
-                    }
-                }
-            };
-            
-            // Spusť kontrolu na pozadí
-            setTimeout(checkProgress, 1000);
-            
+            const action = state.currentAction;
+            if (!action || action.type !== actionType) return;
+            watchTimedAction(action);
+
             // Překresli mapu aby se zobrazil progress bar
             renderWorldMap();
             
@@ -35170,7 +35186,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             
             // Update progress bar v modalu
             const updateModalProgress = () => {
-                if (!state.currentAction || state.currentAction.type !== actionType) return;
+                if (state.currentAction !== action) return;
                 
                 const now = Date.now();
                 const elapsed = now - state.currentAction.startTime;
@@ -35211,7 +35227,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             const secs = remaining % 60;
             
             showModal(icons[actionType] + ' ' + names[actionType], `
-                <div style="text-align: center;">
+                <div data-timed-progress style="text-align: center;">
                     <div style="font-size: 4rem; margin-bottom: 1rem;">${icons[actionType]}</div>
                     <p style="margin-bottom: 1rem;">Probíhá ${names[actionType].toLowerCase()}...</p>
                     
@@ -35251,6 +35267,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         }
         
         function confirmCancelTimedAction() {
+            clearTimeout(timedActionTimer);
+            pendingTimedAction = null;
             state.currentAction = null;
             closeModal();
             notifyWarning('Akce zrušena');
@@ -35258,6 +35276,22 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         }
         
         function completeTimedAction(actionType) {
+            const action = state.currentAction;
+            if (!action || action.type !== actionType || Date.now() < action.endTime) return;
+
+            // Výsledek, denní limit i odměnu vyřídíme společně až na volné obrazovce.
+            // Do té doby zůstává akce v uložené hře, i když hráč zavře aplikaci.
+            if (timedActionBlocked()) {
+                pendingTimedAction = action;
+                watchTimedAction(action, 750);
+                return;
+            }
+            if (pendingTimedAction === action) {
+                pendingTimedAction = null;
+                watchTimedAction(action, 400);
+                return;
+            }
+            clearTimeout(timedActionTimer);
             const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍', gather: '🧺', alchemy: '⚗️' };
             const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum', gather: 'Sbírání', alchemy: 'Alchymie' };
             
@@ -45532,6 +45566,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         
         // Modal pro výběr prvního osadníka
         function showFirstSettlerModal() {
+            if (!state.settlement?.firstVisit || state.settlement.settlers?.length) return;
             let html = '<div style="text-align: center; margin-bottom: 1.5rem;">';
             html += '<div style="font-size: 4rem; margin-bottom: 0.5rem;">🏘️</div>';
             html += '<h3 style="margin: 0; color: var(--toxic-green);">Vítej ve své osadě!</h3>';
@@ -45559,6 +45594,10 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         }
         
         function selectFirstSettler(typeId) {
+            if (!state.settlement?.firstVisit || state.settlement.settlers?.length) {
+                if (document.querySelector('#modal.show [onclick^="selectFirstSettler"]')) closeModal();
+                return;
+            }
             const type = SETTLER_TYPES.find(t => t.id === typeId);
             if (!type) return;
             
@@ -48608,6 +48647,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
             
             // Kontrola zda už neprobíhá jiná akce
+            if (finishDueActionFirst()) return;
             if (state.currentAction && state.currentAction.endTime > Date.now()) {
                 const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍', gather: '🧺', alchemy: '⚗️' };
                 const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum', gather: 'Sbírání', alchemy: 'Alchymie' };
@@ -49389,6 +49429,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
             
             // Kontrola zda neprobíhá akce (lov, těžba, rybaření, průzkum...)
+            if (finishDueActionFirst()) return;
             if (state.currentAction && state.currentAction.endTime > Date.now()) {
                 notifyWarning('Akce probíhá!', 'Nejdříve dokonči nebo zruš ' + getActionName(state.currentAction.type) + '!');
                 return;
@@ -50233,6 +50274,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
             
             // Kontrola zda neprobíhá akce (lov, těžba, rybaření...)
+            if (finishDueActionFirst()) return;
             if (state.currentAction && state.currentAction.endTime > Date.now()) {
                 notifyWarning('Akce probíhá!', 'Nejdříve dokonči nebo zruš ' + getActionName(state.currentAction.type) + '!');
                 return;
@@ -50337,6 +50379,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         
         function confirmTravel(targetLocationId) {
             // Kontrola zda neprobíhá akce (lov, těžba, rybaření, průzkum...)
+            if (finishDueActionFirst()) return;
             if (state.currentAction && state.currentAction.endTime > Date.now()) {
                 notifyWarning('Akce probíhá!', 'Nejdříve dokonči nebo zruš ' + getActionName(state.currentAction.type) + '!');
                 return;
@@ -59579,6 +59622,8 @@ const fieldArt=(()=>{
                     .sort((a, b) => b.count - a.count)
                     .map(s => `${s.icon} ${s.count > 1 ? s.count + '× ' : ''}${s.name}`);
                 
+                // Souhrn se otevírá až po animaci. Pokryj i sběr, který doběhne v této mezeře.
+                if (state.currentAction) pendingTimedAction = state.currentAction;
                 // Zobraz souhrn modálu
                 setTimeout(() => {
                     showModal('🎮 Průzkum trosek dokončen', `
@@ -111985,6 +112030,7 @@ body.pa-theme #paOverlay{display:block}
                     
                     // === MIGRACE - doplnění chybějících vlastností ===
                     migrateState();
+                    resumeCurrentAction();
                     
                     // Sync equipped → inventory reference
                     if (typeof syncEquippedReferences === 'function') syncEquippedReferences();
@@ -119110,38 +119156,6 @@ body.pa-theme #paOverlay{display:block}
                     }
                 }
                 
-                // Restore timed action if it was in progress (hunt, mine, fish, explore)
-                if (state.currentAction && state.currentAction.endTime) {
-                    const now = Date.now();
-                    if (now >= state.currentAction.endTime) {
-                        // Akce dokončena během offline - spusť výsledek
-                        const actionType = state.currentAction.type;
-                        const icons = { hunt: '🏹', mine: '⛏️', fish: '🎣', explore: '🔍' };
-                        const names = { hunt: 'Lov', mine: 'Těžba', fish: 'Rybolov', explore: 'Průzkum' };
-                        console.log(`✓ ${names[actionType]} dokončen během offline`);
-                        
-                        // Dokončit akci po načtení
-                        setTimeout(() => {
-                            state.currentAction = null;
-                            if (actionType === 'hunt') executeHunting();
-                            else if (actionType === 'mine') executeMining();
-                            else if (actionType === 'fish') executeFishing();
-                            else if (actionType === 'explore') executeExploring();
-                        }, 500);
-                    } else {
-                        // Stále probíhá - obnov progress tiše (bez modalu)
-                        const remaining = Math.ceil((state.currentAction.endTime - now) / 1000);
-                        console.log(`⏳ Akce pokračuje... ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} zbývá`);
-                        
-                        // Spusť progress na pozadí bez modalu
-                        setTimeout(() => {
-                            const actionType = state.currentAction.type;
-                            const totalMinutes = Math.ceil(state.currentAction.duration / 60000);
-                            showActionProgress(actionType, totalMinutes, true); // true = isResumed
-                        }, 100);
-                    }
-                }
-                
                 // Restore travel if in progress (state.world)
                 if (state.world && state.world.traveling && state.world.travelStart && state.world.travelTo) {
                     const now = Date.now();
@@ -119371,7 +119385,7 @@ body.pa-theme #paOverlay{display:block}
                 // [FIX] Patch custom ikon v inventáři po načtení z Firebase
                 if (typeof patchCustomIcons === 'function') patchCustomIcons();
                 
-                // Obnov probíhající akci (lov, průzkum, těžba...)
+                // Jediné obnovení probíhající akce po automatickém načtení
                 resumeCurrentAction();
                 
                 // === KONTROLA REÁLNÉHO ČASU ===
@@ -122176,7 +122190,7 @@ body.pa-theme #paOverlay{display:block}
                     console.log('☁️ Přeskakuji auto-load - probíhá cestování');
                     return;
                 }
-                if (state.currentAction && state.currentAction.endTime > Date.now()) {
+                if (state.currentAction?.endTime) {
                     console.log('☁️ Přeskakuji auto-load - probíhá akce');
                     return;
                 }
@@ -122267,6 +122281,7 @@ body.pa-theme #paOverlay{display:block}
                     
                     // Spusť migraci pro doplnění chybějících vlastností
                     if (typeof migrateState === 'function') migrateState();
+                    resumeCurrentAction();
                     
                     // Sync equipped → inventory reference
                     syncEquippedReferences();
@@ -138188,23 +138203,32 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                     
                     // 👥 Uprchlíci přijati → nový osadník
                     if (v.type === 'crisis_settler' && !v.processed) {
-                        // Přidej osadníka do hráčovy osady
-                        if (state.settlement) {
-                            if (!state.settlement.settlers) state.settlement.settlers = [];
-                            const newSettler = {
-                                type: v.settlerType,
-                                name: v.settlerName,
-                                hp: 100,
-                                maxHp: 100,
-                                morale: 60
-                            };
-                            state.settlement.settlers.push(newSettler);
-                            addLog(`👥 ${v.settlerName} (${v.settlerTypeName} ${v.settlerIcon}) dorazil jako uprchlík!`, '🏘️');
-                            saveGame();
+                        const town = state.settlement;
+                        if (!town) return;
+                        const arrival = v.eventKey && v.activatedAt ? v.eventKey + '_' + v.activatedAt : k;
+                        const receipt = 'settler_' + arrival;
+                        if (!processedRewards.has(receipt)) {
+                            processedRewards.add(receipt);
+                            if (!town.settlers) town.settlers = [];
+                            // Stejné oznámení může přijít opakovaně před potvrzením nebo po obnovení hry.
+                            if (!town.settlers.some(person => person?.arrival === arrival)) {
+                                if (settlementHasRoom()) {
+                                    town.settlers.push({
+                                        type: v.settlerType, name: v.settlerName, hp: 100,
+                                        maxHp: 100, morale: 60, arrival
+                                    });
+                                    addLog(`👥 ${v.settlerName} (${v.settlerTypeName} ${v.settlerIcon}) dorazil jako uprchlík!`, '🏘️');
+                                    saveGame(true);
+                                    notifySuccess('👥 Nový osadník!', v.message);
+                                } else {
+                                    const info = 'Uprchlík se nepřidal. Obyvatelé ' + town.settlers.length + '/' + getSettlerCap() + '.';
+                                    addLog(info, '🏘️');
+                                    notifyWarning('Osada je plná', info);
+                                }
+                            }
                         }
-                        notifySuccess('👥 Nový osadník!', v.message);
                         if (v.eventKey && v.activatedAt) { try { firebaseDB.ref(`politics/crisisClaimed/${_notifSafeName}/${v.eventKey}_${v.activatedAt}`).set(true).catch(function(e){}); } catch(_){} }
-                        firebaseDB.ref('notifications/' + myName + '/' + k).remove().catch(function(e){});
+                        snap.ref.child(k).remove().catch(function(e){});
                     }
                     
                     // 🚫 Karma loss - uprchlíci odmítnuti

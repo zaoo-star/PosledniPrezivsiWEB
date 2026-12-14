@@ -50,6 +50,8 @@ Kontrola průzkumu na pěti velikostech displeje včetně orientace naležato
 python tools/testbot/testbot.py --only odolnost,vyprava-320,vyprava-360,vyprava-390,vyprava-430,vyprava-844
 ```
 
+Scénář `sber-boj` ověří dokončení sběru při boji, návrat do průzkumu, okno s kořistí a následné připsání surovin. `sber-obnova` ověří stejný denní limit po načtení hry. `osada-limit` místně simuluje opakované doručení zprávy o uprchlíkovi a kontroluje i starší osadu s osmi lidmi na první úrovni.
+
 Scénář `taktika` kontroluje cenu akcí, značku pro družinu, oslabení a kryt z různých směrů.
 
 Scénář `odolnost` ověřuje životy nepřátel, ochranu bossů před úpravou obtížnosti a odpočet cesty. Scénáře `vyprava` projdou od volby cíle na radaru přes první bednu až po návrat z boje bez vítězství. Zkoušejí také podržení prstu, pohyb kolem překážek a varování před vstupem do ohně.
