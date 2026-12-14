@@ -193,7 +193,7 @@
     }
     const types=Object.keys(roster);
     for(const key of types)group.add(new Option(key,key));
-    let clock=0,mode='walk',last=0,t0=0,spin=false,stopped=false,dir=1.36,hand=null;
+    let clock=0,mode=new URLSearchParams(location.search).has('zivot')?'life':'walk',last=0,t0=0,spin=false,stopped=false,dir=1.36,hand=null;
     let subject,kit,m,ready=false,dirty=true;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     function choose(key,pos){
@@ -207,14 +207,22 @@
         info.hidden=false;
         info.textContent='Model se nepodařilo načíst. Zkontroluj připojení nebo otevři atlas v aktuálním prohlížeči.';
     }
+    let caption,activities;
+    const activityNames={walk:'Pohyb',rest:'Odpočinek',work:'Práce',search:'Hledání',scan:'Rozhlížení',chat:'Rozhovor',sniff:'Větření',alert:'Ve střehu'};
     async function change(){
         const [id,title,extra]=roster[group.value][actor.selectedIndex];
         $('#title').textContent=title;
-        $('#type').textContent=detail?(personal?'Aktuální výstroj':group.value):
+        $('#type').textContent=caption=detail?(personal?'Aktuální výstroj':group.value):
             group.value+' · '+(actor.selectedIndex+1)+' / '+actor.length;
         const who=subject={};
         kit=extra&&typeof extra==='object'?extra:null;
         m=kit?{name:id}:extra?{name:extra}:PPTvorove.model(id);
+        const special=['had','ryba','cerv','dron','vran','netopyr'].includes(m.name);
+        $('[data-step=life]').hidden=!!kit||special;
+        if(mode==='life'&&(kit||special))action('walk');
+        activities=['stroj','vez','pavouk'].includes(m.name)?['scan','alert']:
+            ['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra'].includes(m.name)?['sniff','scan','walk','rest']:
+            group.value==='Bučovice'?['work','chat','search','scan','rest']:['search','scan','rest','walk'];
         const verb=({vran:'Let',netopyr:'Let',dron:'Let',had:'Plazení',ryba:'Plavání',cerv:'Pohyb',vez:'Hlídka',zaba:'Skok'})[m.name]||'Chůze';
         $('footer span').textContent=verb;
         info.hidden=false;info.textContent='Načítám model…';
@@ -250,6 +258,7 @@
     }
     function action(v){
         mode=v;t0=clock;dirty=true;
+        if(caption)$('#type').textContent=caption;
         modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.step===v)));
         pause(false);
     }
@@ -286,6 +295,12 @@
         shadow.addColorStop(0,'#080504ed');shadow.addColorStop(1,'#10080300');
         g.fillStyle=shadow;g.fillRect(-1,-1,2,2);g.restore();
         const t=clock-t0,step={};
+        if(mode==='life'){
+            const act=activities[Math.floor(t/2630)%activities.length];
+            if(act==='walk')step.walk=t/810;else step.activity=act;
+            const label=group.value+' · '+activityNames[act];
+            if($('#type').textContent!==label)$('#type').textContent=label;
+        }
         if(mode==='walk')step.walk=t/810;
         if(mode==='hit'||mode==='attack'){
             step.guard=true;

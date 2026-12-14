@@ -280,6 +280,7 @@ window.PPOkoli=(()=>{
                 const status=document.querySelector('#cv2.les-fighting .cv2-state strong');
                 if(status)status.textContent=ammoText();
                 const result=D.impact(E,check.field,check.o,check.pattern,check.u);
+                PPLes.sound(E,check.o,true);
                 const fallen=o.wall&&check.field.targets.every(a=>a.wall?.house!==o.wall.house||a.gone);
                 ve2Hint(o.floor&&!check.pattern?'Zásah země':o.box?'Kořist zničena':E.les.damage.marks.some(m=>same(m,o))?'Kráter • uvnitř máš o 20 % vyšší obranu':o.wall?(fallen?'Dům se zřítil • sutinami projdeš':o.gone?'Ve zdi je průchod':'Zeď praskla • ještě jeden zásah'):
                     (result?'Zničeno':'Poškozeno')+' • '+D.name(o));

@@ -47,6 +47,8 @@ window.PPUlice=(()=>{
             p.damage=m.damage.hits[key(p)]||0;
             p.gone=p.damage>=hp(p);
         }
+        m.fireTiles=new Map();
+        for(const p of m.objects)if(m.damage.fires[key(p)]>Date.now())m.fireTiles.set(p,m.damage.fires[key(p)]);
         if(changed(m))rebuild(m);
     }
     function cancel(m){
@@ -177,7 +179,10 @@ window.PPUlice=(()=>{
             if(q.route){flee(m,q);continue;}
             const size=q.tiles.length>1?1.4:.85;
             m.sim?.prop({i:kind(q),x:q.x,y:q.y,s:size},!q.gone,!!wave);
-            if(wave)data.fires[key(q)]=Date.now()+17000;
+            if(wave){
+                data.fires[key(q)]=Date.now()+17000;
+                m.fireTiles.set(q,data.fires[key(q)]);
+            }
         }
         if(wave){
             for(const w of wave.pattern.waves){
@@ -192,6 +197,7 @@ window.PPUlice=(()=>{
             m.sim?.impulse(...PPFyzika.worldPos(at.x,at.y),1.6,1.3);
         }
         if(wave||p?.gone)rebuild(m);
+        PPRutina.alarm(m,at);
         state.cityDamage=data;
         saveGame(true);
         m.note(wave?'Výbuch • okolí je poškozené':!p?'Zásah':p.route?'Postava prchla z ulic':

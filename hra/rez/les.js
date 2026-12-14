@@ -347,7 +347,7 @@ window.PPLes = (() => {
             const q=near(o).find(p=>pos(p).x===2*b.x-a.x&&pos(p).y===2*b.y-a.y);
             if(!q||solid(q)||(!reachable.has(id(q))&&id(q)!==o.origin)||inner(q)||pit(q)||eq(home,q)||(initial.has(id(q))&&id(q)!==o.origin)||
                 gates.some(g=>dist(g,q)<=1)||houses.some(h=>dist(h.door,q)<=1)||
-                E.enemies.some(e=>e.alive&&eq(e.cell,q))||patrols.some(c=>c.some(p=>eq(p,q)))||
+                E.enemies.some(e=>e.alive&&(eq(e.cell,q)||e.move&&eq(e.move.from,q)))||patrols.some(c=>c.some(p=>eq(p,q)))||
                 E.lootItems.some(a=>!a.collected&&eq(a.cell,q))||props.some(p=>p!==o.p&&eq(p.cell,q)))return;
             // Původní místo musí být po přesunu přístupné a žádná dříve dostupná část se neodřízne.
             blocked.delete(id(o));
@@ -470,8 +470,19 @@ window.PPLes = (() => {
             new Set(props.filter(p=>typeof p.i==='string').map(p=>p.i)).forEach(load);
             _cv2Img('nalez0');
         }
+        let minds;
+        function world(){
+            return minds??=PPHlidky.create({id,dist,near,pos,facing,clear,solid,lane,inner,pit,objects,gates,houses,home,damage},seed);
+        }
+        function sound(E,p,loud){
+            world().signal(p,loud);
+            session(E.les).next=0;
+        }
+        function progress(e,t){
+            return e.move?clamp((t-e.move.t)/(e.move.duration||620),0,1):1;
+        }
         function session(key) {
-            if(!sessions.has(key))sessions.set(key,{cx:448,cy:425,z:1,auto:true,roofs:houses.map(()=>1),next:performance.now()+2400});
+            if(!sessions.has(key))sessions.set(key,{cx:448,cy:425,z:1,auto:true,roofs:houses.map(()=>1),next:0});
             return sessions.get(key);
         }
         function aim(E,e) {
@@ -637,7 +648,7 @@ window.PPLes = (() => {
             Array.from({length:rows},(_,y)=>pos(at(31-Math.round(Math.sin(y*.18)*3),y)))
         ];
         function route(E,goal,loot,foe) {
-            return path(session(E.les).walk?.to||E.ve2.hero,goal,p=>solid(p)||E.enemies.some(e=>e.alive&&eq(p,e.cell)),foe||loot?1:0);
+            return path(session(E.les).walk?.to||E.ve2.hero,goal,p=>solid(p)||E.enemies.some(e=>e.alive&&(eq(p,e.cell)||e.move&&eq(p,e.move.from))),foe||loot?1:0);
         }
         function go(E,goal,loot,foe) {
             const s=session(E.les),v=E.ve2;
@@ -692,7 +703,7 @@ window.PPLes = (() => {
             if(push)button('Odsunout',()=>{
                 const to=destination(E,o);
                 if(!to)return ve2Hint('Tudy to nejde • zkus jinou stranu');
-                relocate(o,to,true);s.radar=null;ve2Hint('Kryt odsunutý • původní pole je volné');
+                relocate(o,to,true);sound(E,to);s.radar=null;ve2Hint('Kryt odsunutý • původní pole je volné');
             },!destination(E,o));
             if(far&&(hot||!risky))button('Přijít blíž',()=>{
                 const steps=path(v.hero,q,p=>solid(p)||E.enemies.some(e=>e.alive&&dist(e.cell,p)<=2),1);
@@ -727,6 +738,7 @@ window.PPLes = (() => {
             });
             else if(!risky)button(o.p.chipped?'Dokončit':'Rozebrat',()=>{
                 if(o.gone)return;
+                sound(E,q);
                 if(scenery(E).breakAt(o,false))ve2Hint('Překážka odstraněna');
                 else work(E,s,q);
             });
@@ -827,15 +839,10 @@ window.PPLes = (() => {
                 }
                 step(E,s,Math.max(w.t+w.duration,t-45),w.end);
             }
-            if(!s.walk&&!s.aim&&!s.free&&t>s.next&&E.running&&!v.busy){
-                s.next=t+2350;
-                for(const [i,e] of E.enemies.entries()){
-                    if(!e.alive)continue;
-                    const j=(e.patrol+1)%patrols[i].length,p=patrols[i][j];
-                    if(dist(v.hero,p)<=2||E.enemies.some(a=>a.alive&&a!==e&&eq(a.cell,p)))continue;
-                    e.move={from:e.cell,t,was:e.facing};e.facing=facing(pos(e.cell),pos(p),e.facing);e.cell=p;e.patrol=j;
-                }
-                window.PPHlasy?.patrol(E,s.G);
+            if(!s.aim&&!s.shot&&t>=s.next&&E.running&&!v.busy&&!document.hidden){
+                const life=world();
+                life.tick(E,s,t);
+                window.PPHlasy?.patrol(E,s.G,life.activity);
             }
         }
         function aiPath(cs,x,y,u,v){
@@ -843,6 +850,7 @@ window.PPLes = (() => {
             return path(at(x,y),at(u,v),p=>!cs.terrain[p.y]?.[p.x]||cs.terrain[p.y][p.x].blocked||busy.some(o=>eq(p,o)),1)||[];
         }
         function fight(cs,E){
+            world().reset(E);
             const s=session(E.les);
             const foes=[E._pendingEnemy,...(E._pendingGroup||[])];
             const away=E.enemies.filter(e=>e.alive&&!foes.includes(e));
@@ -936,7 +944,7 @@ window.PPLes = (() => {
             } else {
                 v.hero=v.trail.find(p=>E.enemies.every(e=>!e.alive||dist(p,e.cell)>2))||home;
             }
-            s.cooldown=E._wonEncounter?0:1;s.auto=true;s.units=null;s.next=performance.now()+2200;
+            s.cooldown=E._wonEncounter?0:1;s.auto=true;s.units=null;s.next=0;
         }
         function cover(cs,p,foe) {
             // Při těsném střetu chrání překážka přímo u boku obou postav.
@@ -993,7 +1001,9 @@ window.PPLes = (() => {
                     const objs=[...E.enemies.filter(e=>e.alive),...E.lootItems.filter(o=>!o.collected)];
                     for(const o of objs){
                         if(o.kind==='Skříň'&&s.roofs[houses.findIndex(h=>h.inside(o.cell))]>.5)continue;
-                        const c=G.center(o.cell.x,o.cell.y);
+                        const f=progress(o,performance.now());
+                        const a=f<1?mix(pos(o.move.from),pos(o.cell),f):pos(o.cell);
+                        const c=G.point(a.x,a.y);
                         if(Math.abs(p.x-c.x)<Math.max(17,24*G.z)&&p.y>=c.y-(o.enemyId||o.kind==='Skříň'?73:53)*G.z&&p.y<c.y+10*G.z)return o.cell;
                     }
                     for(const h of houses){
@@ -1016,6 +1026,8 @@ window.PPLes = (() => {
                 if(points.size>1){drag=cv.skipTap=true;return;}
                 if(E){
                     // Kamera může při dlouhém dotyku ještě dojíždět za postavou.
+                    const at=pick(p);
+                    s.touchActor=E.enemies.find(a=>a.alive&&a.cell===at);
                     pressView=s.G;
                     pressTime=e.timeStamp;
                     timer=setTimeout(()=>hold(p),holdMs);
@@ -1043,7 +1055,7 @@ window.PPLes = (() => {
                 const prev=points.get(e.pointerId);if(!prev||!s.G)return;
                 const p=local(e);
                 if(!drag&&Math.hypot(p.x-origin.x,p.y-origin.y)<8)return;
-                clearTimeout(timer);drag=cv.skipTap=true;
+                clearTimeout(timer);s.touchActor=null;drag=cv.skipTap=true;
                 if(points.size>1){
                     const q=[...points.values()].find(a=>a!==prev);
                     zoom(Math.hypot(p.x-q.x,p.y-q.y)/Math.max(6,Math.hypot(prev.x-q.x,prev.y-q.y)),at((p.x+q.x)/2,(p.y+q.y)/2));
@@ -1054,13 +1066,14 @@ window.PPLes = (() => {
             };
             cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{
                 if(!points.delete(e.pointerId))return;
+                const held=s.touchActor;s.touchActor=null;
                 clearTimeout(timer);
                 if(e.type==='pointerup'&&e.timeStamp-pressTime>=holdMs){
                     if(cs)inspect();else if(E)hold(origin);
                 }
                 if(e.type!=='pointerup'||drag||!E||E!==window._explore3D)return;
                 if(document.getElementById('ve2over')?.dataset.k)return ve2ClosePanel();
-                const screen=local(e),p=pick(screen);if(p)interact(E,p,screen);else ve2Hint('Drž se cesty • mapa je vpravo nahoře');
+                const screen=local(e),p=held?.alive?held.cell:pick(screen);if(p)interact(E,p,screen);else ve2Hint('Drž se cesty • mapa je vpravo nahoře');
             };
             cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0012),local(e));};
             const focus=document.createElement('button');
@@ -1217,7 +1230,7 @@ window.PPLes = (() => {
             const patrol=cs?cs.les.away:E.enemies;
             const actors=cs?cs.units.filter(u=>u.alive).map(pos):[hero];
             for(const e of patrol)if(e.alive!==false){
-                const k=e.move?clamp((now-e.move.t)/620,0,1):1;
+                const k=progress(e,now);
                 actors.push(k===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),k));
             }
             const people=actors.length;
@@ -1366,14 +1379,14 @@ window.PPLes = (() => {
             }
             for(const e of patrol){
                 if(e.alive===false)continue;
-                const f=e.move?clamp((now-e.move.t)/620,0,1):1;
+                const f=progress(e,now);
                 const a=f===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),f);
                 const x=a.x,y=a.y+(pit(e.cell)?5*f:0)+(f<1&&pit(e.move.from)?5*(1-f):0);
                 figures.push({x,y,who:e,paint:()=>{
                     PPPatina.shadow(g,x,y,60);
                     dot(g,x,y,23,9,'#280f09a6','#f46446',1.8);
                     g.save();g.translate(x,y);
-                    if(!PPTvorove.patrol(g,e,f,68,now)){
+                    if(!PPTvorove.patrol(g,e,f,68,now,cs?null:minds?.activity(e))){
                         if(f<1&&pos(e.move.from).x>x)g.scale(-1,1);
                         image(g,_cv2Img('enemy_'+e.enemyId),0,3-Math.abs(Math.sin(f*12))*3,57);
                     }
@@ -1465,8 +1478,8 @@ window.PPLes = (() => {
                 g.stroke();
             }
             const marks=[];
-            function marker(p,c,r,style){
-                const a=point(p);marks.push({p,a});
+            function marker(p,c,r,style,a=point(p)){
+                marks.push({p,a});
                 g.save();g.translate(a.x,a.y);g.fillStyle=c;g.strokeStyle='#13100d';g.lineWidth=2;
                 if(style){
                     if(style==='loot')g.rotate(Math.PI/4);
@@ -1477,7 +1490,10 @@ window.PPLes = (() => {
             }
             for(const g of gates)marker(g,'#b3ff6f',big?9:11,'exit');
             for(const item of E.lootItems)if(!item.collected)marker(item.cell,'#ffc156',big?6:8,'loot');
-            for(const foe of E.enemies)if(foe.alive)marker(foe.cell,'#ff553a',big?8:10);
+            for(const foe of E.enemies)if(foe.alive){
+                const end=point(foe.cell),f=progress(foe,performance.now());
+                marker(foe.cell,'#ff553a',big?8:10,null,f<1?mix(point(foe.move.from),end,f):end);
+            }
             const here=point(E.ve2.hero);
             dot(g,here.x,here.y,big?13:18,big?13:18,'#22241cb0','#bced6d',big?2:4);
             marker(E.ve2.hero,'white',big?8:10);
@@ -1505,11 +1521,11 @@ window.PPLes = (() => {
             if(!s.aim||s.aim.prop)PPOkoli.overlay(g,G,E,t,false,s.free);
             PPSkody.draw(g,G,E,t);
             radar(E,document.getElementById('ve2mini'));
-            const moving=s.walk||s.shot||s.roofs.some(x=>x>0&&x<1)||E.enemies.some(e=>e.move&&t-e.move.t<670);
+            const moving=s.walk||s.shot||s.roofs.some(x=>x>0&&x<1)||E.enemies.some(e=>e.move&&t-e.move.t<(e.move.duration||620)+50);
             if(moving)ve2Kick(90);
             else if(!s.timer)s.timer=setTimeout(()=>{
                 s.timer=null;
-                if(window._explore3D===E&&E.running&&!E.inCombat&&!s.aim&&!s.free)ve2Kick();
+                if(window._explore3D===E&&E.running&&!E.inCombat&&!s.aim)ve2Kick();
             },Math.max(120,Math.min(2300,s.next-t+30)));
         }
         function bind(E,cv){
@@ -1530,7 +1546,7 @@ window.PPLes = (() => {
             return a&&{x:a.x,y:a.y,z:session(E.les).G.z};
         }
 
-        return {point,init,scenery,reapply,restore,bind,aim,cancel,draw,exit,radar,fight,finish,group,bindFight,board,cover,aiPath};
+        return {point,init,scenery,sound,reapply,restore,bind,aim,cancel,draw,exit,radar,fight,finish,group,bindFight,board,cover,aiPath};
     }
     // Uložený boj obsahuje pouze identifikátor lokace a herní data.
     // Vykreslování a geometrii po obnovení získáme znovu ze stejného základu.
@@ -1624,7 +1640,7 @@ window.PPLes = (() => {
                 w.range==='long'||/sniper|gauss/.test(w.id)?9:
                 /shell|fuel/.test(w.ammoType)?4:/9mm|arrow/.test(w.ammoType)?6:7;
     const api={dist,reach,ready,actor,fight,terrain,opening,resume,art:{load,player,turn,facing,ruin,action}};
-    for(const action of ['init','bind','aim','cancel','draw','group','exit','point','radar','finish','bindFight','board','aiPath','cover','scenery']){
+    for(const action of ['init','bind','aim','cancel','draw','group','exit','point','radar','finish','bindFight','board','aiPath','cover','scenery','sound']){
         api[action]=(owner,...args)=>forState(owner)[action](owner,...args);
     }
     return api;

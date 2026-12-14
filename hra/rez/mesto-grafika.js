@@ -508,7 +508,8 @@ window.PPMestoArt=(()=>{
             }
         }
         // Postava hráče i oslovený člověk zůstávají čitelní pod stromy.
-        const foreground=items.filter(o=>o===hero||(o===m.target||m.mode==='aim')&&o.route);
+        const caller=m.call?.until>now&&!state.settings?.disableExploreSpeech?m.call.p:null;
+        const foreground=items.filter(o=>o===hero||(o===m.target||o===caller||m.mode==='aim')&&o.route);
         const hidden=new Set();
         for(const p of items){
             const {art,x,y,size:s}=p;
@@ -605,7 +606,6 @@ window.PPMestoArt=(()=>{
         border.addColorStop(0,'#00000000');border.addColorStop(1,'#0e060985');
         g.fillStyle=border;g.fillRect(0,0,w,h);
         const used=[];
-        const caller=m.call?.until>now?m.call.p:null;
         const priority=o=>o.p===m.target?-10000:o.p===caller?-1000:(o.person?0:80)+Math.hypot(o.p.x-hero.x,o.p.y-hero.y);
         labels.sort((a,b)=>priority(a)-priority(b));
         g.font='500 13px "PA Oswald",sans-serif';g.textAlign='center';g.textBaseline='middle';

@@ -110,7 +110,7 @@ window.PPTela=(()=>{
         const group=pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
-            s.src=new URL('modely-'+group+'.js?v=krok1',base);
+            s.src=new URL('modely-'+group+'.js?v='+(group==='hrdina'?'krok1':'zivot1'),base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -183,7 +183,7 @@ window.PPTela=(()=>{
     }
     const attacks=[[0,13],[.23,14],[.46,15],[.69,16],[1,13]];
     const aim=[[0,13],[.24,17],[.68,17],[1,13]];
-    function pose(id,step,s,now,player){
+    function pose(id,step,s,now,player,frames){
         const {walk,guard,hit,attack,defend,ranged,aiming,fall,look}=step;
         const rest=defend&&player?22:guard?13:0;
         const quiet=reduced.matches;
@@ -202,6 +202,16 @@ window.PPTela=(()=>{
             if(id==='chodec')cycle+=.052*Math.sin(cycle*tau);
             const f=(cycle-Math.floor(cycle))*12,i=Math.floor(f);
             pair=[1+i,1+(i+1)%12,f-i];
+        }else if(!player&&!guard&&frames>=28&&step.activity){
+            const pulse=speed=>.5-.5*Math.cos(idle*speed);
+            switch(step.activity){
+            case 'search':pair=[20,21,pulse(2.4)];break;
+            case 'sniff':pair=[20,21,pulse(4.5)];break;
+            case 'work':pair=[22,23,ease(pulse(4.2))];break;
+            case 'chat':pair=[0,24,pulse(3.2)];break;
+            case 'rest':pair=[0,25,.76+.19*pulse(1.7)];break;
+            default:pair=[26,27,pulse(step.activity==='alert'?3.4:1.55)];
+            }
         }else{
             const breathing=.5-.5*Math.cos(idle*(2.18+.31*Math.sin(s.seed)));
             const lookAround=look?.75:Math.max(0,1-Math.abs(idle%9.8-7)*.99);
@@ -285,7 +295,7 @@ window.PPTela=(()=>{
             const target=angle(dir);
             const delta=Math.atan2(Math.sin(target-s.yaw),Math.cos(target-s.yaw));
             const mode=step.fall!=null?'fall':step.hit<1?'hit':step.attack<1?'attack':step.aiming?'aim':
-                step.walk!=null?'walk':step.defend?'defend':step.guard?'guard':'rest';
+                step.walk!=null?'walk':step.defend?'defend':step.guard?'guard':step.activity||'idle';
             const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
                 ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
             const skin=id+(kit?.signature||'')+(model.color||'');
@@ -293,7 +303,7 @@ window.PPTela=(()=>{
             const interval=detail?15:(move||s.until>s.stamp)?(eco()?46:24):(eco()?210:94);
             if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||detail&&Math.abs(delta)>.0001){
                 s.yaw=dt>600||reduced.matches||detail?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
-                const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit);
+                const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit,body.frames);
                 if(s.skin!==skin||dt>350||dt<0||reduced.matches){
                     s.parts=[{},{},{}];s.until=0;
                 }

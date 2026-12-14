@@ -332,6 +332,54 @@ def portrait_details():
         cord(head,[(-.018,-.193,.018),(0,-.201,.031),(.018,-.193,.018)],.004,iron)
 
 
+def leisure(i):
+    """Činnost mimo boj. Jednotlivé postoje spojuje časová osa v tela.js."""
+    if human:
+        # Práce v předklonu a prohledávání země. Chodidla zůstávají na místě.
+        if i in (20,21,22,23,25):
+            dip,lean,reach,elbow={
+                20:(.19,.51,-.89,-.59),21:(.35,.76,-.77,-.31),
+                22:(.06,.22,-.92,-1.34),23:(.11,.42,-1.19,-.25),
+                25:(.08,.31,-.42,-.75)
+            }[i]
+            trunk.location.z-=dip
+            trunk.location.y+=dip*.36
+            trunk.rotation_euler=(lean,0,.12 if i in (21,23) else -.08)
+            head.rotation_euler=(.26 if i==25 else .13,0,.13 if i==20 else -.12)
+            for side,hip,shin,foot,arm,fore in rig:
+                a=hip.location.copy()+Vector((0,dip*.36,-dip))
+                v=foot.location-a
+                normal=Vector((side*.29,-1,0))
+                mid=a+v*.5+(normal-normal.project(v)).normalized()*math.sqrt(max(.0002,.42**2-v.length_squared*.25))
+                hip.location=a;hip.rotation_euler=aim(a,mid)
+                shin.location=mid;shin.rotation_euler=aim(mid,foot.location)
+                arm.rotation_euler=(reach if side>0 else -.72,-side*.22,-side*.19)
+                fore.rotation_euler=(elbow if side>0 else -.58,0,-side*.16)
+        if i==24:
+            trunk.rotation_euler.z=-.2
+            head.rotation_euler=(.12,0,.24)
+            rig[0][4].rotation_euler=(-.74,.53,.27)
+            rig[0][5].rotation_euler=(-1.51,-.26,-.32)
+        if i>=26:
+            side=1 if i==26 else -1
+            head.rotation_euler=(-.18,0,.76*side)
+            trunk.rotation_euler.z=.24*side
+    elif druh in ('vez','stroj','pavouk'):
+        skull.rotation_euler=(.23 if i in (20,21,25) else -.04,0,(1 if i%2 else -1)*(.89 if i>=26 else .22))
+    elif druh in ('pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra'):
+        if i in (20,21,25):
+            # Čenich k zemi, pak mírně do strany. Otočení trupu kolem ramen.
+            low=druh in ('krysa','zaba')
+            body.rotation_euler.x=.12 if low else .34
+            skull.location.z=.017 if low else -.06 if i==21 else .027
+            skull.rotation_euler=(.14 if low else .49,0,.23 if i==21 else -.22)
+            jaw.rotation_euler.x=.24 if i==20 else .03
+        elif i>=26:
+            skull.rotation_euler=(-.18,0,.68 if i==26 else -.68)
+    elif druh in ('had','ryba'):
+        skull.rotation_euler.z=.37 if i%2 else -.37
+
+
 def render(update):
     if realtime:
         sys.path.insert(0,str(folder))
@@ -340,6 +388,10 @@ def render(update):
         frames=[]
         for i in range(20):
             update(i)
+            frames.append(kostry.sample(scene))
+        for i in range(20,28):
+            update(0)
+            leisure(i)
             frames.append(kostry.sample(scene))
         update(0)
         bpy.context.view_layer.update()

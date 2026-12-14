@@ -1,0 +1,184 @@
+// Městské pochůzky. Všechny cíle jsou skutečná místa na průchozí části mapy.
+// Poslední položka je noční směna nebo místo k odpočinku.
+window.PPRutina=(()=>{
+    'use strict';
+    const {distance}=PPMestoPlan;
+    const jobs={
+        ela:[['trh','search','Třídí jablka'],['kasna','work','Nabírá vodu'],['trh','work','Rovná zboží'],['trh','rest','Hlídá zavřený stánek']],
+        rosa:[['pivo','chat','Vykládá karty'],['deska','scan','Čte nové nabídky'],['kasna','rest','Odpočívá u vody'],['pivo','chat','Věští nočním hostům']],
+        jan:[['zamek','work','Seřizuje hodiny'],['kasna','rest','Má přestávku'],['deska','scan','Čte hlášení'],['zamek','scan','Drží noční hlídku']],
+        otakar:[['pivo','work','Chystá výčep'],['trh','search','Vybírá zeleninu'],['pivo','chat','Zve hosty na polévku'],['pivo','work','Uklízí po hostech']],
+        milena:[['doktor','work','Chystá obvazy'],['lek','search','Vyzvedává léky'],['doktor','search','Kontroluje zásoby'],['doktor','scan','Má noční službu']],
+        karla:[['park','search','Pleje záhony'],['kasna','work','Plní konev'],['park','work','Zalévá zeleninu'],['park','rest','Odpočívá u zahrady']],
+        vitek:[['dilna','work','Spravuje zámky'],['zamek','search','Kontroluje vrata'],['deska','scan','Hledá zakázky'],['dilna','rest','Odpočívá po směně']],
+        lea:[['hotel','chat','Vítá hosty'],['pivo','chat','Domlouvá večeře'],['hotel','work','Třídí klíče'],['hotel','scan','Čeká na opozdilce']],
+        urban:[['chram','work','Opravuje vrata'],['zamek','scan','Kontroluje hodiny'],['chram','search','Zametá schody'],['chram','rest','Odpočívá u kostela']],
+        sara:[['zapad','search','Třídí poštu'],['trh','chat','Předává balíček'],['jih','chat','Doručuje dopis'],['zapad','rest','Čeká na karavanu']],
+        tibor:[['sever','work','Maže převody'],['dilna','search','Shání součástky'],['sever','scan','Sleduje lopatky'],['sever','scan','Hlídá chod mlýna']],
+        rada:[['vychod','search','Hledá náhradní díly'],['dilna','work','Opravuje čerpadlo'],['kasna','scan','Zkouší průtok vody'],['vychod','rest','Odpočívá po směně']],
+        zora:[['vlak','scan','Prohlíží trať'],['deska','work','Vyvěšuje jízdní řád'],['vlak','work','Seřizuje hodiny'],['vlak','scan','Hlídá nástupiště']],
+        boris:[['jih','work','Kontroluje úly'],['park','scan','Prohlíží květy'],['trh','chat','Nabízí med'],['jih','rest','Odpočívá u úlů']],
+        kuba:[[null,'work','Opravuje prkna'],['vlak','search','Shání pražce'],[null,'scan','Kontroluje mosty'],[null,'scan','Hlídá přechod']]
+    };
+    const towards={trh:'na trh',kasna:'ke kašně',zamek:'k zámku',deska:'k nástěnce',pivo:'do hospody',
+        doktor:'do ordinace',lek:'do lékárny',park:'na zahradu',dilna:'do dílny',hotel:'do hotelu',
+        chram:'ke kostelu',sever:'do Černčína',zapad:'do Maref',vychod:'do Vícemilic',vlak:'na nádraží',jih:'do Klobouček'};
+    const night=()=>state.time.hours<6||state.time.hours>=20;
+    function init(m){
+        m.chatAfter=performance.now()+1700;
+        for(const p of m.people){
+            // Rozfázování při příchodu, aniž bychom měnili náhodné hody samotné hry.
+            p.wait=270+m.rand()*3000;
+            p.pace=p.speed*(.87+m.rand()*.23);
+            const phase=Math.floor((state.time.mins||0)/10);
+            p.turn=(phase+Math.floor(m.rand()*3))%3;
+            p.activity='scan';p.doing=night()?'Rozhlíží se ve tmě':'Rozhlíží se';
+        }
+    }
+    function choose(m,p,busy){
+        const list=jobs[p.id],late=night(),rain=PPTeren.wet();
+        let task;
+        if(p.alarm){
+            const source=p.alarm;p.alarm=null;
+            const options=m.cells.filter(t=>!t.blocked&&!busy.has(t)&&distance(t,p.cell)<=5&&distance(t,source)>distance(p.cell,source)+1);
+            const path=options.length&&m.path(p.cell,options,busy);
+            if(path?.length){
+                p.job=[null,'alert','Zjišťuje, co se stalo'];
+                p.path=path;p.doing='Běží do bezpečí';p.speed=p.pace*.57;return;
+            }
+        }
+        p.speed=p.pace;
+        if(late&&p.id==='jan'){
+            task=[['zamek','kasna','deska','trh'][p.turn%4],'scan','Drží noční hlídku'];
+        }else if(late||rain&&p.turn%3!==1){
+            task=late?list[3]:[list[0][0],'rest','Čeká, až přestane pršet'];
+        }else{
+            // Ráno se chystá provoz, přes den převažují pochůzky, večer návrat.
+            const offset=state.time.hours<9?0:state.time.hours<17?1:2;
+            task=list[(p.turn+offset)%3];
+            if(p.turn>2&&m.rand()<.23)task=[null,'scan','Rozhlíží se po okolí'];
+        }
+        p.turn++;
+        const site=m.byId[task[0]],valid=site&&!site.gone;
+        let path;
+        if(valid){
+            const free=site.entries.filter(t=>!busy.has(t)&&!t.bridge);
+            // Přístup zepředu udržuje lidi viditelné i u velkých domů.
+            const front=free.filter(t=>t.y>=site.y);
+            const choices=front.length?front:free;
+            if(choices.length){
+                const start=Math.floor(m.rand()*choices.length);
+                path=m.path(p.cell,[choices[start]],busy);
+                if(!path||path.length>distance(p.cell,choices[start])+5)path=m.path(p.cell,free,busy);
+            }
+        }
+        if(!path){
+            const local=p.route.filter(t=>!busy.has(t)&&!t.blocked);
+            if(local.length)path=m.path(p.cell,[local[Math.floor(m.rand()*local.length)]],busy);
+            if(!path)path=m.path(p.cell,p.cell.next.filter(t=>!busy.has(t)),busy);
+            if(task[0])task=[null,'scan','Rozhlíží se po okolí'];
+        }
+        p.job=task;p.path=path||[];
+        p.doing=task[0]?'Jde '+towards[task[0]]:p.id==='kuba'?'Obchází mosty':'Prochází se';
+    }
+    function arrive(m,p){
+        const [place,activity,text]=p.job||[null,'scan','Rozhlíží se'];
+        const site=m.byId[place];
+        p.activity=activity;p.doing=text;p.frame=0;p.job=null;
+        if(site&&!site.gone)p.dir=PPLes.art.facing(p,site,p.dir);
+        const quiet=night()&&!['jan','kuba','milena','zora'].includes(p.id);
+        p.wait=quiet?7500+m.rand()*9700:1850+m.rand()*4500;
+    }
+    const replies={
+        ela:['Dáš si jablko?','Jedno mi schovej!'],otakar:['Dáš si polívku?','Až se vrátím!'],
+        milena:['Jak je ti dneska?','Už o dost líp.'],sara:['Čekáš psaní?','Už třetí den.'],
+        jan:['Všechno v klidu?','Zatím jo.'],karla:['Nevidíš moji konev?','Zkus to u kašny.'],
+        rosa:['Chceš znát svůj osud?','Radši až zítra.'],vitek:['Drží ten zámek?','Jako nový!']
+    };
+    function visible(m,p){
+        return Math.abs(p.x-m.camera.x)*m.z<m.w/2-65&&Math.abs(p.y-m.camera.y-44)*m.z<m.h/2-65;
+    }
+    function talk(m,now){
+        if(m.mode||m.target||m.call?.until>now||now<m.chatAfter||now<m.nextCall)return;
+        if(m.reply){
+            const r=m.reply;m.reply=null;
+            if(now<=r.until&&!r.p.gone&&!r.p.to&&!state.settings?.disableExploreSpeech)m.call=r;
+            m.chatAfter=now+9500+m.rand()*7000;
+            return;
+        }
+        m.chatAfter=now+410;
+        const nearby=m.people.filter(p=>!p.to&&!p.alarm&&!p.cell.bridge&&p.activity!=='alert'&&
+            !(p.chatUntil>now)&&visible(m,p));
+        for(const a of nearby){
+            const b=nearby.find(p=>p!==a&&a.cell.next.includes(p.cell));
+            if(!b)continue;
+            const [first,second]=replies[b.id]&&!replies[a.id]?[b,a]:[a,b];
+            const [q,r]=PPTeren.wet()?['Taky ti teče do bot?','Už od rána.']:night()?['Ještě nespíš?','Nemůžu zabrat.']:
+                replies[first.id]||['Co je nového?','Stav se u mě.'];
+            for(const p of [first,second]){
+                const other=p===first?second:first;
+                p.dir=PPLes.art.facing(p,other,p.dir);p.chatUntil=now+32000;
+                p.frame=0;p.chat=3900;p.partner=other.name;
+            }
+            if(!state.settings?.disableExploreSpeech){
+                m.call={p:first,text:q,until:now+1900};
+                m.reply={p:second,text:r,until:now+3850};
+            }
+            m.chatAfter=now+(m.reply?1900:11500);break;
+        }
+    }
+    function alarm(m,t){
+        m.reply=m.call=null;
+        for(const p of m.people)if(distance(p.cell,t)<=6){
+            p.chat=p.wait=0;p.alarm=t;p.path=[];p.job=null;p.activity='alert';p.doing='Reaguje na hluk';
+        }
+    }
+    function update(m,dt,step,now){
+        const h=m.hero,busy=new Set([h.cell,h.to,...h.path]);
+        // Kromě obou konců kroku rezervujeme u diagonál i střed křížení.
+        const diagonals=new Set();
+        const crossing=(a,b)=>a.i!==b.i&&a.j!==b.j?(a.i+b.i)*100+a.j+b.j:null;
+        const reserve=(a,b)=>{if(b&&crossing(a,b)!=null)diagonals.add(crossing(a,b));};
+        reserve(h.cell,h.to);
+        if(h.path.length)reserve(h.to||h.cell,h.path[0]);
+        for(const p of m.people){busy.add(p.cell);if(p.to){busy.add(p.to);reserve(p.cell,p.to);}}
+        const clock=Date.now();
+        for(const [obj,until] of m.fireTiles||[])if(until>clock)for(const t of obj.tiles)busy.add(t);
+        for(const p of m.people){
+            if(p.job?.[0]&&m.byId[p.job[0]].gone){p.path=[];p.job=null;p.wait=0;}
+            if(p.to){
+                step(p,dt);
+                if(!p.to){
+                    if(!p.path.length&&p.job)arrive(m,p);
+                    if(m.target===p)p.frame=0;
+                }
+                continue;
+            }
+            if(m.target===p){p.frame=0;p.chat=0;continue;}
+            // Na úzkém mostě je někdy jediná cesta přímo přes stanoviště.
+            if(h.path[0]===p.cell&&!p.alarm){
+                const free=p.cell.next.filter(t=>!busy.has(t)&&!diagonals.has(crossing(p.cell,t)));
+                if(free.length){
+                    p.path=[free[0]];p.wait=p.chat=0;p.job=[null,'scan','Rozhlíží se'];
+                    p.doing='Ustupuje z cesty';
+                }
+            }
+            if(p.chat>0){p.chat-=dt;continue;}
+            if(p.wait>0){p.wait-=dt;p.frame=0;continue;}
+            if(!p.path.length)choose(m,p,busy);
+            if(!p.path.length){arrive(m,p);continue;}
+            const next=p.path[0];
+            if(busy.has(next)||!p.cell.next.includes(next)){
+                // Nejdřív se vyhni protijdoucímu, teprve poté změň cíl.
+                p.path=m.path(p.cell,[p.path.at(-1)],busy)||[];
+                if(!p.path.length){
+                    p.wait=320+m.rand()*430;p.frame=0;p.activity='scan';p.doing='Čeká na volnou cestu';continue;
+                }
+            }
+            if(diagonals.has(crossing(p.cell,p.path[0]))){p.frame=0;continue;}
+            reserve(p.cell,p.path[0]);busy.add(p.path[0]);p.activity=null;step(p,dt);
+        }
+        talk(m,now);
+    }
+    return {init,update,alarm};
+})();

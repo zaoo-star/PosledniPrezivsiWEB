@@ -205,12 +205,13 @@ window.PPTvorove=(()=>{
         }
         g.restore();return true;
     }
-    function patrol(g,e,f,h,now){
+    function patrol(g,e,f,h,now,activity){
         const id=nameOf(e),m=kinds.get(id)||kinds.get(e.isBoss?'commander':'raider');
         const i=e.cell.x+e.cell.y*7,dir=e.facing??(i%8);
         const d=f<1?PPLes.art.turn(e.move.was??dir,dir,f):dir;
-        return draw(g,m,d,f<1?1+Math.floor(f*12):idle(now,i),h,now,i,handItem(e,m),e,
-            {walk:f<1?f:null});
+        const walk=f<1?(e.move.stride||0)+f*(e.move.length||1):null;
+        return draw(g,m,d,f<1?1+Math.floor(walk%1*12):activity==='alert'?13:idle(now,i),h,now,i,handItem(e,m),e,
+            {walk,activity});
     }
     function combat(g,G,cs,u,a,p,now,h){
         const m=kinds.get(nameOf(u))||kinds.get(u.isBoss?'commander':u.isCompanion?'survivor':'raider');
@@ -252,7 +253,7 @@ window.PPTvorove=(()=>{
         const seed=p.id.charCodeAt(0)*13+p.id.length;
         const frame=p.frame||(target?(Math.sin(now*.008)>0?18:0):idle(now,seed));
         return draw(g,{name,scale:1,color:clothes[p.id]},p.dir,frame,65,now,seed,locals[p.id],p,
-            {walk:p.frame?p.stride:null,look:target});
+            {walk:p.frame?p.stride:null,look:target,activity:target||p.chat>0?'chat':p.activity});
     }
     return {idle,combat,patrol,citizen,resident,portrait,known:u=>kinds.has(nameOf(u)),model:id=>kinds.get(id)};
 })();

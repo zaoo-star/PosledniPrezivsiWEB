@@ -33,6 +33,7 @@ window.PPMesto=(()=>{
             signal:new AbortController(),person:null,opened:document.activeElement});
         PPMestoArt.init(m);
         PPUlice.init(m,(text,ms)=>note(m,text,ms));
+        PPRutina.init(m);
         document.body.appendChild(root);active=m;
         size(m,true);
         m.observer=new ResizeObserver(()=>size(m,false));m.observer.observe(canvas);
@@ -78,7 +79,8 @@ window.PPMesto=(()=>{
         const persons=mode==='lide',list=persons?m.people:m.sites;
         const repair=PPUlice.changed(m)?'<button data-cmd="obnova" class="bc-repair">Obnovit město</button>':'';
         const rows=list.map(o=>'<button data-go="'+o.id+'"><b>'+o.name+'</b><small>'+
-            (persons?o.role+' · ':'')+district(o.cell||o)+'</small></button>').join('');
+            (persons?o.role+' · ':'')+district(o.cell||o)+'</small>'+
+            (persons?'<span class="bc-doing">'+(o.chat>0?'Povídá si • '+o.partner:o.doing)+'</span>':'')+'</button>').join('');
         sheet(m,persons?'Lidé v ulicích':'Plán města',
             (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas>')+
             repair+'<div class="bc-grid">'+(rows||'V ulicích nikdo nezůstal.')+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
@@ -94,8 +96,8 @@ window.PPMesto=(()=>{
         }
     }
     function meet(m,p,answer=false){
-        m.mode='dialog';m.person=p;m.target=p;m.call=null;
-        if(p.route)p.frame=0;
+        m.mode='dialog';m.person=p;m.target=p;m.reply=m.call=null;
+        if(p.route){p.frame=0;p.chat=0;}
         const people=!!p.route;
         const service=people?p.service:p.action;
         const primary=people?(service==='rosa'?'Promluvit s Rosou':m.byId[service]?.verb):p.verb;
@@ -188,7 +190,7 @@ window.PPMesto=(()=>{
         for(const n of m.people){occupied.add(n.cell);if(n.to)occupied.add(n.to);}
         const path=m.path(base,ends,occupied)||m.path(base,ends);
         if(!path){note(m,'Sem cesta nevede');return;}
-        hide(m);m.call=null;m.target=p;m.walk=true;m.end=path.at(-1)||base;
+        hide(m);m.reply=m.call=null;m.target=p;m.traffic=0;m.walk=true;m.end=path.at(-1)||base;
         if(!m.follow)center(m);
         m.follow=true;a.path=path;
         note(m,p?'Cíl • '+p.name:'',p?12000:0);
@@ -229,8 +231,8 @@ window.PPMesto=(()=>{
     };
     // Oslovení cestou nikdy nezastaví chůzi ani neotevře nabídku.
     function greet(m,now){
-        if(now<m.nextCall)return;
-        const p=m.people.find(q=>!q.greeted&&distance(m.hero.cell,q.cell)<=2);
+        if(state.settings?.disableExploreSpeech||m.reply||m.call?.until>now||now<m.nextCall)return;
+        const p=m.people.find(q=>!q.greeted&&!q.alarm&&q.activity!=='alert'&&distance(m.hero.cell,q.cell)<=2);
         if(!p)return;
         p.greeted=true;m.nextCall=now+6200;
         if(!p.to){p.wait=Math.max(p.wait,1040);p.dir=PPLes.art.facing(p,m.hero,p.dir);}
@@ -238,29 +240,16 @@ window.PPMesto=(()=>{
     }
     function update(m,dt){
         const h=m.hero;
-        const occupied=new Set([h.cell,h.to,...h.path]);
-        for(const a of m.people){occupied.add(a.cell);if(a.to)occupied.add(a.to);}
-        for(const p of m.people){
-            if(p.to){
-                step(p,dt);
-                if(!p.to&&!p.path.length)p.wait=1300+2300*m.rand();
-                if(!p.to&&p===m.target)p.frame=0;
-                continue;
-            }
-            if(m.target===p||p.wait>0){p.frame=0;p.wait-=dt;continue;}
-            if(!p.path.length){
-                p.stop=(p.stop+1)%p.route.length;
-                p.path=m.path(p.cell,[p.route[p.stop]],occupied)||[];
-                if(!p.path.length){p.wait=690;continue;}
-            }
-            if(occupied.has(p.path[0])){
-                p.path=[];p.wait=640;p.frame=0;continue;
-            }
-            occupied.add(p.path[0]);step(p,dt);
-        }
+        PPRutina.update(m,dt,step,performance.now());
         if(m.walk){
-            step(h,dt);
-            if(!h.to&&!h.path.length&&!m.target?.to)arrived(m);
+            const next=h.path[0];
+            const blocked=!h.to&&next&&m.people.some(p=>p.cell===next||p.to===next);
+            if(!blocked){m.traffic=0;step(h,dt);}
+            else if((m.traffic=(m.traffic||0)+dt)>1800){
+                h.path=[];h.frame=0;m.walk=false;m.end=m.target=null;
+                note(m,'Ulice je zrovna plná. Zkus to za chvíli.');
+            }
+            if(m.walk&&!h.to&&!h.path.length&&!m.target?.to)arrived(m);
         }
         if(m.follow)center(m,dt);
         if(m.walk&&m.follow&&!m.target?.route)greet(m,performance.now());
@@ -305,11 +294,20 @@ window.PPMesto=(()=>{
         let start,len;
         const span=()=>{const [a,b]=pts.values();return Math.hypot(a.x-b.x,a.y-b.y);};
         const zoom=z=>{m.z=clamp(z,.53,1.63);};
+        function hits(x,y){
+            const found=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
+            const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);
+            return found.sort((a,b)=>weight(a)-weight(b));
+        }
         c.onpointerdown=e=>{
             if(e.button!==0)return;
             c.setPointerCapture(e.pointerId);
             const p={x:e.clientX,y:e.clientY};pts.set(e.pointerId,p);
-            if(pts.size===1)start={...p,pan:false};
+            if(pts.size===1){
+                const r=c.getBoundingClientRect();
+                const touched=hits(p.x-r.left,p.y-r.top)[0]?.p;
+                start={...p,pan:false,person:touched?.route?touched:null};
+            }
             else{start.pan=true;len=span();}
         };
         c.onpointermove=e=>{
@@ -329,14 +327,13 @@ window.PPMesto=(()=>{
         c.onpointerup=e=>{
             if(!pts.delete(e.pointerId)||start.pan||pts.size||modal())return;
             const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-            const hit=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
-            const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);
-            hit.sort((a,b)=>weight(a)-weight(b));
+            const hit=hits(x,y);
             if(m.mode==='aim'){
                 const wx=m.camera.x+(x-m.w/2)/m.z,wy=m.camera.y+(y-m.h/2)/m.z;
                 return PPUlice.pick(m,hit,nearest(m,wx,wy),wx,wy);
             }
-            if(hit.length)go(m,hit[0].p);
+            if(start.person&&!start.person.gone)go(m,start.person);
+            else if(hit.length)go(m,hit[0].p);
             else terrain(m,m.camera.x+(x-m.w/2)/m.z,m.camera.y+(y-m.h/2)/m.z);
         };
         c.onwheel=e=>{e.preventDefault();zoom(m.z*Math.exp(-e.deltaY*.0012));};

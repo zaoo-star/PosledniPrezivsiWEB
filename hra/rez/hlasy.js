@@ -135,7 +135,7 @@ window.PPHlasy=(()=>{
         zombie:['*zachrčí*','Hlad…','*zasténá*'],
         human:['Kdopak se tu courá?','Něco jsem zaslechl…','Už aby mě vystřídali.','Zase držím hlídku já.']
     };
-    function patrol(E,G){
+    function patrol(E,G,activity){
         const s=scenes.get(E);
         if(!G||!s||quiet()||performance.now()<s.next)return;
         s.heard??=new WeakSet();
@@ -146,7 +146,13 @@ window.PPHlasy=(()=>{
         });
         if(!guard)return;
         const kind=creature(guard)||'human';
-        if(speak(E,guard,pick('patrol'+kind,sounds[kind])))s.heard.add(guard);
+        const act=activity?.(guard);
+        const lines=kind==='human'&&{
+            search:['Něco tu chrastí…','Tohle už někdo přebral.','Ještě kouknu na dno.'],
+            alert:['Slyšels to taky?','Co to bylo?','Někdo je tady.'],
+            rest:['Chvíli si sednu…','Aspoň na chvíli klid.']
+        }[act];
+        if(speak(E,guard,pick('patrol'+(lines?act:kind),lines||sounds[kind])))s.heard.add(guard);
     }
     const human={
         enemyHurt:['Au! To si vypiješ!','Hej! To byl můj dobrej kabát!','Sakra, to bolí!','Ještě nejsem ze hry!','Krev? To snad ne…','Počkej, až tě dostanu.'],
