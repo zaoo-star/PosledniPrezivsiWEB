@@ -442,8 +442,12 @@ async def first_shot(c,weapon="pistol",amount=1,kill=False,silver=False):
         window.__oldCount=E.lootRemaining;
         ve2Status();ve2Kick();
     }""")
-    async def enemy():
-        await c.tap('.ve2-radar')
+    async def enemy(target=None):
+        if target is None:
+            await c.tap('.ve2-radar')
+        else:
+            # Nastavit kontrolní bod a otevřít plán ve stejném snímku, než se pohne hlídka.
+            await p.evaluate("cell=>{_explore3D.enemies[0].cell=cell;ve2Map()}",target)
         xy=await p.evaluate("""()=>{
             const E=_explore3D,b=document.querySelector('#ve2big').getBoundingClientRect(),q=E.enemies[0].cell;
             return [b.x+(17+(q.x+.5*(q.y&1))*386/39)*b.width/420,b.y+(17+q.y*306/56)*b.height/340];
@@ -461,19 +465,17 @@ async def first_shot(c,weapon="pistol",amount=1,kill=False,silver=False):
             state.inv.push({id:'silver_bullet',type:'ammo',ammoType:'9mm',name:'Stříbrné náboje',count:n});
             state.useSilverAmmo=true;
         }else addAmmo(w.ammoType,n);
-        _explore3D.enemies[0].cell={x:5,y:10};
     }""",[amount,silver])
-    await c.check("Přes stěnu domu se nestřílí","PPLes.aim(_explore3D,_explore3D.enemies[0]).reason.includes('překážka')")
+    await c.check("Přes stěnu domu se nestřílí","PPLes.aim(_explore3D,{cell:{x:5,y:10},alive:true}).reason.includes('překážka')")
     if weapon=='rifle':
-        await p.evaluate("_explore3D.enemies[0].cell={x:7,y:4}")
-        await enemy()
+        await enemy(dict(x=7,y=4))
+        await c.check("Cíl je zatím mimo dosah","document.querySelector('#lesApproach').textContent==='Na dosah'")
         await c.tap('#lesApproach')
         await p.wait_for_selector('#lesFire:enabled',timeout=12000)
         await c.check("Na dosah zastaví před bojem a nemine zásoby",
             "_explore3D.ve2.hero.y<16 && !_explore3D.inCombat && getAmmoCount('556')===40")
     else:
-        await p.evaluate("_explore3D.enemies[0].cell={x:9,y:10}")
-        await enemy()
+        await enemy(dict(x=9,y=10))
     await c.check("Při míření je dostupná jediná rána a hráč ještě není v boji",
         "!document.getElementById('lesFire').disabled && !window.combatState && !__openingChecks.length && !_explore3D.inCombat")
     await p.evaluate("window.__doubleTap=document.getElementById('lesFire')")
@@ -1578,7 +1580,9 @@ async def expedition(c):
     await radar('E.enemies[0].cell')
     await c.check("Mimo dosah je možné se přiblížit nebo zrušit výběr",
         "document.getElementById('lesFire').disabled && !window.combatState && !_explore3D.inCombat")
+    await c.check("Minimapa při míření nezakrývá jméno cíle","!document.querySelector('.ve2-radar').getClientRects().length")
     await c.tap('#lesCancel')
+    await c.check("Po zrušení je znovu vidět minimapa","document.querySelector('.ve2-radar').getClientRects().length>0")
     await c.check("Zrušení náhledu ponechá pozici","!document.querySelector('#lesFire') && _explore3D.ve2.hero===__oldPos")
     await p.evaluate("""()=>{_explore3D.enemies[1].alive=false;state.char.level=10;
         _explore3D.enemies[0]._diceMet=true}""")
