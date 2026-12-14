@@ -17,6 +17,7 @@ window.PPSetkani = (() => {
         pin:'M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1114 0zM14 10a2 2 0 11-4 0 2 2 0 014 0z',
         eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 11-6 0 3 3 0 016 0z',
         chat:'M3 4h18v13H10l-6 4v-4H3zM7 9h10M7 13h6',
+        trade:'M3 8h17l-5-5m6 13H4l5 5',
         gift:'M2 8h20v4H2zM4 12v9h16v-9M12 8v13m0-13C1 9 4-2 10 4l2 4c11 1 8-10 2-4z',
         quest:'M8 5H4v17h16V5h-4M8 3h8v4H8zM8 12h8M8 16h6',
         lock:'M5 10h14v11H5zM8 10V7a4 4 0 118 0v3M12 14v3',
@@ -30,7 +31,7 @@ window.PPSetkani = (() => {
     const icon = (id,extra='') => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}${extra}"/></svg>`;
     const clean = s => String(s ?? '').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').trim();
     const txt = s => escapeHtml(clean(s));
-    const where = npc => WORLD_LOCATIONS.find(l => l.id === npc.location)?.name || npc.location;
+    const where = npc => PPVztahy.place(PPVztahy.spot(npc));
     const rank = t => t>=100 ? 'Spojenec' : t>=75 ? 'Přítel' : t>=50 ? 'Známý' : t>=25 ? 'Neutrální' : 'Cizinec';
     const trustOf = id => Math.min(100,Number(state.npcRelations?.[id]?.trust) || 0);
     function portrait(id) {
@@ -81,7 +82,7 @@ window.PPSetkani = (() => {
             overlay.remove();
             if (origin?.isConnected) origin.focus({preventScroll:true});
         }
-        const leave = fn => () => { overlay.remove(); fn(); };
+        const leave = fn => () => { if(overlay.isConnected) {overlay.remove(); fn();} };
         const x = button(overlay,'Zavřít','x',close,'sk-x');
         x.setAttribute('aria-label','Zavřít');
         if (!profile && allowBack) {
@@ -134,22 +135,9 @@ window.PPSetkani = (() => {
         ui.body.append(node);
         return node;
     }
-    function activity(node,npc,trust) {
-        const schedule=getNpcScheduleInfo(npc.id);
-        const show=s=>{ if(s) node.textContent=clean(s).replace(/"/g,''); };
-        if (schedule) { show(schedule); return; }
-        if (typeof offlineNpcActivity==='function') show(offlineNpcActivity(npc.id));
-        if (typeof AI_ENGINE==='undefined' || !AI_ENGINE.enabled) return;
-        const ctx=typeof getAICtx==='function' ? getAICtx() : {};
-        const role=typeof NPC_GAME_ROLES!=='undefined' ? NPC_GAME_ROLES[npc.id] : '';
-        const prompt=`Jsi ${npc.name}. ${role}
-Co právě děláš? Napiš jednu krátkou větu do 10 slov. Bez uvozovek, ve třetí osobě.
-Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day||1}.`;
-        AI_ENGINE.generateFast(prompt,'status',`status_${npc.id}_${ctx.tod}_${Math.floor((ctx.day||1)/3)}`,80)
-            .then(s=>{ if(node.isConnected) show(s); }).catch(()=>{});
+    function activity(node,npc) {
+        node.textContent=clean(PPVztahy.activity(npc));
     }
-
-
     const item = name => `<img class="sk-item" src="img/items/${name}.webp" alt="">`;
     function rewardArt(name) {
         const types=[
@@ -230,7 +218,7 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
         const awards=reward(npc,t,50)+reward(npc,t,100);
         box.querySelector('.sk-hero').insertAdjacentHTML('beforeend',`
             <div class="sk-now">${icon('eye')}<span id="npcAIStatus"></span></div>`);
-        activity(box.querySelector('#npcAIStatus'),npc,t);
+        activity(box.querySelector('#npcAIStatus'),npc);
         body.innerHTML=`
             <div class="sk-stats">
                 <div><small>Vztah</small><span>${icon('relation')}${rank(t)}</span></div>
@@ -241,7 +229,9 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
             ${meter(t)}
             ${awards?`<div class="sk-prizes"><div class="sk-stripe">Odměny za důvěru</div>${awards}</div>`:''}
             <div id="npcActionButtons"></div>`;
-        if(here && id==='grandma_marta') martaRewards(ui);
+        const home=PPVztahy.atHome(npc);
+        PPLide.summary(ui,npc);
+        if(home && id==='grandma_marta') martaRewards(ui);
         const actions=body.querySelector('#npcActionButtons');
         const active=state.npcQuests?.[id], quest=NPC_QUESTS[active?.id];
         const ready=quest && checkNPCQuestProgress(active,quest);
@@ -251,6 +241,8 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
             task.disabled=!here;
         }
         if (here) {
+            const asleep=PPVztahy.asleep(npc);
+            if(!asleep) PPLide.featured(ui,npc,actions);
             if (typeof STORY_ARCS!=='undefined') {
                 for (const [arcId,arc] of Object.entries(STORY_ARCS)) {
                     const step=storyArcCurrentStep(arcId);
@@ -258,16 +250,21 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
                         button(actions,arc.title,'story',leave(()=>storyArcOpen(arcId)),'sk-wide sk-story');
                 }
             }
-            button(actions,'Mluvit','chat',leave(()=>talkToFriendlyNPC(id)),'sk-wide sk-main sk-talk');
-            button(actions,'Dát dar','gift',leave(()=>giveGiftToNPC(id)),'sk-give');
-            button(actions,ready && !quest.requirement?.deliver?'Odevzdat':'Úkol','quest',leave(()=>askNPCQuest(id)),'sk-quest');
-            if (npc.specialQuests?.length) button(actions,'Speciální úkoly','story',leave(()=>showNPCSpecialQuests(id)),'sk-wide');
+            button(actions,asleep?'Spí · možnosti':'Mluvit','chat',leave(()=>talkToFriendlyNPC(id)),'sk-wide sk-main sk-talk');
+            if(!asleep) PPLide.actions(ui,npc,actions);
+            if(!asleep) button(actions,'Dát dar','gift',leave(()=>giveGiftToNPC(id)),'sk-give');
+            if(home || quest) button(actions,ready && !quest.requirement?.deliver?'Odevzdat':'Úkol','quest',leave(()=>askNPCQuest(id)),'sk-quest');
+            else button(actions,'Vzpomínky','visits',()=>PPLide.show(id,'journal'));
+            if (!home) actions.insertAdjacentHTML('beforeend',`<div class="li-hint sk-wide">Běžné úkoly a služby najdeš doma · ${txt(PPVztahy.place(npc.location))}</div>`);
+            if (home && npc.specialQuests?.length) button(actions,'Speciální úkoly','story',leave(()=>showNPCSpecialQuests(id)),'sk-wide');
         } else {
-            actions.innerHTML+=`<div class="sk-away sk-wide">${icon('pin')}<span>Setkání je možné jen na místě <b>${txt(where(npc))}</b>.</span></div>`;
+            actions.insertAdjacentHTML('beforeend',`<div class="sk-away sk-wide">${icon('pin')}<span>Setkání je možné jen na místě <b>${txt(where(npc))}</b>.</span></div>`);
         }
+        const prizes=body.querySelector('.sk-prizes');
+        if(prizes) body.append(prizes);
         const extra=getNPCSpecialActions(id,state.npcRelations[id]?.trust||0);
-        if (extra && (here || extra.includes('btn'))) {
-            const node=content(ui,extra,'sk-services',!here);
+        if (extra && (home || !here && extra.includes('btn'))) {
+            const node=content(ui,extra,'sk-services',!home||!!PPVztahy.asleep(npc));
             node.insertAdjacentHTML('afterbegin',`<div class="sk-stripe">${here?'Další možnosti':'Na místě'}</div>`);
         }
     }
@@ -325,6 +322,9 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
             <div class="sk-stripe">Na co se zeptáš?</div>
             <div id="npcTopicsContainer"></div>`);
         const grid=body.querySelector('#npcTopicsContainer');
+        const choices=document.createElement('div');
+        PPLide.featured(ui,npc,choices);
+        body.querySelector('.sk-stripe').before(choices);
         for (const [tid,topic] of Object.entries(NPC_DIALOGUES[id]?.topics||{})) {
             const need=topic.trustRequired||0;
             const b=button(grid,topics[tid]||tid.replaceAll('_',' '),null,leave(()=>askNPCTopic(id,tid)));
@@ -336,7 +336,9 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
         const gossip=button(grid,'Drby',null,()=>{
             const history=body.querySelector('#npcChatHistory');
             const line=document.createElement('p');
-            line.textContent=clean(offlineGossip(id));
+            const news=PPVztahy.life(id).news;
+            line.textContent=news&&!history.dataset.news?PPVztahy.name(news.from)+' · '+news.reason:clean(offlineGossip(id));
+            history.dataset.news='read';
             history.append(line);
             history.scrollTop=history.scrollHeight;
             history.scrollIntoView({block:'nearest'});
@@ -351,6 +353,8 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
         water:{name:'Voda',amount:2,trust:8},
         herbs:{name:'Byliny',amount:3,trust:12},
         metal:{name:'Kov',amount:5,trust:15},
+        cloth:{name:'Látka',amount:3,trust:10},
+        scrap:{name:'Šrot',amount:4,trust:8},
         money_small:{name:'Peníze',amount:25,trust:10,money:true},
         money_medium:{name:'Peníze',amount:50,trust:22,money:true},
         money_big:{name:'Peníze',amount:100,trust:50,money:true},
@@ -359,17 +363,18 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
     function count(key) {
         const g=gifts[key];
         if (g.special) return state.inv.filter(i=>i.id===key).length;
-        return g.money?state.money:state.resources[key]||0;
+        return PPVztahy.count(g.money?'money':key);
     }
     function available(id,key) {
         const g=gifts[key];
         return g && (!g.special||id==='mysterious_woman') && count(key)>=g.amount &&
-            FRIENDLY_NPCS.some(n=>n.id===id && n.location===state.world?.currentLocation);
+            PPVztahy.here(PPVztahy.find(id)) && !PPVztahy.asleep(PPVztahy.find(id)) && !state.isDead && !isInCombat() && !state.isSleeping;
     }
     function give(npc) {
         const id=npc.id, t=trustOf(id);
         const {body,leave}=open(npc,'Dát dar');
         body.insertAdjacentHTML('beforeend',`
+            <div class="li-hint">Ocení · ${txt(PPVztahy.items[PPOsudy[id].need])} &nbsp; / &nbsp; Nechce · ${txt(PPVztahy.items[PPOsudy[id].avoid])}</div>
             <div class="sk-columns"><span>Dar</span><span>Máš</span><span>Důvěra</span></div>
             <div id="giftOptionsContainer"></div>`);
         const container=body.querySelector('#giftOptionsContainer');
@@ -380,15 +385,19 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
             const canGive=available(id,key);
             if (g.special && !canGive) continue;
             const label=g.special?g.name:g.name+(g.money?' · ':' × ')+g.amount;
-            const gain=Math.max(0,Math.min(100-t,g.trust));
+            const gift=PPVztahy.gift(id,key,g.trust);
+            const gain=Math.max(0,Math.min(100-t,gift.bonus));
             const el=button(container,label,null,()=>{
                 container.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
                 chosen=key;
                 el.setAttribute('aria-pressed','true');
                 submit.disabled=false;
-                submit.querySelector('span').textContent='Darovat · '+label;
+                submit.querySelector('span').textContent='Darovat · '+label+(gift.mood<0?' · sympatie −3':'');
+                submit.classList.toggle('li-risk',gift.mood<0);
             });
             el.dataset.gift=key;
+            if(gift.mood<0) el.classList.add('li-unwanted');
+            if(gift.mood>1) el.classList.add('li-favorite');
             el.setAttribute('aria-pressed','false');
             el.disabled=!canGive;
             el.innerHTML=`<span>${item(g.money?'lucky_coin':key)}${txt(label)}</span><span>${count(key)}</span><b>+${gain} %</b>`;
@@ -400,7 +409,8 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
         const ui=open(npc,'Dar přijat');
         const t=trustOf(id);
         ui.body.insertAdjacentHTML('beforeend',`
-            <p>${txt(npc.name)} si váží tvého daru.</p>
+            <p>${PPVztahy.life(id).lastGift?.mood<0?'Tohle se mi moc nehodí. Příště se raději zeptej.':'Díky, to se bude hodit.'}</p>
+            <div class="li-note">Sympatie ${PPVztahy.sign(PPVztahy.life(id).lastGift?.mood||0)}</div>
             <div class="sk-level"><strong>${icon('trust')}Důvěra</strong><b>${t} % ${gain?'(+'+gain+')':''}</b></div>
             ${meter(t)}
             ${[50,100].filter(n=>t>=n && t-gain<n).map(n=>reward(npc,t,n)).join('')}`);
@@ -408,5 +418,5 @@ Důvěra hráče ${trust}. ${ctx.tod==='noc'?'Je noc.':'Je den.'} Den ${ctx.day|
     }
 
     const detail = (id,title,html) => page(id,title,html,[],false);
-    return {questRewards,detail,profile,portrait,rank,meter,where,trustOf,page,talk,give,gifts,available,received};
+    return {open,button,icon,questRewards,detail,profile,portrait,rank,meter,where,trustOf,page,talk,give,gifts,available,received};
 })();

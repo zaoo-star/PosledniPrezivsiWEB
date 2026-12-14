@@ -288,17 +288,27 @@ class Testy(unittest.TestCase):
         folder=Path(__file__).parent
         scripts=[(folder/name).read_text(encoding="utf-8") for name in ['obsah.js','ovladani.js']]
         scripts.extend((SELECTOR,SNAPSHOT))
-        for file in ('scenare.py','beh.py','hloubka.py'):
-            tree=ast.parse((folder/file).read_text(encoding='utf-8'))
+        class Templates(ast.NodeTransformer):
+            # Šablony se musí přeložit vcelku. Zástupné hodnoty se pouze parsují.
+            def visit_JoinedStr(self, node):
+                return ast.Constant(''.join(part.value if isinstance(part, ast.Constant)
+                                            else 'sample' for part in node.values))
+
+            def visit_BinOp(self, node):
+                if not isinstance(node.op, ast.Add):
+                    return self.generic_visit(node)
+                left, right = self.visit(node.left), self.visit(node.right)
+                if all(isinstance(v, (ast.Name, ast.Constant)) for v in (left, right)):
+                    parts = [v.id if isinstance(v, ast.Name) else v.value for v in (left, right)]
+                    if all(isinstance(v, str) for v in parts):
+                        return ast.Constant(''.join(parts))
+                return node
+
+        for file in ('scenare.py','beh.py','hloubka.py','test_osudy.py'):
+            tree=Templates().visit(ast.parse((folder/file).read_text(encoding='utf-8')))
             for node in ast.walk(tree):
                 if isinstance(node,ast.Constant) and isinstance(node.value,str) and '=>' in node.value:
-                    # Složený lokátor je výše vložen celý, v AST jsou jeho části samostatně.
-                    if SELECTOR.startswith(node.value):
-                        continue
-                    script=node.value.replace("let n = %d;", "let n = 791;")
-                    if script.lstrip().startswith("&&"):
-                        script="true"+script
-                    scripts.append(script)
+                    scripts.append(node.value.replace("let n = %d;", "let n = 791;"))
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
             p=browser.new_page(offline=True)
