@@ -111,6 +111,91 @@ class Osudy(unittest.TestCase):
             }""")
             self.assertEqual(overflow,[],str(w))
 
+    def test_tip(self):
+        p = self.page
+        self.js("""() => {
+            state.resources.scrap=2;
+            at('brewer_honza'); renderGame(); checkAchievements(); showNPCDetail('brewer_honza');
+        }""")
+        self.click('[data-life=help]')
+        self.click('[data-choice=info]')
+        self.js("""() => {
+            const random=Math.random;
+            try {Math.random=()=>0;document.querySelector('[data-life=confirm]').click();}
+            finally {Math.random=random;}
+        }""")
+        self.assertIn('generátor',p.locator('.li-speech').inner_text())
+        self.assertEqual(p.locator('.sk-screen').inner_text().lower().count('generátor'),1)
+        self.assertIn('Mechanik Pepa',p.locator('.li-destination').inner_text())
+        self.assertIn('Vrakoviště',p.locator('.li-destination').inner_text())
+        self.assertIn('4 kusy šrotu',p.locator('.li-stock').inner_text())
+        self.assertIn('Chybí 2',p.locator('.li-stock').inner_text())
+        self.assertIn('Tři vteřiny ticha',p.locator('.li-step').inner_text())
+        self.assertEqual(p.locator('.li-owner').inner_text(),'Pivovarník Honza')
+        self.assertEqual(p.locator('.li-outcome span').inner_text(),'Sympatie +1')
+        self.assertEqual(p.locator('.sk-main').get_attribute('data-plate'),'ok')
+        self.assertEqual(p.locator('.sk-back').get_attribute('data-plate'),'back')
+        self.assertEqual(self.js("""[PPVztahy.stats('brewer_honza').like,PPVztahy.stats('mechanic_pepa').like,
+            state.resources.scrap,!!PPVztahy.life('mechanic_pepa').promise,!!PPVztahy.life('mechanic_pepa').done]"""),
+            [1,0,2,False,False])
+        for w,h in [(320,568),(375,667),(667,375),(844,390),(390,844)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            self.assertTrue(self.js("""() => {
+                const rect=s=>document.querySelector(s).getBoundingClientRect();
+                const d=rect('.li-destination'), face=rect('.li-destination .sk-face');
+                return rect('#sk-name').top>=rect('.sk-x').bottom && d.height>=face.height &&
+                    d.bottom<=rect('.li-step').top &&
+                    [...document.querySelectorAll('.sk-panel,.sk-body,.sk-btn,.li-stock,.li-destination')]
+                       .every(b=>b.scrollWidth<=b.clientWidth+1);
+            }"""),str(w))
+        travel='[state.world.currentLocation,state.world.traveling,state.world.visitedLocations]'
+        before=self.js(travel)
+        self.click('[data-locate=mechanic_pepa]')
+        p.locator('.li-map-pin').wait_for()
+        self.assertIn('Vrakoviště',p.locator('.li-map-pin').inner_text())
+        self.assertEqual(self.js(travel),before)
+        self.click('.li-map-pin button')
+        self.assertEqual(p.locator('.li-map-pin').count(),0)
+        self.js('state.resources.scrap=7;showNPCRelations()')
+        self.click('.li-tips summary')
+        self.click('.li-tips .sk-contact')
+        self.assertIn('Máš 7',p.locator('.li-stock').inner_text())
+        self.assertIn('Máš dost',p.locator('.li-stock').inner_text())
+        self.assertEqual(p.locator('.li-outcome').count(),0)
+        self.assertEqual(self.js("PPVztahy.stats('brewer_honza').like"),1)
+        self.js("""() => {
+            PPVztahy.write('brewer_honza').tip='Původní neaktuální zpráva';
+            at('mechanic_pepa');choose('supply','mechanic_pepa');
+            PPLide.saved('brewer_honza');
+        }""")
+        self.assertEqual(p.locator('.li-stock').count(),0)
+        self.assertIn('vzkaz',p.locator('.li-step').inner_text())
+        self.assertNotIn('šrot',p.locator('.li-speech').inner_text())
+        self.click('[data-locate=mechanic_pepa]')
+        self.assertTrue(p.locator('.sk-profile [data-life=featured]').is_visible())
+
+    def test_all_tips(self):
+        self.page.clock.set_fixed_time(datetime.fromisoformat('2026-12-14T13:15:00+01:00'))
+        tips=self.js("""() => {
+            const random=Math.random, lines=[];
+            try {
+                Math.random=()=>0;
+                for(const {id} of FRIENDLY_NPCS) {
+                    const {to,tip}=PPOsudy[id];
+                    at(id);
+                    const result=choose('info',id);
+                    if(!tip || result.reply!==tip || result.target!==to || PPVztahy.life(id).tip.to!==to ||
+                       !PPDohody.options(id).find(c=>c.key==='info').lock) throw Error(id);
+                    PPLide.saved(id);
+                    const supply=document.querySelector('.li-stock strong').textContent;
+                    if(supply!==PPVztahy.supplies(PPOsudy[to].need) || supply.includes('undefined')) throw Error(id);
+                    lines.push(tip);
+                }
+            } finally {Math.random=random;}
+            return lines;
+        }""")
+        self.assertEqual(len(set(tips)),31)
+
     def test_all_stories(self):
         # Radek přes den dospává noční obchody.
         self.page.clock.set_fixed_time(datetime.fromisoformat('2026-12-14T13:15:00+01:00'))
@@ -177,8 +262,12 @@ class Osudy(unittest.TestCase):
         self.assertEqual(self.js("PPVztahy.trust('grandma_marta')"),40)
         self.assertEqual(self.js("PPVztahy.karma()"),-6)
         self.assertTrue(self.js("PPDohody.options('grandma_marta').find(o=>o.key==='buy').lock"))
-        self.js("choose('repay');choose('supply')")
-        self.assertEqual(self.js("state.money"),1995)
+        # Mimo dohodu mohou dorazit odměny za úspěchy. Změříme přesně tuto platbu.
+        self.assertEqual(self.js("""() => {
+            const before=state.money;
+            choose('repay'); choose('supply');
+            return before-state.money;
+        }"""),55)
         self.assertFalse(self.js("PPVztahy.life('grandma_marta').promise || PPVztahy.life('grandma_marta').loan"))
         self.assertEqual(self.js("PPVztahy.trust('grandma_marta')"),47)
 

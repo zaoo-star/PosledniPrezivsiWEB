@@ -4,7 +4,41 @@ window.PPOsudy = (() => {
     function story(title, need, avoid, offer, skill, lesson, to, start, detail, action, thanks, message, reply, end) {
         return {title, need, avoid, offer, skill, lesson, to, start, detail, action, thanks, message, reply, end};
     }
-    return {
+    // Tip od mluvčího na osobní příběh adresáta.
+    const tips={
+        grandma_marta:'Harris má novou pomocnici. Déšť jim smyl nápisy na dózách a bez čerstvých vzorků nepoznají, co je uvnitř.',
+        mechanic_pepa:'Kláře se zasekl výtah mezi patry. Na nový držák už nemá ani kousek plechu. Můžeš jí s tím pomoct?',
+        kid_peta:'U Dáši leží ve dveřích pejsek a nechce se hnout. Prý by šel do pelíšku, kdyby to tam vonělo jako doma.',
+        old_merchant:'Radek má na voze bednu, co nějak divně zní. Zkus se mu podívat na dno. Třeba bude potřebovat zpevnit.',
+        scout_maya:'Viktor našel v lese kluka. Celou noc se o něj staral. Něco na horký čaj by jim oběma přišlo vhod.',
+        doc_harris:'Anna vaří pro dvanáct dětí. Poslední dobou prý mizí ještě jedna porce. Mohl bys jí doplnit zásoby?',
+        blacksmith_ivan:'Novákovi zmokla fotka od dcery. Má na ní napsanou adresu. Kousek suchého plátna by ji mohl zachránit.',
+        mysterious_woman:'Tomáš konečně dopsal kroniku. Pak mu myš rozkousala vazbu. Kdybys měl trochu plátna, mohl by ji spravit.',
+        kory:'Jirka zase slyší zvony pod hladinou. Když už se tam vydáš, vezmi mu něco na čaj. Bude tam sedět do tmy.',
+        koudy:'Kláře stojí výtah. Chybí jí materiál na držák snímače. Po schodech už se tam nikdo nedostane.',
+        captain_novak:'Maye ze stezky zmizely značky. Shání látku na nové. Bez nich tam za tmy někdo spadne do lomu.',
+        hunter_viktor:'Maya potřebuje na stezce vyvěsit nové značky. Mám jenom kůže, ale ona shání něco lehčího.',
+        sister_anna:'Věra chce jednomu chlapci vyšít mapu. Cesty by mohl poznávat po hmatu. Jen jí chybí plátno.',
+        smuggler_radek:'Obchodníkovi v zásilce chybí dvě lahve vody. Jestli je nesežene, odnese to kluk, co řídil vůz.',
+        teacher_vera:'Lidka chce Péťovi spravit kabát, než půjde do školy. Potřebuje látku na oba rukávy.',
+        crazy_jirka:'Viktor má u ohně malého kluka. Kašle tak, že to slyším až sem. Vezmi jim něco na čaj.',
+        elder_tomas:'Emil našel prázdné obálky z první zimy. Potřebuje čistou vodu, aby si mohl prohlédnout otisky na skle.',
+        engineer_klara:'Když mi blikne světlo, vím přesně, že Pepovi zase vynechal generátor. Nezbyly ti nějaké staré součástky?',
+        commander_cerny:'Novák hlídá jednu mokrou fotku jako oko v hlavě. Shání něco, čím by ji osušil a nesmazal přitom adresu.',
+        fortune_rosa:'Otovy hodinky tikají, i když je zastaví. Hodinář se na ně podívá, ale chce zálohu předem.',
+        sheriff_kowalski:'Kapitán Novák se snaží přečíst adresu na promáčené fotce. Pomohla by mu suchá látka.',
+        messenger_jin:'Věra shání plátno. Chce na něj vyšít cesty pro žáka, který nevidí. Můžeš se za ní stavit?',
+        vet_dasa:'Péťa se poslední dobou dělí o večeři s něčím, co schovává v krabici. Vezmi jim něco k snědku.',
+        librarian_emil:'Tomášovi se rozpadá kronika. Zachránil všechny stránky, teď shání látku na novou vazbu.',
+        brewer_honza:'Zrovna stáčím pivo a najednou tma. Pepovi zase vynechal generátor. Nemáš pro něj trochu šrotu na opravu?',
+        cartographer_ludvik:'Na východní stezce chybí značky. Maya je chce nahradit pruhy látky, než se tam někdo ztratí.',
+        tailor_lidka:'Věra by ráda vyšila mapu pro jednoho žáka. Všechno plátno jsem spotřebovala na kabáty. Nemáš nějaké ty?',
+        collector_ota:'Rosa potřebuje půjčit jednu kartu na porovnání. Bez zálohy ji z krámu nepustím. Třeba jí můžeš vypomoct.',
+        healer_zora:'Harrisovi se v nemocnici pomíchaly dózy bez štítků. Shání byliny, aby měl s čím porovnat jejich obsah.',
+        tech_mila:'Jin má poslední dopis a před sebou celou ulici. V lahvi mu nezbyla ani kapka. Nevezmeš mu vodu?',
+        sajko:'Zora zjišťuje, proč voda v prameni zhořkla. Shání pár bylin, aby mohla porovnat jejich vůni.'
+    };
+    const stories={
         grandma_marta: story('Prázdný košík', 'herbs','metal','cloth','per','Poznávání bylin','doc_harris',
             'Harris mi vrátil košík. Prázdný. Vždycky do něj dá aspoň lístek, že jsou všichni v pořádku.',
             'Vidíš na uchu ten modrý provázek? Ten váže, když mu docházejí zásoby. A tady jsou hned tři uzly.',
@@ -254,4 +288,6 @@ window.PPOsudy = (() => {
             'Už mu je nevrátím. Máme tu teď čtyři malá vejce a dobrý důvod chodit potichu.',
             'Čtyři vejce. Dobře. Do nového kruhu dám čtyři kamínky a pak už je nechám být.')
     };
+    for(const [id,s] of Object.entries(stories)) s.tip=tips[id];
+    return stories;
 })();

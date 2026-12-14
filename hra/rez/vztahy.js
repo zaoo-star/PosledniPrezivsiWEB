@@ -70,8 +70,14 @@ window.PPVztahy = (() => {
     }
     const items={food:'Jídlo',water:'Voda',herbs:'Byliny',metal:'Kov',money:'Peníze',scrap:'Šrot',cloth:'Látka',
         leather:'Kůže',wood:'Dřevo',electronics:'Elektronika',chemicals:'Chemikálie',glass:'Sklo',unique_artifact:'Prastarý artefakt'};
+    const giftName = key => ({water:'vodu',cloth:'látku'}[key]||items[key].toLowerCase());
     const quantity = key => ({money:25, food:2,water:2,herbs:3,metal:5,scrap:4,cloth:3})[key]||1;
     const describe = (key,n=quantity(key)) => items[key]+' × '+n;
+    // Přirozený tvar pro předání zásob. Čísla mají jediný zdroj i pro tipy.
+    const supplies = key => quantity(key)+' '+({
+        food:'porce jídla',water:'lahve vody',herbs:'svazky bylin',metal:'kusů kovu',cloth:'kusy látky',
+        scrap:'kusy šrotu',money:'peněz'
+    }[key]||items[key]);
     const isPack = key => key==='food'||key==='water';
     function count(key) {
         if(key==='money') return state.money||0;
@@ -166,7 +172,7 @@ window.PPVztahy = (() => {
     function hasBusiness() {
         return Object.values(state.npcRelations||{}).some(r=>{
             const l=r?.life;
-            return l && (l.loan || l.deal || l.promise || l.visit || l.letter==='reply' || l.letter==='pending');
+            return l && (l.tip || l.loan || l.deal || l.promise || l.visit || l.letter==='reply' || l.letter==='pending');
         });
     }
     function activity(n) {
@@ -211,7 +217,7 @@ window.PPVztahy = (() => {
         if(l.loan?.late) return 'Čekám na peníze. Dokud ten dluh nesrovnáme, žádný další obchod nebude.';
         if(l.promise?.late) return 'Termín je pryč. Ještě to můžeme napravit. Co neseš?';
         if(l.offense) return 'Pamatuju si, co se stalo. Nejdřív si to musíme vyříkat.';
-        if(l.promise) return 'Platí ještě naše dohoda? Potřebuju, co jsi slíbil. '+describe(s.need)+'.';
+        if(l.promise) return 'Platí ještě naše dohoda? Pořád potřebuju '+supplies(s.need)+'.';
         if(l.letter==='reply') return 'Tak co? Neseš mi odpověď?';
         if(news && news.time>(l.readAt||0)) return newsLine(news);
         if(l.lastGift && l.giftDay===day()) return l.lastGift.mood<0?'Příště radši nic než zase takový dárek.':'Za ten dárek ještě jednou díky.';
@@ -306,6 +312,6 @@ window.PPVztahy = (() => {
         return changed;
     }
     return {HOUR,DAY,clamp,find,name,place,stamp,day,sign,rel,life,trust,karma,write,stats,remember,touch,react,labels,
-        items,quantity,describe,count,take,gift,gave,caught,visit,activeQuest,schedule,spot,here,atHome,asleep,hasBusiness,activity,contacts,incoming,
+        items,giftName,quantity,supplies,describe,count,take,gift,gave,caught,visit,activeQuest,schedule,spot,here,atHome,asleep,hasBusiness,activity,contacts,incoming,
         tasks,greeting,visitTalk,lessonBonus,attributes,odds,escort,depart,arrive,settle};
 })();

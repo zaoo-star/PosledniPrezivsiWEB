@@ -2,17 +2,25 @@
 window.PPDohody = (() => {
     'use strict';
     const V=PPVztahy;
-    const {day,life,find,react,write,quantity,describe,count,stamp,items,HOUR,DAY}=V;
+    const {day,life,find,react,write,quantity,describe,count,stamp,HOUR,DAY}=V;
     const yields={metal:3,cloth:3,leather:2,herbs:3,wood:5,glass:2,electronics:1,scrap:5,chemicals:2};
     const today=(l,key)=>l[key]===day();
+    function tipText(id) {
+        const s=PPOsudy[id], recipient=life(s.to);
+        if(!recipient.done) return s.tip;
+        if(!recipient.letter) return 'Zásoby už jsou vyřízené. Zeptej se, jestli by se nehodilo doručit vzkaz.';
+        if(recipient.letter==='reply') return 'Prý už máš odpověď. Zastav se tam, určitě na ni čekají.';
+        if(recipient.letter==='pending') return 'Máš přece ještě doručit vzkaz. Pamatuješ si, komu patří?';
+        return 'O tvé pomoci už se tu vypráví. Jestli půjdeš kolem, zkus se zeptat na obchod.';
+    }
     function build(id) {
         const n=find(id), s=PPOsudy[id];
         if(!n||!s||!V.here(n)||V.asleep(n)||state.isDead||state.isSleeping||state.char.hp<=0||isInCombat()) return [];
         const l=life(id), a=V.stats(id), position=V.schedule(n), guest=position.type==='guest';
         const actions=[];
         const needTrust=t=>a.trust<t?'Důvěra alespoň '+t+' %':'';
-        const needed=(k,q=quantity(k))=>count(k)<q?'Chybí '+(q-count(k))+'× '+items[k].toLowerCase():'';
-        const cooled=key=>today(l,key)?'Znovu zítra':'';
+        const needed=(k,q=quantity(k))=>count(k)<q?'Chybí ti '+(q-count(k))+(k==='money'?' peněz':''):'';
+        const cooled=key=>today(l,key)?'Další pokus zítra':'';
         const offended=l.offense?'Nejdřív se omluv':'';
         const refusal=l.loan?.late?'Nejdřív splať dluh':offended || (a.fear>=20?'Nejdřív uklidni situaci':'');
         const noTrade=refusal || (!canTradeWith('traders') && id==='old_merchant'?'Obchodní gilda tě odmítá':'');
@@ -28,7 +36,7 @@ window.PPDohody = (() => {
         const check=(key)=>V.odds(id,key);
         const chance=key=>check(key)+' %';
         const roll=key=>Math.floor(Math.random()*100)<check(key);
-        const need=describe(s.need);
+        const need=V.supplies(s.need);
         const supply=quantity(s.need);
         const gain=Math.min(100-a.trust,l.promise?.late?5:l.promise?14:12);
         const ready=!!l.promise;
@@ -42,27 +50,28 @@ window.PPDohody = (() => {
             return result(s.thanks,reason,{trust:late?5:ready?14:12,like:8,respect:method==='skill'?12:7,karma:late?1:3},3,'Laskavost k dobru');
         };
         if(!l.done) {
-            add('story','supply',ready?'Nesu slíbené zásoby.':'Mám něco s sebou. Vezmi si to.',
-                need+' · máš '+count(s.need)+' · důvěra +'+gain,needed(s.need),()=>{
+            add('story','supply',(ready?'Splnit slib a předat ':'Předat ')+need,
+                'Máš '+count(s.need)+'. '+(count(s.need)>=supply?'Po předání budeš mít '+(count(s.need)-supply)+'. ':'')+(gain?'Důvěra +'+gain:'Důvěra už je na maximu'),
+                needed(s.need),()=>{
                     V.take(s.need,supply);
                     return complete('supplies');
                 });
             if(!ready) {
-                add('story','skill',s.action,V.attributes[s.skill]+' · '+chance('skill')+' · stojí 5 energie',
+                add('story','skill',s.action,'Šance na úspěch '+chance('skill')+' ('+V.attributes[s.skill]+'). Pokus stojí 5 energie.',
                     cooled('attempt') || (state.status.energy<5?'Potřebuješ 5 energie':''),()=>{
                         write(id).attempt=day();
                         state.status.energy-=5;
                         if(roll('skill')) return complete('skill');
                         return result('Tohle nevyšlo. Zkusíme to zítra? Zásoby by pořád pomohly.','Neúspěšný pokus',{like:1},0,'Energie −5');
                     });
-                add('story','promise','Do zítřka to seženu. Slibuju.',need+' do 24 hodin · zpoždění sníží důvěru o 10 a pověst o 3',offended,()=>{
+                add('story','promise','Slíbit pomoc do 24 hodin','Dones '+need+'. Při zpoždění ztratíš 10 bodů důvěry a 3 body pověsti.',offended,()=>{
                     const due=Date.now()+DAY;
                     write(id).promise={due};
                     return result('Dobře. Počkám tady. Hlavně se mi vrať v pořádku.','Slib · '+need,{},0,'Do '+stamp(due));
                 });
             }
             if(!l.trick && id!=='kid_peta') {
-                add('story','lie','Lhát, že zásilku veze posel','Šance '+chance('lie')+' · získáš 12 hodin, při odhalení ztratíš důvěru i pověst',
+                add('story','lie','Lhát, že zásilku veze posel','Šance '+chance('lie')+'. Při úspěchu získáš '+(ready?'12 hodin navíc':'36 hodin na dodání zásob')+'. Odhalená lež sníží důvěru i pověst.',
                     offended|| (late?'Termín už vypršel':''),()=>{
                         const w=write(id);
                         w.trick=true;
@@ -75,18 +84,18 @@ window.PPDohody = (() => {
                     },true);
             }
         } else if(!l.letter) {
-            add('story','letter','Mám někomu něco vyřídit?',V.name(s.to)+' · bez časového limitu','',()=>{
+            add('story','letter','Převzít vzkaz','Příjemce je '+V.name(s.to)+'. Na doručení máš času, kolik chceš.','',()=>{
                 write(id).letter='pending';
-                return result('Vyřiď prosím tuhle zprávu. „'+s.message+'“','Vzkaz · '+V.name(s.to),{},0,V.place(V.spot(find(s.to))));
+                return result('Vyřiď prosím tohle. „'+s.message+'“','Převzatý vzkaz · '+V.name(s.to));
             });
         } else if(l.letter==='reply') {
-            add('story','return','Nesu odpověď.','Uzavřeš příběh · +30 XP · důvěra +'+Math.min(8,100-a.trust),'',()=>{
+            add('story','return','Předat odpověď zdarma','Uzavřeš příběh. Získáš 30 XP a důvěru +'+Math.min(8,100-a.trust),'',()=>{
                 write(id).letter='closed';
                 addXP(30);
                 return result(s.end,'Uzavřený příběh · '+s.title,{trust:8,respect:5,like:4,karma:2},2,'+30 XP');
             });
-            if(id!=='kid_peta') add('story','fee','Byla to dlouhá cesta. Přispěješ mi na ni?',
-                'Získáš 20 peněz místo zkušeností · sympatie −2 · příběh skončí',cap(20),()=>{
+            if(id!=='kid_peta') add('story','fee','Za doručení si říct o 20 peněz',
+                'Uzavřeš příběh bez odměny v XP. Sympatie −2.',cap(20),()=>{
                     write(id).letter='closed';
                     write(id).charged=true;
                     pay(20);
@@ -96,10 +105,10 @@ window.PPDohody = (() => {
         }
         for(const from of V.incoming(id)) {
             const source=PPOsudy[from.id];
-            add('messages','deliver-'+from.id,'Vyřídit vzkaz · '+from.name,source.message,'',()=>{
+            add('messages','deliver-'+from.id,'Předat vzkaz od postavy „'+from.name+'“',source.message,'',()=>{
                 write(from.id).letter='reply';
                 V.remember(from.id,'Vzkaz doručen · '+n.name);
-                return result(source.reply,'Vzkaz · '+from.name,{trust:4,like:3},0,'Vrať se s odpovědí · '+from.name);
+                return result(source.reply,'Vzkaz · '+from.name,{trust:4,like:3});
             });
         }
         if(l.offense||a.fear>=10) {
@@ -136,7 +145,7 @@ window.PPDohody = (() => {
             write(id).sold=day();
             return result('Tady máš celý balíček. Zítra budu mít zase něco na prodej.','Nákup za '+price,{},0,earned(out,amount));
         });
-        add('shop','barter','Vyměnit za '+stock,'Odevzdáš '+need+' · máš '+count(s.need),noTrade||unavailable||limit||needed(s.need),()=>{
+        add('shop','barter','Směnit zásoby za '+stock,'Dáš '+need+'. Máš '+count(s.need)+'.',noTrade||unavailable||limit||needed(s.need),()=>{
             V.take(s.need,supply);
             write(id).sold=day();
             return result('Platí. Přesně tohle mi dneska chybělo.','Směna · '+need,{like:2},0,earned(out,amount));
@@ -157,25 +166,25 @@ window.PPDohody = (() => {
                 return result('Tohle dej do skladu, je to pro vás všechny.','Dar osadě',{like:3},0,describe(out,amount*2));
             });
         }
-        if(l.favor) add('help','favor','Můžeš mi teď pomoct ty?','Využiješ laskavost · '+stock,refusal,()=>{
+        if(l.favor) add('help','favor','Požádat o oplátku','Za dřívější pomoc získáš '+stock+'. Laskavost tím vyčerpáš.',refusal,()=>{
             delete write(id).favor;
             return result('Teď jsme si kvit. Až budeš zase něco potřebovat, stav se.','Oplacená laskavost',{},0,earned(out,amount));
         });
         const lesson=V.attributes[s.skill];
-        add('help','learn',s.lesson,'35 peněz · +25 XP · '+lesson+' +1 při rozhovorech',refusal||unavailable||(l.trained?'Naučeno':V.lessonBonus(s.skill)>=3?'Maximum výcviku +3':'')||needTrust(20)||needed('money',35),()=>{
+        add('help','learn',s.lesson,'Zaplatíš 35 peněz. Získáš 25 XP a bonus pro rozhovory ('+lesson+' +1).',refusal||unavailable||(l.trained?'Naučeno':V.lessonBonus(s.skill)>=3?'Maximum výcviku +3':'')||needTrust(20)||needed('money',35),()=>{
             V.take('money',35);
             write(id).trained=true;
             addXP(25);
             return result('Dobrá práce. Až se do toho příště pustíš, vzpomeň si na dnešek.','Výcvik · '+s.lesson,{respect:4},0,'+25 XP · '+lesson+' +1 při rozhovorech');
         });
         if(id!=='kid_peta') {
-            add('help','escort','Půjdeme kousek spolu?','Příští cesta bude o 15 % kratší · vyraz do 2 hodin',refusal||unavailable||needTrust(30)||cooled('walked')||(V.escort()?'Doprovod už máš':'')||(V.visit(id)?'Už máte domluvenou návštěvu':''),()=>{
+            add('help','escort','Požádat o doprovod','Příští cesta bude o 15 % kratší · vyraz do 2 hodin',refusal||unavailable||needTrust(30)||cooled('walked')||(V.escort()?'Doprovod už máš':'')||(V.visit(id)?'Už máte domluvenou návštěvu':''),()=>{
                 write(id).walked=day();
                 state.npcEscort={id,from:state.world.currentLocation,until:Date.now()+2*HOUR};
                 return result('Ukážu ti zkratku. Za další zastávkou se zase rozdělíme.','Domluvený doprovod',{},0,'Vyraz do '+stamp(state.npcEscort.until));
             });
         }
-        add('help','invite','Přijdeš k nám do osady?','Příchod za 10 minut · návštěva na 24 hodin · nabídka pro sklad',
+        add('help','invite','Pozvat do osady','Příchod za 10 minut · návštěva na 24 hodin · nabídka pro sklad',
             refusal||unavailable||needTrust(35)||(V.activeQuest(id)?'Nejdřív dokonči společný úkol':'')||(V.escort()?.id===id?'Nejdřív dokonči doprovod':'')||
             (guest||V.visit(id)?'Návštěva už probíhá':'')||(l.invitedUntil>Date.now()?'Znovu od '+stamp(l.invitedUntil):''),()=>{
                 const w=write(id), arrive=Date.now()+600000;
@@ -192,12 +201,13 @@ window.PPDohody = (() => {
             return result('Díky za pohostinnost. Uvidíme se doma.','Rozloučení');
         });
         const other=find(s.to);
-        add('help','info','Co víš o ostatních?','Zpráva z okolí · přesvědčení '+chance('info')+' · jednou denně',cooled('asked'),()=>{
+        add('help','info','Co víš o ostatních?','Zjisti, kdo potřebuje pomoc. Šance '+chance('info')+', jeden pokus denně.',cooled('asked'),()=>{
             write(id).asked=day();
             if(!roll('info')) return result('Víc ti neřeknu. I zdi mají uši.','Odmítnutá otázka');
-            const line=other.name+' · '+V.place(V.spot(other))+' · '+V.activity(other)+'. '+(life(other.id).done?'Už se znáte.':'Hodí se '+describe(PPOsudy[other.id].need)+'.');
-            write(id).tip=line;
-            return result(line,'Zpráva · '+line,{like:1});
+            // Starší uložené tipy jsou text. Cíl má vždy rozhodovat podle příběhu,
+            // zásoby a místo zjišťujeme znovu při každém otevření.
+            write(id).tip={to:other.id,time:Date.now()};
+            return {...result(tipText(id),'Tip · '+other.name,{like:1}),target:other.id};
         });
         if(id!=='kid_peta') {
             add('shop','pressure','Zastrašit a vynutit si balíček','Šance '+chance('pressure')+' · strach +20 · důvěra −12 · pověst −5',
@@ -267,5 +277,5 @@ window.PPDohody = (() => {
         renderFull();
         return outcome;
     }
-    return {options,execute};
+    return {options,execute,tipText};
 })();

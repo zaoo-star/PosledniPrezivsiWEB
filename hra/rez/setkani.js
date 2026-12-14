@@ -39,11 +39,34 @@ window.PPSetkani = (() => {
         if (i < 0) return npcIconLarge(id, null, '3rem');
         return `<span class="sk-face sk-sheet${1+(i>>4)}" aria-hidden="true" style="--fx:${(i%4)*100/3}%;--fy:${((i>>2)%4)*100/3}%"></span>`;
     }
+    // Stejné obrázky, písmo a devítidílné rámy jako v osadě a v obchodě.
+    const art={chat:'chat-bubble',trade:'scales',gift:'basket',quest:'board',story:'open-book',
+        visits:'three-friends',relation:'handshake',send:'envelope',dice:'dice',map:'treasure-map',
+        help:'help',time:'hourglass',learn:'brain',travel:'run',money:'two-coins',home:'village',
+        danger:'hazard-sign',use:'backpack',info:'magnifying-glass',buy:'shopping-cart'};
+    function actionArt(glyph) {
+        if(art[glyph]) return '<img class="sk-art" src="img/tlacitka/'+art[glyph]+'.webp?v=1" alt="">';
+        return glyph ? icon(glyph) : '';
+    }
+    function scenery(npc) {
+        const loc=WORLD_LOCATIONS.find(place=>place.id===PPVztahy.spot(npc));
+        return loc?.id==='shelter'?'img/ilu/ilu_bunker.webp':'img/vypravy/'+cv2SceneFor(loc)+'.webp';
+    }
+    function plate(b,glyph) {
+        if(b.classList.contains('li-summary')) return;
+        const text=clean(b.textContent);
+        b.dataset.plate= glyph==='x'?'x':b.classList.contains('li-risk')?'danger':
+            b.classList.contains('sk-back')||/^Zpět/i.test(text)?'back':
+            /^Zavřít/i.test(text)?'close':/^(Zrušit|Odmítnout)/i.test(text)?'cancel':
+            b.classList.contains('sk-main')||b.classList.contains('sk-claim')||/^(Přijmout|Potvrdit|Odevzdat|Předat zásoby)/i.test(text)?'ok':
+            /^Koupit/i.test(text)?'buy':'plain';
+    }
     function button(container, label, glyph, click, cls='') {
         const b = document.createElement('button');
         b.type='button';
         b.className='pa-no-icons sk-btn '+cls;
-        b.innerHTML=(glyph ? icon(glyph) : '')+`<span>${txt(label)}</span>`;
+        b.innerHTML=actionArt(glyph)+`<span>${txt(label)}</span>`;
+        plate(b,glyph);
         b.addEventListener('click',click);
         container.appendChild(b);
         return b;
@@ -77,6 +100,7 @@ window.PPSetkani = (() => {
                 </div>
             </div>
             <div class="sk-body">${profile?'':`<div class="sk-title">${txt(pageTitle)}</div>`}</div>`;
+        box.style.setProperty('--scene','url('+scenery(npc)+')');
         const body = box.querySelector('.sk-body');
         function close() {
             overlay.remove();
@@ -86,7 +110,7 @@ window.PPSetkani = (() => {
         const x = button(overlay,'Zavřít','x',close,'sk-x');
         x.setAttribute('aria-label','Zavřít');
         if (!profile && allowBack) {
-            button(body,'Zpět','back',leave(()=>showNPCDetail(npc.id)),'sk-back');
+            button(body,'Zpět na profil','back',leave(()=>showNPCDetail(npc.id)),'sk-back');
         }
         overlay.addEventListener('click',e=>{ if (e.target===overlay) close(); });
         overlay.addEventListener('keydown',e=>{
@@ -113,6 +137,7 @@ window.PPSetkani = (() => {
             b.className='sk-btn pa-no-icons';
             if (flex) b.style.flex=flex;
             if (/^(acceptNPCQuest|completeNPCQuest|completeDeliverQuest)/.test(b.getAttribute('onclick')||'')) b.classList.add('sk-main');
+            plate(b);
         }
         const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
         while(walker.nextNode()) {
@@ -374,7 +399,8 @@ window.PPSetkani = (() => {
         const id=npc.id, t=trustOf(id);
         const {body,leave}=open(npc,'Dát dar');
         body.insertAdjacentHTML('beforeend',`
-            <div class="li-hint">Ocení · ${txt(PPVztahy.items[PPOsudy[id].need])} &nbsp; / &nbsp; Nechce · ${txt(PPVztahy.items[PPOsudy[id].avoid])}</div>
+            <div class="li-hint">Ocení hlavně ${txt(PPVztahy.giftName(PPOsudy[id].need))}. Nevhodný dar (${txt(PPVztahy.items[PPOsudy[id].avoid].toLowerCase())}) sníží sympatie o 3.</div>
+            ${PPVztahy.life(id).done?'':'<div class="li-due">Dar se do příběhu nepočítá. Zásoby pro příběh předej v části „'+txt(PPOsudy[id].title)+'“.</div>'}
             <div class="sk-columns"><span>Dar</span><span>Máš</span><span>Důvěra</span></div>
             <div id="giftOptionsContainer"></div>`);
         const container=body.querySelector('#giftOptionsContainer');
@@ -394,6 +420,7 @@ window.PPSetkani = (() => {
                 submit.disabled=false;
                 submit.querySelector('span').textContent='Darovat · '+label+(gift.mood<0?' · sympatie −3':'');
                 submit.classList.toggle('li-risk',gift.mood<0);
+                plate(submit);
             });
             el.dataset.gift=key;
             if(gift.mood<0) el.classList.add('li-unwanted');
@@ -418,5 +445,5 @@ window.PPSetkani = (() => {
     }
 
     const detail = (id,title,html) => page(id,title,html,[],false);
-    return {open,button,icon,questRewards,detail,profile,portrait,rank,meter,where,trustOf,page,talk,give,gifts,available,received};
+    return {open,button,icon,scenery,questRewards,detail,profile,portrait,rank,meter,where,trustOf,page,talk,give,gifts,available,received};
 })();
