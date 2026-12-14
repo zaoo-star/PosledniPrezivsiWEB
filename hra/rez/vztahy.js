@@ -128,6 +128,7 @@ window.PPVztahy = (() => {
         return v?.until>Date.now()?v:null;
     }
     function activeQuest(id) {
+        if(id==='fortune_rosa' && ['invited','turned'].includes(life(id).pubCard)) return true;
         if(state.npcQuests?.[id]?.id || Object.values(state.npcQuests||{}).some(q=>q?.id && q.deliverTarget===id)) return true;
         if(typeof STORY_ARCS!=='undefined' && typeof storyArcCurrentStep==='function')
             return Object.keys(STORY_ARCS).some(key=>state.storyArcs?.[key]?.status==='active' && storyArcCurrentStep(key)?.npc===id);
@@ -199,6 +200,7 @@ window.PPVztahy = (() => {
     }
     function tasks(id) {
         const l=life(id), s=PPOsudy[id], v=visit(id), a=[];
+        if(l.pubCard&&l.pubCard!=='done') a.push(l.pubCard==='turned'?'Vrátit kartu · Hospoda':'Otočit kartu · Hospoda');
         if(l.promise) a.push(l.promise.late?'Nesplněný slib':('Slib do '+stamp(l.promise.due)));
         if(l.loan) a.push('Dluh '+l.loan.amount+(l.loan.late?' po splatnosti':' do '+stamp(l.loan.due)));
         if(l.deal) a.push(l.deal.due<=Date.now()?'Vyzvedni podíl':'Podíl od '+stamp(l.deal.due));

@@ -32,7 +32,7 @@ window.PPSousede=(()=>{
         const r=memory(p.id);
         const first=!answer&&m.lastTalk!==p;
         if(first){r.visits++;m.lastTalk=p;}
-        if(answer)return p.reply;
+        if(answer)return p.id==='rosa'?PPPribeh.invitation():p.reply;
         if(r.offence)return labels[r.offence];
         if(p.id==='milena'&&K.get().taken===day())return 'Bez těch léků dneska několika lidem nepomůžu.';
         if(p.id==='jan'&&K.get().debt)return 'Někdo tě poznal. Můžeme se dohodnout na náhradě škody.';
@@ -66,9 +66,11 @@ window.PPSousede=(()=>{
         return list.map(([id,text])=>'<button data-cmd="kr-'+id+'" '+(id==='rano'?'disabled':'')+'>'+text+'</button>').join('');
     }
     function clue(m){
-        const q=quest();if(!q)return '';
+        const card=PPVztahy.life('fortune_rosa').pubCard;
+        const table=card&&card!=='done'&&!m.byId.pivo?.gone?'<button class="bc-repair" data-go="pivo">Rosa · Hospoda ›</button>':'';
+        const q=quest();if(!q)return table;
         const [id,name]=parts[q.step],p=m.byId[id];
-        return p&&!p.gone?'<button class="bc-repair" data-go="'+id+'">'+name+' · '+p.name+' ›</button>':'';
+        return table+(p&&!p.gone?'<button class="bc-repair" data-go="'+id+'">'+name+' · '+p.name+' ›</button>':'');
     }
     function offer(k){
         if(k.debt)return 8;
