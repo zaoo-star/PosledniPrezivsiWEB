@@ -310,7 +310,7 @@ if town:
     subprocess.run(['montage',*frames,'-background','none','-tile','13x30','-geometry','+0+0','-quality','91',str(path/'les-obcane.webp')],check=True)
 elif '--obcan' in sys.argv:
     render_rows(out,int(sys.argv[-1]))
-else:
+elif "--satna" not in sys.argv:
     frames=render_rows(out)
     if '--test' not in sys.argv:
         subprocess.run(['montage',*frames,'-background','none','-tile','17x8','-geometry','+0+0','-quality','92',str(path/'les-poutnik.webp')],check=True)

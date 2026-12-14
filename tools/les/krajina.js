@@ -280,12 +280,68 @@ function car(){
     tire(-62,-3);tire(20,34);grass(-74,5,1.2,true);grass(28,48,1.4,false);
     g.restore();
 }
+// Ohořelé kmeny. Zbytky větví, zlomené vršky a praskliny v uhelnaté kůře.
+function snag(h,index){
+    const dark='#151718',edge='#82766a',warm='#5f4c39';
+    const lean=[0,-14,8,-9,21][index],broken=index===4;
+    dot('#1c1a17a4',0,-2,27,9);
+    for(let i=0;i<60;i++){
+        const a=R(-24,24),b=R(-8,6);
+        dot(pick(['#332c27','#574a3b','#17191b','#302f2b']),a,b,R(.3,4),R(.6,2));
+    }
+    function limb(x,y,a,l,w,d){
+        const x1=x+l*cos(a),y1=y+l*sin(a);
+        const mid={x:(x1+x)/2+R(-2,2),y:(y1+y)/2+R(-2,2)};
+        line(dark,w+.4,x,y,mid.x,mid.y,x1,y1);
+        line(edge,w*.26,x-w*.3,y-.75,mid.x-w*.3,mid.y-.7,x1,y1);
+        if(d>0){
+            limb(x1,y1,a+R(-.66,.25),l*R(.47,.84),w*.61,d-1);
+            if(rand()<.86)limb(x1,y1,a+R(-1.04,1.05),l*R(.55,.93),w*.55,d-1);
+            if(w>1&&rand()>.42)limb(mid.x,mid.y,a+R(-1.32,-.4),l*.6,w*.34,d-1);
+        }
+    }
+    for(let j=0;j<9;j++){
+        const x=R(-24,24),y=R(-4,6);
+        poly(dark,x,y,-10,-1,0,-29,7,0);line(edge,1,x,y-1,-5,-9,-5,-24);
+    }
+    const H=h*(broken?.71:1),center=u=>lean*u+Math.sin(index+u*8)*u*6;
+    for(let i=0;i<16;i++){
+        const u=(i+1)/18;
+        if(rand()<.24)continue;
+        g.save();g.translate(center(u),-H*u);g.scale(i%2?-1:1,1);
+        limb(0,0,R(-1.29,-.1),R(10,26)*(1.27-u*.45),R(2.5,4.7)*(1.2-u*.62),broken?2:3);
+        g.restore();
+    }
+    for(let i=0;i<22;i++){
+        const u=i/22,v=(i+1)/22,x=center(u),b=center(v),y=-H*u,z=-H*v,w=9-(broken?4:8)*u;
+        poly(dark,x-w,y,b-w+.3,z,b+w,z,x+w,y);
+        for(let j=0;j<11;j++){
+            const l=R(-w,w);
+            line(l< -w*.56?pick([edge,warm,'#aa8d64']):pick(['#292824',dark,'#3a3430','#0e1011']),R(.6,1.6),x+l,y,b+l,z+R(-2,3));
+        }
+    }
+    if(broken)for(let i=-5;i<5;i++)line(i<0?edge:dark,1.8,center(1)+i,-H,center(1)+i+1,-H-R(1,16));
+}
+function patina(layer){
+    const im=g.getImageData(0,0,cv.width,cv.height),a=im.data;
+    const ground=layer==='zem';
+    for(let i=0;i<a.length;i+=4){
+        if(!a[i+3])continue;
+        const r=a[i],v=a[i+1],b=a[i+2],l=r*.28+v*.61+b*.11;
+        const sat=ground?.35:(r>1.5*v?.63:.42),base=l*(1-sat),h=Math.max(0,1-l/142);
+        a[i]=base+r*sat-h*4;
+        a[i+1]=base+v*sat;
+        a[i+2]=base+b*sat+h*5-3;
+    }
+    g.putImageData(im,0,0);
+}
 function objects(){
     // Atlas 4 × 3. Každý sprit má patu v (160,262), dlaždice 320 × 360.
     plate(1280,1080,1.5);
     for(let i=0;i<12;i++){
         g.save();g.translate(i%4*320+160,Math.floor(i/4)*360+262);
-        if(i<5)fir([188,220,145,176,154][i],i===3,i===4);
+        if(i===0)fir(179,false,false);
+        if(i>0&&i<5)snag([0,202,138,169,152][i],i);
         if(i===5)junk();
         if(i===6){barrel(-10,-5,13);barrel(11,7,11);grass(-16,7,1,false);}
         if(i===7)car();
@@ -311,6 +367,8 @@ function objects(){
 }
 if(vrstva==='zem')earth();
 else if(vrstva==='objekty')objects();
+else if(['ohen','trosky'].includes(vrstva))spaleniste(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,stone});
 else oblasti(vrstva,{plate,rand,R,pick,poly,line,dot,glow,grain,fir,cabin,barrel,stone,grass});
-return cv.toDataURL('image/webp',['svet','objekty'].includes(vrstva)?.93:vrstva==='zem'?.81:.76).split(',')[1];
+if(vrstva==='zem'||vrstva==='objekty')patina(vrstva);
+return cv.toDataURL('image/webp',['svet','objekty','trosky'].includes(vrstva)?.93:vrstva==='zem'?.81:.76).split(',')[1];
 };

@@ -1,5 +1,6 @@
 """Přepočítá textury pro izometrické lokace. Vyžaduje Chromium a Playwright."""
 import os
+import sys
 import base64
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -10,8 +11,11 @@ with sync_playwright() as pw:
     page = browser.new_page()
     page.add_script_tag(path=root / 'krajina.js')
     page.add_script_tag(path=root / 'oblasti.js')
-    for layer in ['zem', 'objekty', 'svet', 'mesto', 'laborator', 'dul', 'sopka', 'pole', 'snih',
+    page.add_script_tag(path=root / 'spaleniste.js')
+    for layer in ['ohen','trosky','zem', 'objekty', 'svet', 'mesto', 'laborator', 'dul', 'sopka', 'pole', 'snih',
                   'tovarna', 'pustina', 'mocal', 'pristav', 'pevnost', 'hrbitov']:
+        if len(sys.argv)>1 and layer not in sys.argv[1:]:
+            continue
         data = page.evaluate('layer => krajina(layer)', layer)
         (root.parents[1] / 'hra' / 'rez' / f'les-{layer}.webp').write_bytes(base64.b64decode(data))
     browser.close()

@@ -249,7 +249,7 @@ window.PPMestoArt=(()=>{
     }
     function init(m){
         const {load}=PPLes.art;
-        for(const a of ['les-obcane','les-poutnik','les-objekty','university','barracks'])load(a);
+        for(const a of ['les-obcane','les-poutnik','les-objekty','les-ohen','university','barracks'])load(a);
         m.ground=ground(m);m.castle=castle(m.rand);
         const plan=buffer(680,360);
         plan.fillStyle='#242419';plan.fillRect(0,0,680,360);
@@ -313,7 +313,7 @@ window.PPMestoArt=(()=>{
             g.strokeStyle='#ffd46b';g.lineWidth=2;
             g.beginPath();g.ellipse(m.end.x,m.end.y,23+Math.sin(now*.006)*2,11,0,0,Math.PI*2);g.stroke();
         }
-        const atlas=load('les-objekty'),citizens=load('les-obcane');
+        const atlas=load('les-objekty'),citizens=load('les-obcane'),fire=load('les-ohen'),fx=window.PPPopel;
         function person(p){
             const {x,y}=p;
             const you=p===hero,human=you?72:60;
@@ -367,6 +367,10 @@ window.PPMestoArt=(()=>{
             }else{
                 const im=load(art==='nadrazi'?'university':art);
                 if(im)g.drawImage(im,x-s/2,y-s*.77,s,s);
+                if(fire&&fx){
+                    if(art==='firepit')fx.fire(g,fire,x,y-s*.28,s*.004,now,1);
+                    if(['foundry','forge','kitchen'].includes(art))fx.smoke(g,fire,x+s*.1,y-s*.55,s*.004,now/1000+Math.abs(x)*.01,true);
+                }
                 height=s*(art==='market'||art==='barracks'?.52:.64);
                 if(['tavern','market','barracks','infirmary','kitchen','forge','firepit','nadrazi'].includes(art))
                     lights.push([x-s*.08,y-s*.19,s*.44]);
@@ -386,6 +390,7 @@ window.PPMestoArt=(()=>{
             light(g,x,y,r*(night?1:.64),night?'#ffae467e':'#ffb83b44');light(g,x,y,r*.21,'#ffb63e9a');
         }
         g.globalCompositeOperation='source-over';
+        fx?.air(g,{left,top,w,h,z},'obec',now);
         for(const p of foreground)person(p);
         g.setTransform(dpr,0,0,dpr,0,0);
         const border=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.3,w/2,h/2,Math.hypot(w,h)*.52);
