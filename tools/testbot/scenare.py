@@ -408,6 +408,8 @@ async def abyss(c):
     await c.page.wait_for_function("window.combatState && document.querySelector('#modal.show #cv2c')",timeout=9500)
     await c.check("Po obnovení probíhá boj na stejném patře",
                   "state.abyss?.currentFloor===5 && combatState.units.some(u=>u.isPlayer) && combatState.units.some(u=>u.team==='enemy')")
+    await c.check("Obnovený boj zachová výpravu bez předčasného odpočtu",
+                  "state.abyss.inProgress && window.isAbyssCombat && combatState.combatType==='abyss' && !state.abyss.lastRunEnd")
 
 
 async def first_shot(c,weapon="pistol",amount=1,kill=False,silver=False):
@@ -1602,6 +1604,10 @@ async def town(c):
     c.step("Osada · přijetí stavu a vykreslení přehledu")
     await f.locator('#summary').wait_for(timeout=45000 if c.run.cfg.web else None)
     await c.page.locator('.rez-town-loading').wait_for(state="hidden")
+    c.step("Osada · přechod z ulice na plán")
+    await f.locator('main.walking').wait_for()
+    await f.locator('#walk').tap()
+    await f.locator('main:not(.walking) nav').wait_for()
     for i in range(4):
         c.step(f"Osada · přepnutí pohledu {i+1}")
         await f.locator('nav button').nth(i).tap()

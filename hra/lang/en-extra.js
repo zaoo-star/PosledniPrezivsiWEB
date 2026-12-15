@@ -4,6 +4,12 @@
     'use strict';
     if (!dict) return;
     dict.extra = {
+      "Zahaj stavbu v osadě": "Start construction in your settlement",
+      "V Úkrytu otevři Budovy. U každé suroviny vidíš dostupné a potřebné množství. Vyber Stavět. Úkol splníš hned po zahájení stavby. Přes rádio může stavitel čerpat jen ze skladu.": "Open Buildings at the Shelter. Each resource shows how much you have and how much you need. Select Build. The task is complete as soon as construction starts. Radio orders use only supplies in storage.",
+      "Osada → Budovy → Stavět": "Settlement → Buildings → Build",
+      "Poškození ×1,5": "Damage ×1.5",
+      "Všichni způsobují o 50 % větší poškození.": "Everyone deals 50% more damage.",
+      "Nový modifikátor!": "New modifier!",
       "Mapa a pustina": "Map and wasteland",
       "Nahoře sleduj zdraví, jídlo, vodu, energii a radiaci. Klepnutím na ukazatel otevřeš podrobnosti.": "Watch health, food, water, energy and radiation at the top. Tap a meter for details.",
       "Po zavření příručky otevři dole Výbavu.": "Close the handbook and tap Gear on the bottom bar.",

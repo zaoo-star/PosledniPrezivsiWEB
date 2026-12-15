@@ -17,6 +17,7 @@ class Dvorce(unittest.TestCase):
             Object.assign(state.settlement,{name:'Hrádek',buildings:['garden','water'],settlers:[{type:'guard'},{type:'medic_s'}]});
             state.buildQueue=[{id:'workshop',name:'Dílna',duration:120000,startTime:Date.now()-30000,category:'settlement'}];
             window.puvodni=state.stats.itemsCrafted;
+            window.stavbyPred=state.stats.buildingsCompleted || 0;
             const a=document.createElement('button');document.body.appendChild(a);a.textContent='Prohlídka';
             PPOsada.open(a);
         }""")
@@ -35,7 +36,15 @@ class Dvorce(unittest.TestCase):
         self.page.clock.set_fixed_time((start+92000)/1000)
         self.js("()=>{processBuildQueue();processBuildQueue()}")
         f.wait_for_function("document.querySelector('#project').hidden")
-        self.assertEqual(self.js("[state.settlement.buildings,state.stats.itemsCrafted-puvodni]"),[['garden','water','workshop'],1])
+        self.assertEqual(self.js("[state.settlement.buildings,state.stats.itemsCrafted-puvodni,state.stats.buildingsCompleted-stavbyPred]"),
+                         [['garden','water','workshop'],0,1])
+        self.assertEqual(self.js('''()=>{
+            const score=calculateMultiplayerScore();
+            state.stats.buildingsCompleted--;
+            const gain=score-calculateMultiplayerScore();
+            state.stats.buildingsCompleted++;
+            return gain;
+        }'''),5)
         self.assertIn('5 / 38',f.locator('#summary').inner_text())
         self.assertTrue(f.locator('#street').is_visible())
 
