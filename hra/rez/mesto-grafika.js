@@ -512,7 +512,6 @@ window.PPMestoArt=(()=>{
         };
         for(const p of m.sites)dot(p,5,'#ffc471');
         for(const p of m.people)dot(p,4,'#80e1d5');
-        for(const t of m.hero.path)dot(t,2,'#fff6b8');
         for(const p of m.guests||[])dot(p,6,'#68bbff');
         dot(m.hero,8,'#caff56');
         g.font='24px "PA Oswald", sans-serif';g.lineWidth=5;g.strokeStyle='#21160f';g.fillStyle='#ffe1a3';
@@ -566,12 +565,12 @@ window.PPMestoArt=(()=>{
             }
             g.restore();
         }
-        for(const t of [hero.to,...hero.path])if(t){
-            oval(g,t.x,t.y,5,3,'#30280f');oval(g,t.x,t.y,3.8,2,'#ffec93');
-        }
-        if(m.end){
-            g.strokeStyle='#ffd46b';g.lineWidth=2;
-            g.beginPath();g.ellipse(m.end.x,m.end.y,23+Math.sin(now*.006)*2,11,0,0,Math.PI*2);g.stroke();
+        if(m.end&&m.stepPing&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+            const k=Math.max(0,(now-m.stepPing)/430);
+            if(k<1){
+                g.save();g.globalAlpha=1-k*k;g.strokeStyle='#ffdc8a';g.lineWidth=2;
+                g.beginPath();g.ellipse(m.end.x,m.end.y,12+22*k,6+10*k,0,0,Math.PI*2);g.stroke();g.restore();
+            }
         }
         const ruins=load('les-ruiny'),scrap=load('les-trosky');
         const atlas=load('les-objekty'),citizens=load('les-obcane'),fire=load('les-ohen'),fx=window.PPPopel;

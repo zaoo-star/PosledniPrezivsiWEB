@@ -724,6 +724,293 @@ class Kontrola(unittest.TestCase):
     def test_decisions_en(self):
         self.check_decisions('en')
 
+    def party(self,lang='en'):
+        j=self.start(lang)
+        j("""()=>{
+            // Záloha musí odpovídat testovací družině, jinak hra obnoví předchozí tři členy.
+            window._lastSaveCompanions=JSON.parse(JSON.stringify(state.companions));
+            window.it=(id,x={})=>({...ITEMS.find(i=>i.id===id),count:1,...x});
+            window.dog=state.companions[0];window.scout=state.companions[1];
+            state.resources.raw_meat=0;
+        }""")
+        return j
+
+    def check_care(self,lang):
+        j=self.party(lang)
+        j("""()=>{
+            Object.assign(dog,{hp:10,maxHp:50,loyalty:99,highestLoyalty:99});
+            state.inv=[it('water',{count:2}),it('water',{_partial:true,value:6,_originalValue:50}),
+                it('holy_water'),it('purified_water'),{id:'water_filter',type:'tool',name:'Filtr'},
+                {id:'spoiled_food',effect:'hunger',type:'food'}];
+            dog.inventory=[it('food',{count:2})];
+            showFeedCompanionDialog('testdog');
+        }""")
+        menu=self.modal()
+        self.assertIn('Their pack' if lang=='en' else 'Batoh parťáka',menu)
+        self.assertIn('Opened' if lang=='en' else 'Načato',menu)
+        self.assertEqual(self.p.locator('.pp-feed article').count(),3)
+        row=self.p.locator('.pp-feed [data-care="water"]').nth(1)
+        for word in ['+3 HP','12 %','+1 lo','60/60 HP']:
+            self.assertIn(word,row.inner_text())
+        row.locator('button').tap()
+        self.assertEqual(j("""[dog.hp,dog.maxHp,dog.loyalty,dog.skillPoints,
+            state.inv.filter(i=>i.id==='water').map(i=>i.count),saved().companions[0].hp]"""),
+            [60,60,100,2,[2],60])
+        self.assertIn('+0 HP',self.modal())
+        j("""document.querySelector('.pp-feed [data-care="food"] button').click()""")
+        self.assertEqual(j("[dog.inventory[0].count,dog.skillPoints,!!dog.lastFed,!!dog.lastWatered]"),[1,2,True,True])
+        self.assertEqual(j("""()=>{
+            const button=document.querySelector('.pp-feed [data-care="water"] button');
+            state.inv.reverse();button.click();return state.inv.find(i=>i.id==='water').count;
+        }"""),2)
+
+    def test_care_en(self):
+        self.check_care('en')
+
+    def test_care_cs(self):
+        self.check_care('cs')
+
+    def test_care_auto(self):
+        j=self.party()
+        self.assertEqual(j("""()=>{
+            state.inv=[it('medkit'),it('holy_water'),it('purified_water')];state.time.days=80;
+            dog.inventory=[{id:'spoiled_food',type:'food',effect:'hunger'},
+                {id:Object.keys(PERISHABLE_FOOD)[0],type:'food',effect:'hunger',obtainedDay:1}];
+            const due=Date.now()-25*3600000;
+            Object.assign(dog,{hp:80,maxHp:80,lastFedTime:due,lastWateredTime:due});
+            feedCompanions();const once=dog.hp;feedCompanions();
+            return [once,dog.hp,state.inv.length,dog.inventory.length,saved().companions[0].hp];
+        }"""),[55,55,3,2,55])
+        self.reload_saved()
+        self.assertEqual(j("""()=>{
+            window.dog=state.companions.find(c=>c.id==='dog');
+            const before=dog.hp;feedCompanions();const after=dog.hp;
+            dog.inventory.push({...ITEMS.find(i=>i.id==='food'),count:2});
+            state.inv=['water','food'].map(id=>({...ITEMS.find(i=>i.id===id),count:2}));
+            feedCompanions();feedCompanions();
+            return [before,after,dog.hp,dog.inventory.find(i=>i.id==='food').count,state.inv.map(i=>i.count),
+                dog.lastFed,dog.lastWatered,!!dog.lastHungerLoss,!!dog.lastThirstLoss];
+        }"""),[55,55,55,1,[1,2],True,True,False,False])
+        self.assertEqual(j("""()=>{
+            state.inv=[];dog.inventory=[];
+            dog.lastFedTime-=90000000;feedCompanions();feedCompanions();const one=dog.hp;
+            dog.lastWateredTime-=90000000;feedCompanions();feedCompanions();const both=dog.hp;
+            dog.lastHungerLoss-=90000000;feedCompanions();return [one,both,dog.hp];
+        }"""),[45,30,20])
+
+    def check_outfit(self,lang):
+        j=self.party(lang)
+        j("""()=>{
+            state.inv=[38,51,77].map(durability=>it('leather_armor',{durability,maxDurability:100}));
+            Object.assign(state.inv[1],{defense:17,upgraded:true});
+            state.equipped.armor=state.inv[2];state.inv.push(it('compass'));
+            showCompanionEquipment('testscout');
+        }""")
+        menu=self.modal()
+        for word in ['38/100','51/100','77/100','3 kg','+17','Upgraded' if lang=='en' else 'Vylepšeno']:
+            self.assertIn(word,menu)
+        search=self.p.locator('#compEquipSearch')
+        search.focus()
+        search.press_sequentially('leather' if lang=='en' else 'kozena')
+        self.assertTrue(j("document.activeElement.id==='compEquipSearch'"))
+        self.assertEqual(self.p.locator('.pp-gear article:visible').count(),3)
+        row=lambda text:self.p.locator('.pp-gear article').filter(has_text=text).locator('button')
+        self.assertTrue(row('77/100').is_disabled())
+        row('51/100').tap()
+        self.assertEqual(j("""[scout.equipped.armor.durability,saved().companions[1].equipped.armor.upgraded,
+            state.equipped.armor.durability,state.inv.filter(i=>i.id==='leather_armor').map(i=>i.durability)]"""),
+            [51,True,77,[38,77]])
+        self.assertIn('Currently equipped' if lang=='en' else 'Na společníkovi',self.modal())
+        j("""()=>{
+            const button=document.querySelector('.pp-gear button[onclick^="equipCompanionItem"]');
+            state.inv.reverse();button.click();
+        }""")
+        self.assertEqual(j('scout.equipped.armor.durability'),51)
+        j("showCompanionEquipment('testscout')")
+        row('38/100').evaluate('el=>el.click()')
+        self.assertEqual(j("""[scout.equipped.armor.durability,
+            state.inv.filter(i=>i.upgraded).map(i=>[i.durability,!!i._ownedByCompanion])]"""),[38,[[51,False]]])
+        self.reload_saved()
+        self.assertEqual(j("""()=>{
+            const c=state.companions.find(c=>c.uniqueId==='testscout');
+            const before=c.equipped.armor.durability;
+            showCompanionEquipment(c.uniqueId);document.querySelector('.pp-gear-worn button').click();
+            return [before,c.equipped.armor,state.inv.filter(i=>i.id==='leather_armor').map(i=>i.durability).sort()];
+        }"""),[38,None,[38,51,77]])
+
+    def test_outfit_cs(self):
+        self.check_outfit('cs')
+
+    def test_outfit_en(self):
+        self.check_outfit('en')
+
+    def test_outfit_weight(self):
+        j=self.party()
+        self.assertEqual(j("""()=>{
+            state.world.currentLocation='old_orchard';
+            state.inv=[];updateCarryWeight();
+            state.inv=[it('leather_armor',{weight:1}),it('food',{weight:state.maxCarryWeight-1})];
+            scout.equipped={armor:it('leather_armor',{weight:3})};
+            showCompanionEquipment('testscout');
+            const disabled=Array.from(document.querySelectorAll('.pp-gear article button'),b=>b.disabled);
+            equipCompanionItem('testscout','armor','leather_armor');unequipCompanionItem('testscout','armor');
+            const before=scout.equipped.armor.weight;state.inv[1].weight-=2;
+            equipCompanionItem('testscout','armor','leather_armor');
+            return [disabled,before,scout.equipped.armor.weight,state.carryWeight===state.maxCarryWeight,
+                state.inv.filter(i=>i.type==='armor').map(i=>i.weight)];
+        }"""),[[True,True],3,1,True,[3]])
+
+
+    def check_pack(self,lang):
+        j=self.party(lang)
+        j("""()=>{
+            const water=it('water',{count:12});delete water.weight;
+            state.inv=[water,it('medkit'),{type:'quest',id:'genesis_document',name:'Genesis',weight:0}];
+            dog.inventory=[it('food',{count:2})];
+            showCompanionInventory('testdog');
+        }""")
+        menu=self.modal()
+        self.assertIn('Quest items' if lang=='en' else 'Předměty k úkolům',menu)
+        self.assertNotIn('Genesis',menu)
+        self.assertIn('6 kg',menu)
+        self.assertEqual(self.p.locator('.pp-bag article').count(),3)
+        field=self.p.locator('#compInvSearchInput')
+        field.fill('water' if lang=='en' else 'lahev')
+        self.p.locator('.pp-bag select').select_option('water')
+        self.assertEqual(self.p.locator('.pp-bag article:visible').count(),1)
+        self.p.locator('.pp-bag article:visible button').tap()
+        self.assertIn('6 × 0.5 kg' if lang=='en' else '6 × 0,5 kg',self.modal())
+        qty=self.p.locator('#transferCountInput')
+        ok=self.p.locator('#pp-transfer-ok')
+        for n in ('','0','-1','1.5','7'):
+            qty.fill(n)
+            self.assertTrue(ok.is_disabled())
+        self.p.locator('.pp-transfer button[onclick="adjustTransferCount(Infinity)"]').tap()
+        self.assertIn('5 kg / 5 kg',self.modal())
+        ok.tap()
+        self.assertEqual(j("""[dog.inventory[1].count,state.inv[0].count,getCompanionCurrentWeight(dog),
+            saved().companions[0].inventory[1].count,state.carryWeight]"""),[6,6,5,6,4])
+        self.assertEqual(self.p.locator('.pp-bag article:visible').count(),2)
+        self.p.locator('.pp-bag article:visible button').first.tap()
+        self.p.locator('#transferCountInput').fill('3')
+        self.assertIn('1.5 kg' if lang=='en' else '1,5 kg',self.modal())
+        ok.tap()
+        self.assertEqual(j("[dog.inventory[1].count,state.inv[0].count,state.carryWeight]"),[3,9,5.5])
+        self.assertEqual(j("""()=>{
+            transferToCompanion('testdog',2);
+            const stayed=state.inv.some(i=>i.id==='genesis_document');
+            if (stayed) dog.inventory.push(state.inv.pop());
+            transferFromCompanion('testdog',dog.inventory.length-1);
+            return [stayed,state.inv.at(-1).id,dog.inventory.length];
+        }"""),[True,'genesis_document',2])
+
+    def test_pack_cs(self):
+        self.check_pack('cs')
+
+    def test_pack_en(self):
+        self.check_pack('en')
+
+    def test_pack_stale(self):
+        j=self.party()
+        self.assertEqual(j("""()=>{
+            const cap=getCompanionMaxCarry(dog);
+            dog.inventory=[it('food',{weight:cap-0.3})];
+            state.inv=[it('water',{count:3,weight:0.1}),it('medkit',{count:3,weight:0.1})];
+            showCompanionInventory('testdog');
+            const stale=document.querySelector('[data-pack-section]:last-of-type article button');
+            state.inv.reverse();stale.click();
+            const oldPrompt=!!document.querySelector('.pp-transfer');
+            for (const n of [NaN,-1,0,1.5,4]) transferToCompanion('testdog',1,n);
+            const before=state.inv[1].count;
+            transferToCompanion('testdog',1,3);
+            return [oldPrompt,before,dog.inventory[1].id,dog.inventory[1].count,getCompanionCurrentWeight(dog)];
+        }"""),[False,3,'water',3,5])
+
+
+    def test_walk_clean(self):
+        j=self.start('en')
+        self.p.set_viewport_size(dict(width=860,height=550))
+        j("""()=>{
+            launch('swamp_cabin');
+            window.S=M.session(E.les);S.next=performance.now()+1e6;
+            window.cv=document.querySelector('#ve2c');
+        }""")
+        self.p.wait_for_function('!!PPLes.point(E,E.ve2.hero)')
+        result=j("""()=>{
+            const V=E.ve2,g=cv.getContext('2d'),lines=[],labels=new Set();
+            const dash=g.setLineDash,write=g.fillText,ring=PPDetail.ring;
+            let position=null;
+            g.setLineDash=function(v){if(v.join(',')==='6,6')lines.push(this.strokeStyle);return dash.call(this,v)};
+            g.fillText=function(t,...a){labels.add(t);return write.call(this,t,...a)};
+            PPDetail.ring=function(ctx,x,y,enemy,...a){
+                if(!enemy)position=[x,y];return ring(ctx,x,y,enemy,...a);
+            };
+            const click=(x,y)=>{
+                const p=PPLes.point(E,{x,y}),b=cv.getBoundingClientRect();
+                const o={button:0,pointerId:66,clientX:b.left+p.x,clientY:b.top+p.y};
+                const cap=cv.setPointerCapture;cv.setPointerCapture=()=>{};
+                try{for(const t of ['pointerdown','pointerup'])cv.dispatchEvent(new PointerEvent(t,o))}
+                finally{cv.setPointerCapture=cap}
+            };
+            const frame=t=>{PPLes.draw(E,cv,t);return position};
+            const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+            click(6,11);
+            const first=S.walk;
+            const t=first.t+first.duration*.42,before=frame(t);
+            click(9,16);
+            const gap=distance(before,frame(t)),goal=V.route.at(-1),start=S.walk.to;
+            let turns=0,steps=0,maxJump=0;
+            while(S.walk && steps++<12){
+                const w=S.walk,end=w.t+w.duration,pre=frame(end-1),post=frame(end+1);
+                maxJump=Math.max(maxJump,distance(pre,post));
+                if(S.walk && (w.delta.x!==S.walk.delta.x||w.delta.y!==S.walk.delta.y))turns++;
+            }
+            return {lines,goal,end:V.hero,start,gap,maxJump,turns,steps,labels:[...labels],done:!S.walk&&!S.ping};
+        }""")
+        self.assertEqual(result['lines'],[])
+        self.assertEqual(result['goal'],dict(x=9,y=16))
+        self.assertEqual(result['end'],result['goal'])
+        self.assertTrue(result['done'])
+        self.assertGreater(result['turns'],0)
+        self.assertLess(result['gap'],0.01)
+        self.assertLess(result['maxJump'],1)
+        self.assertNotIn('Vstoupit',result['labels'])
+
+
+    def check_dismiss(self,lang):
+        j=self.party(lang)
+        j("""()=>{
+            state.world.currentLocation='old_orchard';
+            state.inv=[];updateCarryWeight();
+            state.inv=[it('medkit',{weight:state.maxCarryWeight-.5})];
+            state.world.groundLoot={};
+            scout.inventory=[it('water'),it('water',{value:6,_originalValue:50,_partial:true}),
+                {id:'genesis_document',type:'quest',weight:0,name:'Genesis'}];
+            scout.equipped={armor:it('leather_armor',{durability:38,maxDurability:100})};
+            confirmDismissCompanion('testscout');
+        }""")
+        menu=self.modal()
+        self.assertIn('On the ground' if lang=='en' else 'Na zemi',menu)
+        self.assertIn('To your bag' if lang=='en' else 'Do tvého batohu',menu)
+        self.assertIn('38/100',menu)
+        self.assertEqual(j("""()=>{
+            const go=()=>document.querySelector('.pp-dismiss button[onclick^="dismissCompanion"]').click();
+            state.inv[0].weight+=2;
+            go();
+            const check=state.companions.includes(scout)&&!getGroundLoot().length;
+            go();
+            return [check,state.companions.length,saved().companions.length,state.inv.at(-1).id,
+                getGroundLoot().filter(i=>i.id==='water').map(i=>i.value).sort((a,b)=>a-b),
+                getGroundLoot().find(i=>i.type==='armor').durability];
+        }"""),[True,1,1,'genesis_document',[6,50],38])
+
+    def test_dismiss_en(self):
+        self.check_dismiss('en')
+
+    def test_dismiss_cs(self):
+        self.check_dismiss('cs')
+
+
     def check_ambush(self,lang):
         j = self.start(lang)
         j('state.companions=[];handleCombatEvent(1)')

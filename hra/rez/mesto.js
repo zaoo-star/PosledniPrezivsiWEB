@@ -213,7 +213,7 @@ window.PPMesto=(()=>{
         if(!path){note(m,'Sem cesta nevede');return;}
         hide(m);m.reply=m.call=null;m.target=p;m.traffic=0;m.walk=true;m.end=path.at(-1)||base;
         if(!m.follow)center(m);
-        m.follow=true;a.path=path;
+        m.follow=true;a.path=path;m.stepPing=performance.now();
         note(m,p?(window.PP_LANG==='en'&&window.ppT?'Destination • '+ppT(p.name):'Cíl • '+p.name):'',p?12000:0);
     }
     function arrived(m){
@@ -238,6 +238,8 @@ window.PPMesto=(()=>{
             a.duration=(a.speed||300)*(straight?Math.SQRT2:1)*pace;
         }
         if(!a.to)return;
+        // Zbytek snímku patří dalšímu kroku. Na rohu neztrácet čas při každém překročení políčka.
+        dt+=a.stepRest||0;a.stepRest=0;
         const before=a.progress,k=Math.min(1,before+dt/a.duration);
         a.progress=k;
         const span=Math.hypot(a.cell.x-a.to.x,2*(a.cell.y-a.to.y));
@@ -246,6 +248,7 @@ window.PPMesto=(()=>{
         a.x=a.cell.x+(a.to.x-a.cell.x)*k;a.y=a.cell.y+(a.to.y-a.cell.y)*k;
         a.frame=1+Math.floor(a.stride*12);
         if(k>=1){
+            if(a.path.length)a.stepRest=Math.max(0,dt-(1-before)*a.duration);
             a.cell=a.to;a.to=null;a.progress=0;if(!a.path.length)a.frame=0;
         }
     }
@@ -287,7 +290,7 @@ window.PPMesto=(()=>{
         if(!here()||state.activeTab!==m.tab){close();return;}
         m.raf=requestAnimationFrame(t=>tick(m,t));
         const elapsed=now-m.since;
-        if(elapsed<25)return;
+        if(elapsed<(m.walk&&!fieldArt.eco()?15:25))return;
         m.since=now;
         if(modal()||document.hidden){m.paused=true;return;}
         // Po pomalém snímku dohnat pohyb v krátkých krocích, po návratu z pozadí nepřeskakovat.

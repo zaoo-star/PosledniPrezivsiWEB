@@ -878,7 +878,19 @@ window.PPLes = (() => {
             }
             go(E,p,loot);
         }
-        function step(E,s,t,start) {
+        // Bod na společné hraně je bezpečný jen tehdy, když jsou obě pole volná.
+        function stepEnd(E,from,start,dest,next){
+            const end=pos(dest),base=pos(from);
+            if(next&&Math.abs(from.y-next.y)===2&&pos(next).x===base.x){
+                const side=at(dest.x+Math.sign(base.x-end.x),dest.y);
+                if(valid(side)&&!solid(side)&&!E.enemies.some(e=>e.alive&&
+                    (dist(dest,e.cell)<=2||eq(side,e.cell))))end.x=start.x;
+            }
+            return end;
+        }
+        // Délku počítáme na zemi, před izometrickým zkrácením.
+        const span=(a,b)=>Math.hypot(b.x-a.x,(b.y-a.y)/PPTeren.depth)/65;
+        function step(E,s,t,prior) {
             const v=E.ve2;
             if(s.menuAfterStep){
                 s.menuAfterStep=false;
@@ -887,20 +899,25 @@ window.PPLes = (() => {
             if(!s.goal)return;
             const dest=v.route.shift();
             if(dest){
-                const launch=!start,was=v.facing,from=pos(v.hero),end=pos(dest),next=v.route[0];
-                start=start||from;
-                // Dvě sousední volná pole umožní jít po společné hraně přímo.
-                // U překážky a před bojem se vracíme přesně do středu políčka.
-                if(next&&Math.abs(v.hero.y-next.y)===2&&pos(next).x===from.x){
-                    const side=at(dest.x+Math.sign(from.x-end.x),dest.y);
-                    if(valid(side)&&!solid(side)&&!E.enemies.some(e=>e.alive&&
-                        (dist(dest,e.cell)<=2||eq(side,e.cell))))end.x=start.x;
+                const start=prior?.end||pos(v.hero),next=v.route[0];
+                const was=prior?.velocity?facing(at(0,0),prior.velocity,v.facing):v.facing;
+                const end=stepEnd(E,v.hero,start,dest,next);
+                const length=span(start,end),pace=stepDuration*PPKraj.speed(E);
+                const duration=pace*(pit(dest)?1.35:1)*clamp(length,.79,1.14);
+                const delta=at(end.x-start.x,end.y-start.y);
+                // Společná tečna sousedních úseků zaoblí zatáčku uvnitř polí.
+                // Pozice na hranici kroku zůstává přesná i při změně cíle za chůze.
+                const enter=prior?.velocity&&prior.next&&eq(prior.next,dest)?
+                    at(prior.velocity.x*duration,prior.velocity.y*duration):delta;
+                let velocity=null,leave=delta;
+                if(next){
+                    const after=stepEnd(E,dest,end,next,v.route[1]);
+                    const time=duration+pace*(pit(next)?1.35:1)*clamp(span(end,after),.79,1.14);
+                    velocity=at((after.x-start.x)/time,(after.y-start.y)/time);
+                    leave=at(velocity.x*duration,velocity.y*duration);
                 }
                 v.facing=facing(start,end,was);
-                // Přímý průchod mezi dvěma hexagony může zkrátit krok.
-                // Vzdálenost na podlaze měříme před izometrickým zkrácením.
-                const length=Math.hypot(end.x-start.x,(end.y-start.y)/PPTeren.depth)/65;
-                s.walk={from:v.hero,to:dest,start,end,t,was,length,launch,duration:stepDuration*PPKraj.speed(E)*(pit(dest)?1.35:1)*clamp(length,.79,1.14)};
+                s.walk={from:v.hero,to:dest,start,end,t,was,length,launch:!prior,duration,next,velocity,enter,leave,delta};
                 return;
             }
             const loot=s.loot,goal=s.goal,passage=s.passage;
@@ -970,7 +987,7 @@ window.PPLes = (() => {
                     const enemy=s.waitFor;s.waitFor=null;
                     if(enemy.prop)PPOkoli.explore(E,s,enemy.prop,enemy.ground);else choose(E,enemy);return;
                 }
-                step(E,s,Math.max(w.t+w.duration,t-45),w.end);
+                step(E,s,Math.max(w.t+w.duration,t-65),w);
             }
             if(!v.busy&&!s.aim&&!s.shot&&t>=s.next&&E.running&&!v.busy&&!document.hidden){
                 const life=world();
@@ -1286,7 +1303,13 @@ window.PPLes = (() => {
             if(fill){g.fillStyle=fill;g.fill();}
             if(stroke){g.strokeStyle=stroke;g.lineWidth=sz;g.stroke();}
         }
+        const signs={'Brašna':'Satchel','Bedna':'Crate','Ostatky':'Remains','Žere maso':'Eating meat',
+            'Jde za masem':'Following the bait','Suť':'Rubble','Uprchlík':'Refugee','Skrýš':'Stash',
+            'Úkryt • nelze spát':'Shelter • cannot sleep','Tvůj úkryt':'Your shelter','Obchodník':'Trader'};
         function badge(g,x,y,text,c='#ffdf97'){
+            if(window.PP_LANG==='en'&&typeof text==='string'){
+                text=Object.hasOwn(signs,text)?signs[text]:(window.ppT?.(text)||text).replace(/^Maso • /,'Meat • ');
+            }
             g.save();const {a:scale,e:offset}=g.getTransform();
             const size=clamp(13*(g.canvas.width/g.canvas.clientWidth||1)/scale,8.6,24);
             g.font='600 '+size+'px "PA Oswald", sans-serif';g.textAlign='center';
@@ -1300,6 +1323,14 @@ window.PPLes = (() => {
         }
         function image(g,im,x,y,w,h=w){if(im)g.drawImage(im,x-w/2,y-h,w,h);}
         function mix(a,b,k){return at(a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k);}
+        function along(w,k){
+            const p=mix(w.start,w.end,k);
+            if(!w.delta)return p;
+            const a=k*(1-k)*(1-k),b=k*k*(1-k);
+            p.x+=a*(w.enter.x-w.delta.x)-b*(w.leave.x-w.delta.x);
+            p.y+=a*(w.enter.y-w.delta.y)-b*(w.leave.y-w.delta.y);
+            return p;
+        }
         function footfall(g,walk,k){
             const a=walk.start,b=walk.end;
             const wet=zone==='pristav'||zone==='mocal';
@@ -1307,7 +1338,7 @@ window.PPLes = (() => {
             for(let step=0;step<2;step++){
                 const t=k*2-step;
                 if(t<0||t>=1)continue;
-                const f=mix(a,b,.12+step*.5),side=step===0?1:-1;
+                const f=along(walk,.12+step*.5),side=step===0?1:-1;
                 f.x+=side*(b.y-a.y)*.14;f.y-=side*(b.x-a.x)*.049;
                 g.save();g.globalAlpha=(1-t)*.5;
                 if(wet)dot(g,f.x,f.y,5+t*12,2+t*5,null,'#d7f0dc',1);
@@ -1321,9 +1352,9 @@ window.PPLes = (() => {
         function scene(g,w,h,now,E,cs){
             const s=session(cs?cs.les:E.les),v=E?.ve2;
             const walk=s.walk,linear=walk?clamp((now-walk.t)/walk.duration,0,1):1;
-            const k=walk&&!walk.outside?PPDetail.stride(linear,walk.launch,!v?.route.length):linear;
+            const k=walk&&!walk.outside?PPDetail.stride(linear,walk.launch,!walk.next):linear;
             const lead=cs?.units.find(u=>u.isPlayer)||v?.hero||home;
-            const hero=walk?mix(walk.start,walk.end,k):pos(lead);
+            const hero=walk?along(walk,k):pos(lead);
             if(cs&&s.lastCell!==id(lead)){s.lastCell=id(lead);s.auto=true;}
             const focus=cs?.selectedUnit,follow=walk?.outside?walk.start:focus?.isCompanion&&cs.manualCompanions?pos(focus):hero;
             const elapsed=clamp(now-(s.tick||now),1,90);s.tick=now;
@@ -1341,9 +1372,13 @@ window.PPLes = (() => {
                         tx+=clamp(dx*.5,-w*.31/(s.z*baseZoom(w,h)),w*.31/(s.z*baseZoom(w,h)));
                         ty+=clamp(dy*.5,-h*.23/(s.z*baseZoom(w,h)),h*.23/(s.z*baseZoom(w,h)));
                     }
-                }else if(walk&&!walk.outside){
-                    tx+=(walk.end.x-walk.start.x)*.36*(v.route.length?1:1-k);
-                    ty+=(walk.end.y-walk.start.y)*.36*(v.route.length?1:1-k);
+                }else if(walk&&!walk.outside&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+                    // Kamera sleduje tečnu, ne skoky mezi směry jednotlivých polí.
+                    const a=along(walk,Math.max(0,k-.1)),b=along(walk,Math.min(1,k+.1));
+                    const ahead=(walk.launch?Math.min(1,k*3):1)*(walk.next?1:1-k);
+                    const scale=.24*ahead/(Math.min(1,k+.1)-Math.max(0,k-.1));
+                    tx+=(b.x-a.x)*scale;
+                    ty+=(b.y-a.y)*scale;
                 }
                 s.cx+=(tx-s.cx)*ease;
                 s.cy+=(ty-s.cy)*ease;
@@ -1586,12 +1621,6 @@ window.PPLes = (() => {
                     g.strokeStyle=target?'#ff7153':active?'#dcff9e':mov?'#a3dac8c9':'#ffeeb453';
                     g.lineWidth=u?1.8:1.28;g.stroke();
                 }
-            } else if(s.goal){
-                const pts=[hero,...(walk?[walk.end]:[]),...v.route.map(pos)];
-                g.beginPath();for(const p of pts)g.lineTo(p.x,p.y);
-                g.lineWidth=5;g.strokeStyle='#251806b3';g.stroke();g.lineWidth=2;g.strokeStyle='#ffde8a';
-                g.setLineDash([6,6]);g.stroke();g.setLineDash([]);
-                const dest=pts.at(-1);dot(g,dest.x,dest.y,20,10,'#ffc25238','#ffd36c',2);
             }
             for(const o of items){
                 if(o.collected||o.kind==='Skříň'&&s.roofs[roofAt(o.cell)]>.5)continue;
@@ -1638,11 +1667,18 @@ window.PPLes = (() => {
                     g.save();
                     if(walk?.outside)g.globalAlpha=clamp((1-k)*2.8,0,1);
                     PPPatina.shadow(g,x,y,PPTeren.person);
-                    PPDetail.ring(g,x,y,false,v.facing,now);
                     const phase=walk?((s.stride||0)+k*walk.length)*1.42%1:k;
                     const frame=s.shot||s.aim&&!s.aim.work&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(phase*12)):PPTvorove.idle(now,3);
-                    const dir=walk&&window.PPTela?.supported?
-                        walk.was+((v.facing-walk.was+12)%8-4)*Math.min(1,k*3.1):walk?turn(walk.was,v.facing,k):v.facing;
+                    let dir=v.facing;
+                    if(walk){
+                        const blend=Math.min(1,k*3.1);
+                        dir=walk.was+((v.facing-walk.was+12)%8-4)*blend*blend*(3-2*blend);
+                        if(walk.velocity&&k>.72){
+                            const target=facing(at(0,0),walk.velocity,v.facing),u=(k-.72)/.28;
+                            dir+=((target-v.facing+12)%8-4)*u*u*(3-2*u);
+                        }
+                    }
+                    PPDetail.ring(g,x,y,false,dir,now);
                     if(walk&&!fieldArt.eco())footfall(g,walk,k);
                     const stride=walk?((s.stride||0)+k*walk.length)*1.42:null;
                     const pose=PPObloha.pose(E,viewE,now,stride,frame);
@@ -1749,11 +1785,6 @@ window.PPLes = (() => {
             if(s.G){
                 const G=s.G;g.strokeStyle='#f8edd18c';g.lineWidth=big?1.5:3;
                 g.strokeRect(17+G.left*sx,17+G.top*sy,G.w/G.z*sx,G.h/G.z*sy);
-            }
-            if(E.ve2.route.length){
-                g.strokeStyle='#ffdc78';g.lineWidth=big?2.3:4;g.beginPath();
-                for(const p of [E.ve2.hero,...E.ve2.route]){const a=point(p);g.lineTo(a.x,a.y);}
-                g.stroke();
             }
             const marks=[];
             function marker(p,c,r,style,a=point(p)){
