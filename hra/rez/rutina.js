@@ -28,7 +28,7 @@ window.PPRutina=(()=>{
         m.chatAfter=performance.now()+1700;
         for(const p of m.people){
             // Rozfázování při příchodu, aniž bychom měnili náhodné hody samotné hry.
-            p.wait=270+m.rand()*3000;
+            p.wait=550+m.rand()*5200;
             p.pace=p.speed*(.87+m.rand()*.23);
             const phase=Math.floor((state.time.mins||0)/10);
             p.turn=(phase+Math.floor(m.rand()*3))%3;
@@ -107,7 +107,7 @@ window.PPRutina=(()=>{
         p.activity=activity;p.doing=text;p.frame=0;p.job=null;
         if(site&&!site.gone)p.dir=PPLes.art.facing(p,site,p.dir);
         const quiet=night()&&!['jan','kuba','milena','zora'].includes(p.id);
-        p.wait=quiet?7500+m.rand()*9700:1850+m.rand()*4500;
+        p.wait=quiet?7500+m.rand()*9700:3500+m.rand()*6500;
     }
     const replies={
         ela:['Dáš si jablko?','Jedno mi schovej!'],otakar:['Dáš si polívku?','Až se vrátím!'],

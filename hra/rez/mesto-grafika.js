@@ -513,6 +513,7 @@ window.PPMestoArt=(()=>{
         for(const p of m.sites)dot(p,5,'#ffc471');
         for(const p of m.people)dot(p,4,'#80e1d5');
         for(const t of m.hero.path)dot(t,2,'#fff6b8');
+        for(const p of m.guests||[])dot(p,6,'#68bbff');
         dot(m.hero,8,'#caff56');
         g.font='24px "PA Oswald", sans-serif';g.lineWidth=5;g.strokeStyle='#21160f';g.fillStyle='#ffe1a3';
         for(const [text,x,y] of [['Černčín',234,55],['Marefy',66,144],['Vícemilice',526,134],['Kloboučky',362,316],['Litava',95,230]]){
@@ -547,11 +548,11 @@ window.PPMestoArt=(()=>{
         PPObloha.ground(g,{left,top,w,h,z},'obec',now);
         PPUlice.ground(m,now,inView);
         window.PPPodlozi?.light(g,{left,top,w,h,z},'obec',state.time?.hours??12,PPTeren.wet());
-        const items=[...m.outside,...m.props,hero,...people].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
+        const items=[...m.outside,...m.props,hero,...people,...(m.guests||[])].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
         const labels=[];
         for(const p of items){
-            const {art,x,y,size}=p;
+            const {art,y,size}=p,x=p.x+(p.shift||0);
             anchor(x,y);
             if(art!==undefined){
                 const small=typeof art==='number'||['deska','lampa','kasna'].includes(art);
@@ -575,11 +576,11 @@ window.PPMestoArt=(()=>{
         const ruins=load('les-ruiny'),scrap=load('les-trosky');
         const atlas=load('les-objekty'),citizens=load('les-obcane'),fire=load('les-ohen'),fx=window.PPPopel;
         function person(p){
-            const {x,y}=p;
+            const x=p.x+(p.shift||0),y=p.y;
             const you=p===hero,scale=PPTvorove.townScale[p.id]||1,human=PPTeren.person*scale;
             anchor(x,y);
-            if(you||p===m.target){
-                g.strokeStyle=you?'#ccff67':'#5fffee';g.lineWidth=2;
+            if(you||p.guest||p===m.target){
+                g.strokeStyle=you?'#ccff67':p.guest?'#65beff':'#5fffee';g.lineWidth=2;
                 g.beginPath();g.ellipse(x,y,20,9,0,0,Math.PI*2);g.stroke();
             }
             if(you){
@@ -597,7 +598,8 @@ window.PPMestoArt=(()=>{
                     g.drawImage(citizens,p.frame*100,row*120,100,120,-32,-68,64,76.8);g.restore();
                 }else if(!drawn)player(g,x,y,human,p.dir,p.frame);
                 if(!p.escape){
-                    labels.push({p,height:human+10,person:true});box(p,48,human+10);
+                    labels.push({p,height:human+10,person:true});
+                    if(!p.guest)box(p,48,human+10);
                 }
             }
             g.restore();
@@ -615,7 +617,10 @@ window.PPMestoArt=(()=>{
             const big=typeof art==='string'&&s>100;
             const covers=a=>y+(art==='zamek'?32*unit:0)>a.y&&y-a.y<unit*(big?s*.6:art<=4?s*168:0)&&Math.abs(x-a.x)<unit*(big?s*.44:44);
             const fade=foreground.some(covers);
-            if(big&&!fade)for(const q of people)if(covers(q))hidden.add(q);
+            if(big&&!fade){
+                for(const q of people)if(covers(q))hidden.add(q);
+                for(const q of m.guests||[])if(covers(q))hidden.add(q);
+            }
             anchor(x,y);
             const opacity=fade?.34:1;
             p.opacity=(p.opacity??1)+(opacity-(p.opacity??1))*blend;
@@ -712,21 +717,29 @@ window.PPMestoArt=(()=>{
         border.addColorStop(0,'#00000000');border.addColorStop(1,'#0e060985');
         g.fillStyle=border;g.fillRect(0,0,w,h);
         const used=[];
-        const priority=o=>o.p===m.target?-10000:o.p===caller?-1000:(o.person?0:80)+Math.hypot(o.p.x-hero.x,o.p.y-hero.y);
+        const priority=o=>o.p===m.target?-10000:o.p===caller?-1000:o.p.guest?-800:(o.person?0:80)+Math.hypot(o.p.x-hero.x,o.p.y-hero.y);
         labels.sort((a,b)=>priority(a)-priority(b));
         g.font='500 13px "PA Oswald",sans-serif';g.textAlign='center';g.textBaseline='middle';
         for(const {p,height,person,fade} of labels){
-            if(hidden.has(p)||fade&&p!==m.target||z*unit<.55&&person&&p!==m.target&&p!==caller)continue;
-            const x=(p.x-left)*z,y=(p.y-height*unit-top)*z-7;
+            if(hidden.has(p)||fade&&p!==m.target||z*unit<.55&&person&&!p.guest&&p!==m.target&&p!==caller)continue;
+            const x=(p.x+(p.shift||0)-left)*z;
+            let y=(p.y-height*unit-top)*z-7;
             const speaking=caller===p;
-            const text=speaking?m.call.text:p.name,bw=g.measureText(text).width+14;
-            if(y<12||y>h-12||x<bw/2+1||x>w-bw/2-1||used.some(a=>Math.abs(a.y-y)<25&&Math.abs(a.x-x)<(bw+a.w)/2+4))continue;
-            if(Math.abs(x-(hero.x-left)*z)<bw/2+17&&y>(hero.y-top-78*unit)*z&&y<(hero.y-top+13)*z)continue;
-            used.push({x,y,w:bw});targets.push({p,x,y,w:bw+6,h:33,label:true});
+            const text=speaking?m.call.text:p.guest&&p.waving?p.name+(window.PP_LANG==='en'?' · Hi!':' · Ahoj!'):p.name;
+            const bw=g.measureText(text).width+14;
+            const overlap=()=>used.some(a=>Math.abs(a.y-y)<25&&Math.abs(a.x-x)<(bw+a.w)/2+4);
+            const overHero=()=>Math.abs(x-(hero.x-left)*z)<bw/2+17&&y>(hero.y-top-78*unit)*z&&y<(hero.y-top+13)*z;
+            // Při příchodu na stejné pole přesuň modrou jmenovku nad obě postavy.
+            if(p.guest){
+                if(overHero())y=(hero.y-top-78*unit)*z-12;
+                for(let row=0;row<2&&overlap();row++)y-=25;
+            }
+            if(y<12||y>h-12||x<bw/2+1||x>w-bw/2-1||overlap()||overHero())continue;
+            used.push({x,y,w:bw});if(!p.guest)targets.push({p,x,y,w:bw+6,h:33,label:true});
             const col=speaking?'#13201a':person?'#99ecdd':'#ffda88';
             if(!speaking&&p!==m.target){
                 g.save();g.lineWidth=3.3;g.lineJoin='round';g.strokeStyle='#100d0b';g.strokeText(text,x,y+.5);
-                g.fillStyle=person?'#b9ebbd':'#ffe0a2';g.fillText(text,x,y+.5);g.restore();continue;
+                g.fillStyle=p.guest?'#8fd4ff':person?'#b9ebbd':'#ffe0a2';g.fillText(text,x,y+.5);g.restore();continue;
             }
             if(speaking)poly(g,'#ffeac5',x-6,y+9,x+5,y+9,x+1,y+18);
             g.beginPath();g.roundRect(x-bw/2,y-11,bw,22,4);

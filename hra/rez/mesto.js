@@ -23,6 +23,7 @@ window.PPMesto=(()=>{
         const m=create(),root=document.createElement('section');
         root.id='ppCity';root.setAttribute('aria-label','Procházka po Bučovicích');
         root.innerHTML='<header><div><strong>BUČOVICE</strong><span id="bcDistrict"></span></div><time></time>'+
+            (window.PPNamesti?'<button data-cmd="hraci" data-noi18n></button>':'')+
             '<button aria-label="Zavřít město" data-cmd="zpet">'+icon('zavrit')+'</button></header>'+
             '<div class="bc-view"><canvas aria-label="Ulice Bučovic"></canvas><div class="bc-toast" role="status"></div></div>'+
             '<footer>'+button('mapa','Plán')+button('lide','Lidé')+button('mirit','Mířit')+button('stred','Ke mně')+button('zpet','Odejít')+'</footer>'+
@@ -35,6 +36,7 @@ window.PPMesto=(()=>{
         PPUlice.init(m,(text,ms)=>note(m,text,ms));
         PPSousede.arrive(m);
         PPRutina.init(m);
+        m.square=window.PPNamesti?.init(m,{hide,sheet,note});
         document.body.appendChild(root);active=m;
         size(m,true);
         m.observer=new ResizeObserver(()=>size(m,false));m.observer.observe(canvas);
@@ -120,10 +122,11 @@ window.PPMesto=(()=>{
             }
         }
     }
-    function command(m,{cmd,go:id}){
+    function command(m,{cmd,go:id,guest}){
         if(!here()||modal())return;
         if(id&&m.byId[id]&&!m.byId[id].gone){go(m,m.byId[id]);return;}
         if(cmd?.startsWith('kr-'))return PPSousede.command(m,cmd.slice(3),{hide,sheet,note});
+        if(['hraci','pripojit','odpojit','ukaz','pozdrav'].includes(cmd))return m.square?.action(cmd,guest);
         switch(cmd){
             case 'mirit':
                 if(m.mode==='aim')hide(m);
@@ -222,14 +225,16 @@ window.PPMesto=(()=>{
             const straight=a.to.x===a.cell.x||a.to.y===a.cell.y;
             // Jeden krok po síti není jeden dvojkrok animace. Útěk zůstává svižný.
             const hurry=a.alarm||a.activity==='alert'||a.escape||(a.pace&&a.speed<a.pace*.7);
-            const pace=hurry?1.13:1.46;
-            a.duration=(a.speed||300)*(straight?1.38:1)*pace;
+            // Krok má odpovídat šířce ulice po změně měřítka. Přepočet je
+            // společný pro hráče i obyvatele, i při chůzi úhlopříčně.
+            const pace=hurry?1.13:1.46/unit*1.08;
+            a.duration=(a.speed||300)*(straight?Math.SQRT2:1)*pace;
         }
         if(!a.to)return;
         const before=a.progress,k=Math.min(1,before+dt/a.duration);
         a.progress=k;
-        const span=Math.hypot(a.cell.x-a.to.x,1.9*(a.cell.y-a.to.y));
-        a.stride=((a.stride||0)+(k-before)*span/(unit*132))%1;
+        const span=Math.hypot(a.cell.x-a.to.x,2*(a.cell.y-a.to.y));
+        a.stride=((a.stride||0)+(k-before)*span/(unit*114))%1;
         a.dir=turn(a.from,a.heading,k);
         a.x=a.cell.x+(a.to.x-a.cell.x)*k;a.y=a.cell.y+(a.to.y-a.cell.y)*k;
         a.frame=1+Math.floor(a.stride*12);
@@ -261,7 +266,7 @@ window.PPMesto=(()=>{
             const next=h.path[0];
             const blocked=!h.to&&next&&m.people.some(p=>p.cell===next||p.to===next);
             if(!blocked){m.traffic=0;step(h,dt);}
-            else if((m.traffic=(m.traffic||0)+dt)>1800){
+            else if((m.traffic=(m.traffic||0)+dt)>2700){
                 h.path=[];h.frame=0;m.walk=false;m.end=m.target=null;
                 note(m,'Ulice je zrovna plná. Zkus to za chvíli.');
             }
@@ -283,6 +288,7 @@ window.PPMesto=(()=>{
         if(m.paused){m.paused=false;size(m,false);}
         if(now>m.expire&&m.toast.textContent)m.toast.textContent='';
         for(let ms=delta;ms>0&&(!m.mode||m.mode==='dialog');ms-=60)update(m,Math.min(ms,60));
+        m.square?.tick(delta,now);
         m.fleeing=m.fleeing.filter(p=>{
             step(p,delta);
             return p.to||p.path.length;
