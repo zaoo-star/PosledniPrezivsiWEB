@@ -33,7 +33,7 @@ window.PPSatna=(()=>{
             /hard_hat|engineer/.test(helm)?5:/gas_mask|scavenger|welding/.test(helm)?6:
             /rad_|alchemist|assassin|psychic|stalker/.test(helm)?8:/tank|demolition/.test(helm)?9:
             /motorcycle|tactical|ballistic|berserker|raider/.test(helm)?7:4;
-        gear={signature,g,body,helm,glove,boot,head,cut,item,icon:null};
+        gear={signature,g,body,helm,glove,boot,head,cut,item,icon:null,prop:item?profile(item):null};
         if(item&&/^[a-z0-9_-]+$/i.test(item)){
             const im=gear.icon=new Image();
             im.onload=()=>{frames.clear();ve2Kick();_cv2Kick();};
@@ -46,19 +46,107 @@ window.PPSatna=(()=>{
         const {cut,g,boot,glove}=kit;
         return [load('les-'+cut+'-'+g),load('les-hlavy'),boot?load('les-boty-'+g):true,glove?load('les-ruce-'+g):true];
     }
-    function item(g,kit,d,f,wx,wy){
-        const im=kit.icon;
-        if(!im?.naturalWidth)return;
-        const id=kit.item,short=/pistol|knife|sling|gauntlet|malorian/.test(id);
-        const bow=/bow/.test(id),blade=/blade|sword|machete|knife|saber|zirael/.test(id);
-        const side=d>4?-1:1,profile=Math.abs(Math.sin(d*Math.PI/4)),aim=f===17;
-        const scale=(short?30:bow?54:62)*(aim?1.05:1);
-        g.save();g.translate(wx,wy);g.scale(side,1);
-        g.rotate((aim?.5:f>=14&&f<=16?-.19:.93)+(d===4?-.5:d===0?.35:0));
-        g.scale(.56+.44*profile,1);
-        if(blade){g.rotate(Math.PI);g.translate(0,-3);}
-        if(/pistol/.test(id)){g.scale(-1,1);g.rotate(.34);g.drawImage(im,-.72*scale,-.64*scale,scale,scale);}
-        else g.drawImage(im,-(bow?.45:.25)*scale,-(bow?.5:.7)*scale,scale,scale);
+    // Rozměr čtverce s kresbou v souřadnicích postavy. Poloha barevné
+    // siluety uvnitř čtverce se v jednotlivých sadách obrázků liší.
+    function profile(id){
+        const hip=/pistol|knife|sling|gauntlet|malorian|trader_set|medic_set|alchemist_set|scavenger_set|assassin_set/.test(id);
+        const bow=/^(hunting_bow|bow|stalker_set_weapon)$/.test(id);
+        const blade=/blade|sword|machete|knife|saber|zirael/.test(id);
+        const flip=blade||/^(pistol|tesla_pistol|malorian)$/.test(id);
+        const scale=hip?.248:bow?.72:/bat|hammer|axe|machete|crossbow|club/.test(id)?.54:.635;
+        const angle=bow?.76:blade?-.53:/^pistol$/.test(id)?.14:hip?.26:/pipe_rifle/.test(id)?.38:.5;
+        return {scale,hip,bow,flip,angle,px:bow?.48:blade?.17:hip?.29:.33,py:bow?.5:blade?.22:hip?.59:.66};
+    }
+    // Délky paže a předloktí odpovídají kostře z clovek.py. Loket leží na
+    // kružnici možných poloh mezi ramenem a dlaní, přirozeně směřuje ven.
+    const add=(a,b,k)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const unit=a=>{const n=Math.sqrt(dot(a,a))||1;return [a[0]/n,a[1]/n,a[2]/n];};
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    function reach(a,sign,target,t){
+        if(t<=0)return;
+        const root=16*(sign>0?12:6);
+        const point=i=>a.subarray(root+i+12,root+i+15);
+        const shoulder=point(0),start=add(point(16),a.subarray(root+24,root+27),-.332);
+        const tip=add(start,add(target,start,-1),t);
+        const v=add(tip,shoulder,-1),axis=unit(v);
+        const dist=Math.max(.06,Math.min(.652,Math.sqrt(dot(v,v))));
+        const along=(dist*dist+.321**2-.332**2)/(2*dist);
+        const bend=add(point(16),shoulder,-1);
+        const pole=add(bend,add([sign*.16,.07,-.24],bend,-1),t);
+        const side=unit(add(pole,axis,-dot(axis,pole)));
+        const elbow=add(add(shoulder,axis,along),side,Math.sqrt(Math.max(0,.321**2-along**2)));
+        function orient(k,p,q){
+            const z=unit(add(p,q,-1)),y=unit(cross(z,[1,0,0])),x=cross(y,z);
+            a.set(x,k);a.set(y,k+4);a.set(z,k+8);a.set(p,k+12);
+            return z;
+        }
+        orient(root,shoulder,elbow);
+        const forearm=orient(root+16,elbow,tip);
+        a.copyWithin(root+32,root+16,root+28);
+        a.set(add(elbow,forearm,-.257),root+44);
+    }
+    // Záda sledují kostru trupu, malé předměty opasek. Oblouk vede
+    // po vnější straně paže i při otočce nebo přerušení animace.
+    function attach(kit,body,t,out,aim){
+        const {scale,hip,flip,bow,angle,px,py}=kit.prop;
+        const a=body.mat,b=hip?0:16*body.trunk,d=16*body.hand;
+        const spine=body.trunk*16;
+        const bag=kit.cut!=='kosile',arc=4*t*(1-t);
+        const dx=hip?(kit.g==='z'?.164:.196):.018,dy=hip?-.082:bag?.329:.18,dz=hip?.014:.293;
+        const roll=(hip?-.91:.46)*(1-t)-angle*t+.22*arc;
+        const cr=Math.cos(roll),sr=Math.sin(roll),sign=flip?-1:1;
+        const spin=hip?1.28:-.151;
+        const hand=[],support=[];
+        const carry=aim&&t>0;
+        const direction=carry?1.49:1.55;
+        const turn=spin*(1-t)+direction*t;
+        const cf=Math.cos(turn),sf=Math.sin(turn);
+        for(let i=0;i<3;i++){
+            const x=a[b+i],y=a[b+4+i],z=a[b+8+i];
+            const up=z*(1-t)+(i===2?t:0);
+            const left=x*(1-t)+(i===0?t:0),back=y*(1-t)+(i===1?t:0);
+            const u=left*cf-back*sf;
+            const start=a[b+12+i]+x*dx+y*dy+z*dz;
+            const palm=carry?a[spine+12+i]+.081*a[spine+i]+.39*a[spine+8+i]-(hip?.466:.286)*a[spine+4+i]:
+                a[d+12+i]-.332*a[d+8+i]-.007*a[d+4+i]-.019*a[d+i];
+            out[i]=(u*cr+up*sr)*scale*sign;
+            out[4+i]=(u*sr-up*cr)*scale;
+            out[8+i]=(left*sf+back*cf)*(hip?.029:.045);
+            const end=palm+(.5-px)*out[i]+(.5-py)*out[4+i];
+            out[12+i]=start*(1-t)+end*t+arc*((hip?.074:.313)*x+(hip?.036:.143)*z);
+            if(carry){
+                hand[i]=out[12+i]+(px-.5)*out[i]+(py-.5)*out[4+i]+.02*left;
+                support[i]=hand[i]-.052*left-(hip?.04:.195)*back-.014*up;
+            }
+        }
+        if(carry){
+            reach(a,1,hand,Math.min(1,2.4*t));
+            if(!bow)reach(a,-1,support,Math.max(0,t*1.6-.6));
+        }
+        out[15]=1;
+    }
+    // Mobilní atlas bez WebGL. Přepnutí používá tentýž snímek jako paže.
+    function item(g,kit,d,f,hx,hy,wx,wy){
+        const {hip,scale,flip,angle,px,py}=kit.prop;
+        const yaw=([0,32,90,148,180,212,270,328][d])*Math.PI/180;
+        const c=Math.cos(yaw),s=Math.sin(yaw),size=scale*61;
+        g.save();
+        if(f>=14&&f<=17){
+            g.translate(wx,wy);
+            g.transform((d>4?-1:1)*(.18+.82*Math.abs(s)),c*.48,0,.91,0,0);
+            g.rotate(angle+(f===17?0:-.48));
+            if(flip)g.scale(-1,1);
+            g.drawImage(kit.icon,-px*size,-py*size,size,size);
+        }else{
+            // V předrenderované sadě mají batoh i postavy v košili.
+            const x=hip?12:0,y=hip?1:20;
+            g.translate(hx+c*x-s*y,hy+35-(s*x+c*y)*.51+(hip?13:-12));
+            g.transform(hip?(-s||.14):Math.abs(c)<.1?(s*.13):c,hip?.48*c:-.48*s,0,.88,0,0);
+            g.rotate(hip?.91:-.46);
+            if(flip)g.scale(-1,1);
+            g.drawImage(kit.icon,-size/2,-size/2,size,size);
+        }
         g.restore();
     }
     function pose(kit,images,d,f){
@@ -76,21 +164,12 @@ window.PPSatna=(()=>{
             tint.globalAlpha=1;tint.globalCompositeOperation='source-over';
             g.drawImage(paint,x,y);
         }
-        const held=()=>item(g,kit,d,f,wx,wy);
-        // V zadním pohledu by předmět zcela zmizel za batohem.
-        const back=d===4&&(f<=13||f>=18);
-        if(behind&&!back)held();
+        const equipped=!!kit.icon?.naturalWidth;
+        const front=f>=14&&f<=17?!behind:kit.prop?.hip?d===0||d>=5:d>=3&&d<=5;
+        if(equipped&&!front)item(g,kit,d,f,hx,hy,wx,wy);
         layer(images[0],kit.body,kit.cut==='oblek'?.35:.18);
         if(kit.boot)layer(images[2],kit.boot,.26);
-        if(back&&kit.icon?.naturalWidth){
-            g.save();
-            const small=/pistol|knife|sling|gauntlet|malorian/.test(kit.item);
-            const size=small?29:61;
-            g.translate(hx+(small?16:0),hy+(small?48:32));
-            g.rotate(small?-.2:.05);
-            g.drawImage(kit.icon,-size/2,-size/2,size,size);
-            g.restore();
-        }else if(!behind)held();
+        if(equipped&&front)item(g,kit,d,f,hx,hy,wx,wy);
         if(kit.glove)layer(images[3],kit.glove,.22);
         const look=f===19?(d+1)%8:d;
         const [x0,y0]=PPKroky[kit.g][look*23];
@@ -113,16 +192,8 @@ window.PPSatna=(()=>{
     function live(g,x,y,h,d,f,who,step,now){
         const kit=outfit(),name=kit.cut+'-'+kit.g;
         g.save();g.translate(x,y);
-        const ok=PPTela.draw(g,who,{name,scale:kit.g==='z'?.965:1},d,step,h,now,kit,(p,w,yaw)=>held(g,kit,p,w,yaw,f,h));
+        const ok=PPTela.draw(g,who,{name,scale:kit.g==='z'?.965:1},d,step,h,now,kit);
         g.restore();return ok;
-    }
-    function held(g,kit,p,w,yaw,f,h){
-        if(!kit.icon?.naturalWidth)return;
-        g.save();
-        g.translate(p.x*w,p.y*w);
-        g.scale(h/106,h/106);
-        item(g,kit,Math.round(yaw*4/Math.PI+8)%8,f,0,0);
-        g.restore();
     }
     function preload(load){
         const kit=outfit();
@@ -134,5 +205,5 @@ window.PPSatna=(()=>{
             if(!ok.every(Boolean))layers(load,kit);
         });
     }
-    return {draw,live,held,color,preload,outfit};
+    return {draw,live,attach,color,preload,outfit};
 })();

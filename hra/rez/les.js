@@ -88,7 +88,8 @@ window.PPLes = (() => {
     function actor(g,G,cs,u,a,p,now,h){
         const here=G.center(u.x,u.y);
         const moving=p.moving&&a;
-        const time=a?.strike?(now-a.strike.t)/360:2;
+        const step=action(u,a,p,now);
+        const time=step.attack;
         let frame=u.defending?22:PPTvorove.idle(now,3,true);
         if(moving){
             if(a.prevStep!==a.t0){a.fromDir=u.facing??4;a.prevStep=a.t0;}
@@ -98,11 +99,17 @@ window.PPLes = (() => {
             u.facing=facing(here,G.center(a.strike.x,a.strike.y),u.facing);
             frame=a.strike.ranged?17:time<.26?14:time<.58?15:16;
         }else{
-            const enemy=cv2FocusUnit(cs);
-            if(enemy?.alive)u.facing=facing(here,G.center(enemy.x,enemy.y),u.facing);
+            const selected=cs.selectedUnit===u,enemy=cv2FocusUnit(cs);
+            const aim=selected&&PPOkoli.target(cs,u);
+            const target=aim||enemy;
+            if(target)u.facing=facing(here,G.center(target.x,target.y),u.facing);
+            if(selected&&u.alive&&PPOkoli.canShoot(state.equipped?.weapon)&&
+                (aim||!PPOkoli.active(cs)&&cs.selectedAction==='attack'&&cs.validTargets?.includes(enemy))){
+                step.aiming=true;frame=17;
+            }
         }
         if(a?.hitT&&now-a.hitT<230||!u.alive)frame=21;
-        return player(g,0,0,cs.les?h:h*.94,u.facing??4,frame,u,action(u,a,p,now),now);
+        return player(g,0,0,cs.les?h:h*.94,u.facing??4,frame,u,step,now);
     }
     // Klasifikace podle herní lokace. Podzemí má pro vlastní režim jiné názvy scén.
     function terrain(loc) {
@@ -604,7 +611,7 @@ window.PPLes = (() => {
             freeMode(s,keep&&s.free);PPOkoli.discard(E);s.aim=null;s.blockedAim=false;s.waitFor=null;s.seek=null;s.work=null;
             const panel=document.getElementById('ve2choice');
             if(panel){panel.replaceChildren();panel.classList.remove('les-aim','ok-trip','les-work');}
-            ve2Kick();
+            ve2Kick(240);
         }
         function choose(E,e){
             const s=session(E.les),v=E.ve2,o=document.getElementById('ve2choice');
@@ -673,7 +680,7 @@ window.PPLes = (() => {
                     start3DCombat(e,{opening:true});
                 },570);
             };
-            ve2Hint('');ve2Kick();
+            ve2Hint('');ve2Kick(220);
         }
         function shootFX(g,s,t,hero){
             const target=s.aim?pos(s.aim.cell):s.shot?.b;
@@ -1602,7 +1609,7 @@ window.PPLes = (() => {
                     PPPatina.shadow(g,x,y,PPTeren.person);
                     PPDetail.ring(g,x,y,false,v.facing,now);
                     const phase=walk?((s.stride||0)+k*walk.length)*1.42%1:k;
-                    const frame=s.shot||s.aim&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(phase*12)):PPTvorove.idle(now,3);
+                    const frame=s.shot||s.aim&&!s.aim.work&&!s.blockedAim?17:walk?1+Math.min(11,Math.floor(phase*12)):PPTvorove.idle(now,3);
                     const dir=walk&&window.PPTela?.supported?
                         walk.was+((v.facing-walk.was+12)%8-4)*Math.min(1,k*3.1):walk?turn(walk.was,v.facing,k):v.facing;
                     if(walk&&!fieldArt.eco())footfall(g,walk,k);

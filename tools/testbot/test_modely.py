@@ -178,3 +178,33 @@ class Modely(unittest.TestCase):
         p.locator('#group').select_option(value='Hráč')
         p.locator('#actor').select_option(value='oblek-z')
         p.wait_for_function("document.querySelector('#info').hidden&&obraz()!==0")
+
+    def test_vystroj_bez_webgl(self):
+        self.js("""async()=>{
+            const get=HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext=function(k,...args){
+                return k==='webgl2'?null:get.call(this,k,...args)
+            };
+            state.equipped={weapon:{id:'pipe_rifle'}};
+            const im=PPSatna.outfit().icon;
+            await im.decode();
+            const ctx=CanvasRenderingContext2D.prototype,draw=ctx.drawImage;
+            window.snimky=[];
+            ctx.drawImage=function(image,...args){
+                if(image===im){
+                    const m=this.getTransform();
+                    snimky.push([m.e,m.f,args.at(-1)]);
+                }
+                return draw.call(this,image,...args);
+            };
+            const canvas=document.createElement('canvas'),g=canvas.getContext('2d');
+            canvas.width=canvas.height=240;
+            window.paintFrame=f=>PPLes.art.player(g,120,190,154,3,f,{},{},1000);
+            paintFrame(0);
+        }""")
+        self.page.wait_for_function('paintFrame(0)&&snimky.length>0')
+        frames=self.js('()=>{for(const i of [1,17,0])paintFrame(i);return snimky}')
+        self.assertFalse(self.js('PPTela.supported'))
+        self.assertEqual(len(frames),3)
+        self.assertLess(frames[0][2],44)
+        self.assertNotEqual(frames[1][:2],frames[2][:2])

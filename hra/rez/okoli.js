@@ -26,6 +26,10 @@ window.PPOkoli=(()=>{
     }
     const available=cs=>cv2CanAct(cs)&&canShoot(getUnitWeapon(cs.selectedUnit));
     const active=cs=>plans.has(cs);
+    function target(cs,u){
+        const p=plans.get(cs);
+        return p?.u===u&&p.o&&!p.reason&&p.round===cs.round?p.o:null;
+    }
     const floor=p=>p&&{x:p.x,y:p.y,floor:true,key:'zem:'+p.x+':'+p.y};
     function resolve(cs,id,field=D.fieldFor(cs)){
         const f=/^zem:(\d+):(\d+)$/.exec(id);
@@ -154,7 +158,7 @@ window.PPOkoli=(()=>{
         else {
             const r=document.getElementById('cv2');
             if(r){r.classList.remove('ok-active','ok-armed');r.querySelector('#okOpen')?.setAttribute('aria-pressed','false');}
-            _cv2Kick(160);
+            _cv2Kick(240);
         }
     }
     function open(cs){
@@ -371,5 +375,5 @@ window.PPOkoli=(()=>{
         if(!canShoot(state.equipped?.weapon))return null;
         return D.fieldFor(E).targets.find(o=>!o.gone&&D.volatile(o)&&onIcon(anchor(o,G),x,y));
     }
-    return {available,active,canShoot,icon,weaponButton,ammoText,marker,resolve,floor,tap,discard,open,pick,hazardAt,explore,opening,overlay};
+    return {available,active,target,canShoot,icon,weaponButton,ammoText,marker,resolve,floor,tap,discard,open,pick,hazardAt,explore,opening,overlay};
 })();

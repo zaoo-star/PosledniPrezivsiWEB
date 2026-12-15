@@ -52,6 +52,11 @@ window.PPTela=(()=>{
         float elevation=mix(.51,.034,studio);
         float front=sqrt(1.-elevation*elevation);
         gl_Position=vec4(p.x/lens.x,(p.y*elevation+p.z*front-lens.y)/lens.x,(p.y*front-p.z*elevation)/4.,1.);
+        if(tint.a<0.){
+            texcoord=uv;
+            shade=vec3(.96,.93,.87)*glow;
+            return;
+        }
         vec3 key=normalize(vec3(-.68,-.68,.9));
         vec3 eye=vec3(0.,-front,elevation);
         float occlusion=indexAO.y/255.;
@@ -82,6 +87,13 @@ window.PPTela=(()=>{
     uniform vec4 tint;
     out vec4 pixel;
     void main(){
+        if(tint.a<0.){
+            vec4 source=texture(skinMap,texcoord,-.45);
+            if(source.a<.39)discard;
+            vec3 ink=shade.x<.9?mix(vec3(.24,.205,.168),source.rgb,.43):source.rgb;
+            pixel=vec4(ink*shade,1.);
+            return;
+        }
         vec3 p=fract(floor(pos*136.)*vec3(.105,.113,.121));
         p+=dot(p,p.zyx+31.7);
         float grain=fract((p.x+p.y)*p.z);
@@ -130,7 +142,7 @@ window.PPTela=(()=>{
         canvas.addEventListener('webglcontextlost',e=>{
             e.preventDefault();program=null;models.clear();reading.clear();
         });
-        canvas.addEventListener('webglcontextrestored',()=>{gl=null;reading.clear();surfaces.clear();ready();});
+        canvas.addEventListener('webglcontextrestored',()=>{gl=null;prop=null;reading.clear();surfaces.clear();ready();});
         const prog=gl.createProgram();
         for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
             const s=gl.createShader(type);
@@ -345,6 +357,89 @@ window.PPTela=(()=>{
         gl.uniformMatrix4fv(uniform.bone,false,m.mat);
         gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);
     }
+    // Obrys načteme jen při výměně výstroje. Obě strany i nízký okraj
+    // se kreslí v jediném průchodu se stejnou hloubkou jako postava.
+    let prop;
+    function accessory(image){
+        if(prop?.image===image&&prop.context===gl)return prop;
+        if(prop?.vao&&prop.context===gl){
+            gl.deleteVertexArray(prop.vao);gl.deleteBuffer(prop.vb);gl.deleteTexture(prop.texture);
+        }
+        prop={image,context:gl};
+        const n=72,mask=document.createElement('canvas');
+        mask.width=mask.height=n;
+        const g=mask.getContext('2d',{willReadFrequently:true});
+        g.drawImage(image,0,0,n,n);
+        let pixels;
+        try{pixels=g.getImageData(0,0,n,n).data;}
+        catch(e){return prop;} // Lokální soubor může zakazovat čtení pixelů.
+        const filled=(x,y)=>x>=0&&y>=0&&x<n&&y<n&&pixels[(y*n+x)*4+3]>120;
+        const points=[];
+        function vertex(x,y,z,u,v,light){
+            const depth=.18+.82*Math.min(1,x/18,(n-x)/32);
+            points.push((x/n-.5)*8192,(y/n-.5)*8192,z*4096*depth,u/n,v/n,light);
+        }
+        for(const z of [-1,1]){
+            for(const [l,r] of [[0,18],[18,n-32],[n-32,n]]){
+                for(const [x,y] of [[l,0],[r,0],[r,n],[l,0],[r,n],[l,n]])vertex(x,y,z,x,y,1);
+            }
+        }
+        function edge(x,y,dx,dy,u,v,shade){
+            const r=x+dx,b=y+dy;
+            vertex(x,y,-1,u,v,shade);vertex(r,b,-1,u,v,shade);vertex(x,y,1,u,v,shade);
+            vertex(r,b,1,u,v,shade);vertex(x,y,1,u,v,shade);vertex(r,b,-1,u,v,shade);
+        }
+        for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+            if(!filled(x,y))continue;
+            if(!filled(x-1,y))edge(x,y,0,1,x+.5,y+.5,.67);
+            if(!filled(x+1,y))edge(x+1,y,0,1,x+.5,y+.5,.58);
+            if(!filled(x,y-1))edge(x,y,1,0,x+.5,y+.5,.84);
+            if(!filled(x,y+1))edge(x,y+1,1,0,x+.5,y+.5,.47);
+        }
+        prop.texture=bindSurface(image);
+        prop.vao=gl.createVertexArray();prop.vb=gl.createBuffer();
+        gl.bindVertexArray(prop.vao);gl.bindBuffer(gl.ARRAY_BUFFER,prop.vb);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points),gl.STATIC_DRAW);
+        for(const [i,count,offset] of [[0,3,0],[5,2,12],[3,1,20]]){
+            gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,count,gl.FLOAT,false,24,offset);
+        }
+        prop.count=points.length/6;
+        return prop;
+    }
+    function poseProp(kit,s,body,step,now,reset){
+        const attack=step.attack>=0&&step.attack<1;
+        const active=!!(step.aiming||attack||step.studio&&step.guard)&&step.fall==null;
+        if(reset||s.equip!==active||attack&&s.delay>82&&s.amount<1){
+            s.equip=active;s.changed=now;
+            s.start=reset||s.amount==null?+active:s.amount;
+            s.delay=attack?82:active?158:204;
+        }
+        const t=reduced.matches?1:ease(clamp((now-s.changed)/s.delay));
+        s.amount=s.start+(+active-s.start)*t;
+        if(t<1)s.animating=true;
+        const matrix=s.accessory??=new Float32Array(16);
+        if(active||reset)s.raised=step.aiming||attack&&step.ranged||step.studio&&step.guard;
+        PPSatna.attach(kit,body,s.amount,matrix,s.raised);
+    }
+    function drawProp(kit,s){
+        const mesh=accessory(kit.icon),matrix=s.accessory;
+        if(!mesh.vao){s.flat=matrix;return;}
+        gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
+        gl.uniform4f(uniform.tint,0,0,0,-1);
+        gl.uniformMatrix4fv(uniform.bone,false,matrix);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    }
+    // Prohlížeč s omezením původu obrázku může stále kreslit přes Canvas 2D.
+    function overlayProp(g,s,image,w,extent,studio){
+        const m=s.flat,k=w/extent,c=Math.cos(s.yaw),sn=Math.sin(s.yaw);
+        const x=i=>k*(m[i]*c-m[i+1]*sn);
+        const y=i=>-k*((m[i]*sn+m[i+1]*c)*(studio?.034:tilt)+m[i+2]*(studio?.999:up));
+        g.save();
+        g.transform(x(0),y(0),x(4),y(4),x(12),y(12));
+        g.drawImage(image,-.5,-.5,1,1);
+        g.restore();
+    }
     function grip(m,c,sin,lift,studio){
         if(m.hand===255)return;
         const a=m.mat,b=m.hand*16;
@@ -396,12 +491,14 @@ window.PPTela=(()=>{
             const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
                 ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
             const skin=id+(kit?.signature||'')+(model.color||'');
-            const signature=skin+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
-            const interval=detail?15:studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):(move||s.until>s.stamp)?(eco()?46:15):(eco()?218:101);
+            const equipped=!!(kit?.prop&&kit.icon?.naturalWidth&&!portrait&&!soft);
+            const signature=skin+equipped+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
+            const interval=detail?15:s.animating?(eco()?46:15):studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):(move||s.until>s.stamp)?(eco()?46:15):(eco()?218:101);
             if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||(detail||studio)&&Math.abs(delta)>.0001){
                 s.yaw=dt>600||reduced.matches||detail||studio?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
                 const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit,body.frames);
-                if(s.skin!==skin||dt>350||dt<0||reduced.matches){
+                const reset=s.skin!==skin||dt>350||dt<0||reduced.matches;
+                if(reset){
                     s.parts=[{},{},{}];s.until=0;
                 }
                 const start=!!s.mode&&mode!==s.mode&&s.skin===skin&&dt>=0&&dt<=350&&!reduced.matches;
@@ -425,6 +522,8 @@ window.PPTela=(()=>{
                     gl.uniform4f(uniform.view,c,sn,lift,1.48*drop-recoil);
                 }
                 matrices(body,anim.pair,s.parts[0],blend);
+                s.animating=false;s.flat=null;
+                if(equipped)poseProp(kit,s,body,step,now,reset);
                 part(body,kit?.body?PPSatna.color(kit.body):model.color||kit?.color,kit?.role ? .35 : kit?.body ? .19 : .25);
                 const focus=studio&&kit&&!soft&&step.large&&!reduced.matches;
                 if(focus){
@@ -442,7 +541,12 @@ window.PPTela=(()=>{
                 }
                 if(focus)gl.uniform3f(uniform.lids,0,0,0);
                 if(boot){matrices(boot,anim.pair,s.parts[1],blend);part(boot,PPSatna.color(kit.boot),.24);}
-                if(glove){matrices(glove,anim.pair,s.parts[2],blend);part(glove,PPSatna.color(kit.glove),.22);}
+                if(glove){
+                    matrices(glove,anim.pair,s.parts[2],blend);
+                    if(equipped&&s.raised&&s.amount)glove.mat.set(body.mat);
+                    part(glove,PPSatna.color(kit.glove),.22);
+                }
+                if(equipped)drawProp(kit,s);
                 s.hand=grip(body,c,sn,lift,studio);
                 if(soft)soft.paint(s.ctx);
                 else{s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,canvas.height-px,px,px,0,0,px,px);}
@@ -458,8 +562,11 @@ window.PPTela=(()=>{
                 g.transform(1,0,-.33-sun*.28,.265,0,0);
                 g.drawImage(s.ctx.canvas,-w/2,-w*(.5+center/extent),w,w);g.restore();
             }
+            const behind=s.flat&&s.flat[12]*Math.sin(s.yaw)+s.flat[13]*Math.cos(s.yaw)>0;
+            if(behind)overlayProp(g,s,kit.icon,w,extent,studio);
             if(s.hand?.behind)item();
             g.drawImage(s.ctx.canvas,-w/2,-w*(.5+center/extent),w,w);
+            if(s.flat&&!behind)overlayProp(g,s,kit.icon,w,extent,studio);
             if(s.hand&&!s.hand.behind)item();
             return true;
         }catch(e){
