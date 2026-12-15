@@ -44,6 +44,7 @@ window.PPFieldGuide = (() => {
             : t('První společník','First companion');
         const text = locating ? t('Klepni na zlatý rámeček.','Tap the gold frame.') :
             t('Jak se o něj starat?','How do I care for them?');
+        delete bar.dataset.task;
         bar.classList.add('pg-prompt');
         bar.style.cssText = css + 'display:flex';
         bar.onclick = null;
@@ -176,14 +177,14 @@ window.PPFieldGuide = (() => {
             [t('Kde najdu družinu?','Where is my party?'),
              t('Nahoře rozbal <b>Více statistik</b> a klepni na <b>Společníci</b>. U každého uvidíš životy, loajalitu i jeho vlastní batoh.',
                'Expand <b>More stats</b> at the top and tap <b>Companions</b> for health, loyalty and packs.'),
-             c ? t('Počet míst v družině je teď ' + slots + ' z 5. ', 'Your current party limit is ' + slots + '/5. ') +
+             c ? t('Obsazená místa v družině · ' + living().length + '/' + slots + '. ', 'Party slots filled · ' + living().length + '/' + slots + '. ') +
                  (level ? t('Další místo získáš na úrovni ' + level + '.', 'Next slot at level ' + level + '.') : t('Ve skupině může být až pět parťáků.', 'Your party can have up to five companions.')) :
              t('Na první cestě potkáš psa. Volbou „Vzít k sobě“ se přidá zdarma. „Odložit“ nechá možnost dalšího setkání.', 'On your first trip you meet a dog. Adopt for free or postpone for a chance to meet again.')],
             [t('Krmení a léčení','Food and healing'),
              (alive ? (missing ? t('Do plného zdraví chybí ' + missing + ' HP. ', 'Missing ' + missing + ' HP. ') :
                  t('Parťák má plné zdraví. ', 'Your companion is at full health. ')) : '') +
-               t('Vyber <b>Krmit</b>. U zásob z tvé výbavy uvidíš, kolik životů mohou vrátit.',
-                 'Choose <b>Feed</b>. Check how much health each of your supplies restores.'),
+               t('V nabídce <b>Krmit</b> zkontroluj zásoby. Při plném zdraví si je můžeš schovat na později.',
+                 'Check supplies under <b>Feed</b>. At full health you can save them for later.'),
              t('I po krmení nech na každých 24 hodin jedno jídlo a jednu vodu. Hra je bere nejdřív z batohu parťáka, pak z tvé výbavy.',
                'Leave one food and one water per day. The game checks their pack first, then your inventory.'), t('Otevřít krmení','Open feeding')],
             [t('Jak roste loajalita?','How does loyalty grow?'),
@@ -220,5 +221,127 @@ window.PPFieldGuide = (() => {
             ${page ? button(t('Zavřít návod','Close guide'),'back()','pg-exit') : ''}
         </section>`;
     }
-    return { observe, pending, prompt, target, locate, later, entry, team, entered, open, choose, display, move, back, tool };
+    // První výprava používá stejné kroky i odměny jako kniha, včetně starších uložených her.
+    function welcome() {
+        const ready = state.equipped?.weapon;
+        return `<section class="pg-start" data-noi18n>
+            <div class="pg-cover"><span>${t('První kroky','First steps')}</span><strong>${t('Než vyrazíš','Before you head out')}</strong></div>
+            <p>${ready ? t('Základní výbavu už máš na sobě. V batohu na tebe čeká první volba.',
+                'Your starting gear is equipped. Your first choice awaits in your pack.') :
+                t('Začni ve Výbavě. V batohu najdeš věci na první cestu.','Open Gear to find supplies for your first trip.')}</p>
+            <ol>
+             <li><img src="rez/ui/pouch.webp" alt=""><span>${t('Otevři Výbavu a vyber si nástroj zdarma.','Open Gear and choose a free tool.')}</span></li>
+             <li><img src="rez/ui/diary.webp" alt=""><span>${t('V Deníku vědce najdeš první stopu. Můžeš si ho přečíst i později.','The scientist’s diary holds your first clue. You can read it later.')}</span></li>
+             <li><img src="rez/ui/atlas.webp" alt=""><span>${t('Na mapě vyber sousední místo. Cesta začne až po potvrzení.','Pick a nearby location on the map. Travel starts when you confirm.')}</span></li>
+            </ol>
+            <small>${t('Klepnutím na úkol nad spodní lištou otevřeš průvodce.','Tap the task above the bottom bar to open the guide.')}</small>
+            <footer>
+              <button type="button" class="pg-btn pa-no-icons" onclick="closeModal();showTutorial(0)">${t('Celá příručka','Handbook')}</button>
+              ${button(t('Jdeme na to','Let’s go'),'begin()','pg-main')}
+            </footer></section>`;
+    }
+    function begin() {
+        closeModal();
+        guideTick();
+        _guideCoachTick();
+    }
+    function tools() {
+        const bow = state.inv.some(i => i.id === 'bow');
+        const def = ITEMS.find(i => i.id === 'bow');
+        const choice = (id, name, text, caption) =>
+            `<button type="button" class="pg-choice pa-no-icons" onclick="chooseStarterTool('${id}')">
+                ${itemIcon(id, '', '3.2rem')}<span><strong>${name}</strong><span>${text}</span><small>${caption}</small></span></button>`;
+        return `<section class="pg-tools" data-noi18n>
+            <p>${bow ? t('Luk už máš. S krumpáčem můžeš těžit rudu. Můžeš si také vzít druhý luk se šípy.',
+              'You already have a bow. Choose the pickaxe to mine ore, or take a spare bow with arrows.') :
+              t('Vyber si jeden nástroj zdarma. Druhý můžeš později najít nebo vyrobit.',
+              'Choose one free tool. You can find or craft the other later.')}</p>
+            ${choice('bow',bow ? t('Druhý luk','Spare bow') : t('Luk','Bow'),t('Lov zvěře v lesích a na pláních.','Hunt game in forests and on the plains.'),
+                 t('Poškození ','Damage ')+def.damage+t('  ·  20 šípů','  ·  20 arrows'))}
+            ${choice('pickaxe',t('Krumpáč','Pickaxe'),t('Těžba v horách a dolech.','Mine in mountains and mines.'),t('Kámen, kov a vzácné rudy','Stone, metal and rare ores'))}
+            <small>${t('Klepnutím výběr potvrdíš.','Tap a tool to confirm your choice.')}</small>
+        </section>`;
+    }
+    // Stejné zaokrouhlení jako při skutečné spotřebě, včetně načatých lahví.
+    function portion() {
+        let choice=null, supplies=false;
+        for (const [idx,item] of state.inv.entries()) {
+            if (!item || !['hunger','thirst'].includes(item.effect)) continue;
+            supplies=true;
+            const level=state.status[item.effect];
+            const amount=Math.max(1,Math.round((item.value || 30)/4));
+            if (level+amount>100 || choice && level>=choice.level) continue;
+            choice={idx,level,drink:item.effect==='thirst'};
+        }
+        if (!choice) return {text:supplies ?
+            t('Počkej, až se vejde čtvrt porce. Nepřekroč 100 %.','Wait until a quarter portion fits. Stay at or below 100%.') :
+            t('Na mapě najdi jídlo nebo naber vodu.','Find food or draw water on the map.')};
+        choice.text=choice.drink ?
+            t('Výbava → Vypít → ¼ porce','Gear → Drink → ¼ portion') :
+            t('Výbava → Sníst → ¼ porce','Gear → Eat → ¼ portion');
+        return choice;
+    }
+    function route(step) {
+        const w = state.world;
+        switch (step.id) {
+            case 'open_inv': return t('Dole klepni na Výbavu.','Tap Gear on the bottom bar.');
+            case 'equip_weapon': if (state.guide?.toolLesson) return t('Vyber si bezplatný nástroj ve Výbavě.','Choose a free tool in Gear.'); break;
+            case 'travel':
+                if (w?.traveling) return t('Cesta běží i po zavření hry.','Travel continues while the game is closed.');
+                return state.activeTab==='map' ? t('Klepni na sousední místo a ověř čas cesty.','Tap a nearby location to check travel time.') :
+                    t('Dole otevři Mapu a vyber sousední místo.','Open Map and choose a nearby location.');
+            case 'explore':
+                if (w?.traveling) return t('Po příjezdu si na mapě vyber dostupnou akci.','Choose an available action on the map when you arrive.');
+                if (w?.currentLocation==='shelter') return t('Vyber místo vedle úkrytu.','Travel away from your shelter first.');
+                if (state.currentAction) return t('Počkej na dokončení. Čas najdeš nad mapou.','Wait for the action to finish. Check the timer above the map.');
+                if (state.activeTab!=='map') return t('Otevři Mapu a prohlédni si dostupné akce.','Open Map to see available actions.');
+                return activity()?.text || t('Vyber další místo na mapě.','Choose another location on the map.');
+            case 'eat_drink':
+                return portion().text;
+            case 'heal': if (state.char.hp>=state.char.maxHp) return t('Jsi v pořádku. Léčení počká na zranění.','You’re healthy. Save medicine for an injury.'); break;
+        }
+        return step.where || '';
+    }
+    function task(bar, css, cur, ch, done, count) {
+        const diary = !cur.locked && cur.step.id==='travel' && state.activeTab==='inv' &&
+            state.inv.some(i=>i.id==='lore_1') && !state.world.traveling;
+        const title = cur.locked ? ch.name :
+            cur.step.id==='travel' && state.world?.traveling ? t('Na cestě','On the road') :
+            cur.step.id==='explore' && state.currentAction ? t('Akce probíhá','Action in progress') :
+            cur.step.id==='explore' && activity()?.el.getAttribute('onclick').startsWith("showActionModal('gather'") ? t('Nasbírej suroviny','Gather resources') :
+            cur.step.id==='eat_drink' && portion().idx==null ? t('Zásoby na později','Supplies for later') :
+            cur.step.id==='heal' && state.char.hp>=state.char.maxHp ? t('Plné zdraví','Full health') : cur.step.title;
+        const label = cur.locked ? t('Další kapitola','Next chapter') : ch.name+' · '+done+'/'+count;
+        const hint = cur.locked ? t('Od úrovně ','From level ')+cur.needLevel : route(cur.step);
+        // Neměň cíle pod prstem ani nezahazuj fokus při pravidelné kontrole.
+        const key = JSON.stringify([cur.step.id,label,title,hint,diary,en(),cur.locked]);
+        bar.onclick=null;
+        bar.title='';
+        bar.style.cssText=css+'display:flex';
+        if (key===bar.dataset.task) return;
+        bar.dataset.task=key;
+        bar.innerHTML=`<button class="pg-task pa-no-icons" type="button" onclick="showGuideModal()">
+            <img src="rez/ui/${cur.locked?'key':cur.step.id==='travel'?'atlas':'diary'}.webp" alt="">
+            <span><small>${label}</small><strong>${title}</strong><span>${hint}</span></span></button>
+            ${diary ? `<button type="button" class="pg-btn pa-no-icons" onclick="readLoreBook('lore_1')">${t('Deník','Diary')}</button>` : ''}
+            <button type="button" class="pg-fold pa-no-icons" data-guide-min="1" onclick="guideMinimize(true)" aria-label="${t('Sbalit průvodce','Minimize guide')}">⌄</button>`;
+    }
+    // Zvol stejnou viditelnou akci pro text i zvýraznění. Nepoužívej skrytá nebo vyčerpaná tlačítka.
+    function activity() {
+        if (state.activeTab !== 'map' || state.currentAction || state.world?.traveling || state.world?.currentLocation==='shelter') return null;
+        const buttons = [...document.querySelectorAll('#tabMap button[onclick]:not(:disabled)')];
+        for (const [pattern, text] of [
+            [/^show3DExploration\(/,t('Klepni na Průzkum. Na místě se pohneš klepnutím.','Tap Explore. Tap the ground to move.')],
+            [/^showActionModal\('gather'/,t('Klepni na Sbírat a dokonči sběr.','Tap Gather and finish gathering.')],
+            [/^collectWater\(/,t('Klepni na Nabrat vodu.','Tap Draw water.')],
+            [/^showActionModal\('hunt'/,t('Dokonči lov na tomto místě.','Finish a hunt here.')],
+            [/^showActionModal\('mine'/,t('Dokonči těžbu na tomto místě.','Finish mining here.')],
+            [/^startFishing\(|^showFishingSpotsSelection\(/,t('Otevři rybolov a nahoď prut.','Open Fishing and cast your line.')]
+        ]) {
+            const el = buttons.find(b => pattern.test(b.getAttribute('onclick').trim()) && b.getClientRects().length);
+            if (el) return {el,text};
+        }
+        return null;
+    }
+    return { welcome, begin, tools, task, route, activity, portion, observe, pending, prompt, target, locate, later, entry, team, entered, open, choose, display, move, back, tool };
 })();

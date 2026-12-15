@@ -47,7 +47,7 @@ window.PPParta=(()=>{
     function open(index=-1,msg=''){
         const c=crew()[index],a=alive(c),animal=a&&_isAnimalCompanion(c),chap=chapters();
         const button=(k,l,off=false)=>'<button data-camp="'+k+'" '+(off?'disabled':'')+'>'+l+'</button>';
-        let html='<div class="sv-dial"><img src="img/tlacitka/campfire.webp" alt=""><div><small>'+label()+'</small><h3>'+
+        let html='<div class="sv-dial"><img src="img/tlacitka/campfire.webp" alt=""><div><h3>'+
             (a?name(c):T('Družina','Company'))+'</h3></div></div>';
         if(msg)html+='<p class="sv-msg">'+esc(msg)+'</p>';
         const s=c?.camp||{},key=a&&task(c),plan=chap[key];
@@ -56,7 +56,7 @@ window.PPParta=(()=>{
             crew().forEach((q,i)=>{
                 if(!alive(q))return;
                 const m=q.camp||{};
-                html+=button(i,name(q)+' · '+(m.hurt?T('Napětí','Tension'):m.ready?T('Splněno','Kept'):m.promise?chap[m.promise][0]:m.bond?T('Důvěra','Trust'):T('Promluvit','Talk')));
+                html+=button(i,name(q)+' · '+(m.hurt?T('Napětí','Tension'):m.ready?T('Splněno','Kept'):m.promise?chap[m.promise][0]:m.bond?T('Důvěra','Trust'):_isAnimalCompanion(q)?T('Přisednout','Sit together'):T('Promluvit','Talk')));
             });
         }else{
             const needy=(c.hunger??100)<=0||(c.thirst??100)<=0;
