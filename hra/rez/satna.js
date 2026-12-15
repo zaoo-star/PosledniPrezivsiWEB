@@ -55,11 +55,17 @@ window.PPSatna=(()=>{
         previous=signature;frames.clear();
         const {cut,head}=shape(g,power,body,helm);
         gear={signature,g,body,helm,glove,boot,head,cut,item,icon:null,prop:item?profile(item):null};
-        if(item&&/^[a-z0-9_-]+$/i.test(item)){
-            const im=gear.icon=new Image();
-            im.onload=()=>{frames.clear();ve2Kick();_cv2Kick();};
-            const src=String(e.weapon.icon||'').match(/img\/items\/[\w-]+\.webp/);
-            im.src=(src?.[0]||'img/items/'+item+'.webp')+'?v=1';
+        if(item){
+            // Po založení postavy může být v ikoně jen znak. Použij stejné přiřazení jako v inventáři.
+            const catalog=typeof ITEM_CUSTOM_ICONS==='undefined'?'':ITEM_CUSTOM_ICONS[item];
+            const src=String(e.weapon.icon||'').match(/img\/items\/[\w-]+\.webp/)?.[0]
+                || String(catalog||'').match(/^img\/items\/[\w-]+\.webp/)?.[0]
+                || (/^[a-z0-9_-]+$/i.test(item)?'img/items/'+item+'.webp':null);
+            if(src){
+                const im=gear.icon=new Image();
+                im.onload=()=>{frames.clear();ve2Kick();_cv2Kick();};
+                im.src=src+'?v=1';
+            }
         }
         return gear;
     }

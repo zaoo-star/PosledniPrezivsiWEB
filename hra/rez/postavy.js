@@ -236,7 +236,7 @@
             ['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra'].includes(m.name)?['sniff','scan','walk','rest']:
             group.value==='Bučovice'?['work','chat','search','scan','rest']:['search','scan','rest','walk'];
         const verb=({vran:'Let',netopyr:'Let',dron:'Let',had:'Plazení',ryba:'Plavání',cerv:'Pohyb',vez:'Hlídka',zaba:'Skok'})[m.name]||'Chůze';
-        $('footer span').textContent=verb;
+        $('footer span').textContent=window.ppT && verb==='Let'?'Fly':verb;
         info.hidden=false;info.textContent='Načítám model…';
         ready=false;g.clearRect(0,0,cv.width,cv.height);
         if(!window.PPTela?.supported)return warn();
@@ -343,7 +343,7 @@
         if(mode==='life'){
             const act=activities[Math.floor(t/2630)%activities.length];
             if(act==='walk')step.walk=t/810;else step.activity=act;
-            const label=group.value+' · '+activityNames[act];
+            const label=window.ppT ? ppT(group.value)+' · '+ppT(activityNames[act]) : group.value+' · '+activityNames[act];
             if($('#type').textContent!==label)$('#type').textContent=label;
         }
         if(mode==='walk')step.walk=t/810;

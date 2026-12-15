@@ -54,10 +54,10 @@ window.PPMesto=(()=>{
         active=null;cancelAnimationFrame(m.raf);m.signal.abort();m.observer.disconnect();m.root.remove();
         if(!modal()&&m.opened?.isConnected)m.opened.focus({preventScroll:true});
     }
-    function size(m,first){
+    function size(m,first,dpr){
         const {canvas:c}=m,w=c.clientWidth,h=c.clientHeight;
         if(!w||!h)return;
-        const dpr=clamp(window.devicePixelRatio,1,2);
+        dpr??=m.dpr??clamp(window.devicePixelRatio,1,2);
         if(!first&&m.w===w&&m.h===h&&m.dpr===dpr)return;
         if(first)m.z=clamp(Math.min(w/555,h/730),.65,1.05)/unit;
         m.w=w;m.h=h;m.dpr=dpr;
@@ -291,7 +291,10 @@ window.PPMesto=(()=>{
         if(name!==m.place){m.$('#bcDistrict').textContent=name;m.place=name;}
         const hh=m.mode==='aim'?m.ammoText:[state.time.hours,state.time.mins].map(x=>String(x).padStart(2,'0')).join(':');
         if(m.hour!==hh){m.hour=hh;m.$('time').textContent=hh;}
+        const dpr=window.PPDetail?.ratio(m.canvas,now,2);
+        if(dpr&&m.dpr!==dpr)size(m,false,dpr);
         PPMestoArt.draw(m,now);
+        window.PPDetail?.finishFrame?.(m.canvas);
     }
     function keys(m,e){
         if(modal()||e.altKey||e.ctrlKey||e.metaKey)return;
@@ -309,16 +312,25 @@ window.PPMesto=(()=>{
     }
     function controls(m){
         const c=m.canvas,pts=new Map();
-        let start,len;
-        const span=()=>{const [a,b]=pts.values();return Math.hypot(a.x-b.x,a.y-b.y);};
-        const zoom=z=>{m.z=clamp(z,.53,1.63/unit);};
+        let start;
+        // Před každou změnou měřítka si ponech bod světa pod středem gesta.
+        // Výpočet nečeká na další vykreslení a funguje i při současném posunu.
+        function transform(from,to,factor){
+            const r=c.getBoundingClientRect();
+            const x=r.left+r.width/2,y=r.top+r.height/2;
+            const next=clamp(m.z*factor,.53,1.63/unit);
+            const cx=clamp(m.camera.x+(from.x-x)/m.z-(to.x-x)/next,-1596,1596);
+            const cy=clamp(m.camera.y+(from.y-y)/m.z-(to.y-y)/next,Math.abs(cx)*.5-40,1630-Math.abs(cx)*.5);
+            m.z=next;m.follow=false;
+            m.camera.x=cx;m.camera.y=cy;
+        }
         function hits(x,y){
             const found=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
             const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);
             return found.sort((a,b)=>weight(a)-weight(b));
         }
         c.onpointerdown=e=>{
-            if(e.button!==0)return;
+            if(e.button!==0||pts.size>=2)return;
             c.setPointerCapture(e.pointerId);
             const p={x:e.clientX,y:e.clientY};pts.set(e.pointerId,p);
             if(pts.size===1){
@@ -326,20 +338,23 @@ window.PPMesto=(()=>{
                 const touched=hits(p.x-r.left,p.y-r.top)[0]?.p;
                 start={...p,pan:false,person:touched?.route?touched:null};
             }
-            else{start.pan=true;len=span();}
+            else start.pan=true;
         };
         c.onpointermove=e=>{
             const prev=pts.get(e.pointerId);if(!prev)return;
             const x=e.clientX,y=e.clientY;
-            pts.set(e.pointerId,{x,y});
-            if(pts.size>=2){
-                const l=span();if(len>0)zoom(m.z*l/len);len=l;return;
+            const current={x,y};pts.set(e.pointerId,current);
+            if(pts.size===2){
+                const [a,b]=pts.values(),other=a===current?b:a;
+                const before=Math.max(6,Math.hypot(prev.x-other.x,prev.y-other.y));
+                const after=Math.max(6,Math.hypot(x-other.x,y-other.y));
+                transform({x:(prev.x+other.x)/2,y:(prev.y+other.y)/2},
+                    {x:(x+other.x)/2,y:(y+other.y)/2},after/before);
+                return;
             }
             if(!start.pan&&Math.hypot(x-start.x,y-start.y)<7)return;
-            start.pan=true;m.follow=false;
-            const cx=clamp(m.camera.x-(x-prev.x)/m.z,-1596,1596);
-            const cy=clamp(m.camera.y-(y-prev.y)/m.z,Math.abs(cx)*.5-40,1630-Math.abs(cx)*.5);
-            m.camera={x:cx,y:cy};
+            transform(start.pan?prev:start,current,1);
+            start.pan=true;
         };
         c.onpointercancel=c.onlostpointercapture=e=>pts.delete(e.pointerId);
         c.onpointerup=e=>{
@@ -354,7 +369,10 @@ window.PPMesto=(()=>{
             else if(hit.length)go(m,hit[0].p);
             else terrain(m,m.camera.x+(x-m.w/2)/m.z,m.camera.y+(y-m.h/2)/m.z);
         };
-        c.onwheel=e=>{e.preventDefault();zoom(m.z*Math.exp(-e.deltaY*.0012));};
+        c.onwheel=e=>{
+            e.preventDefault();
+            const p={x:e.clientX,y:e.clientY};transform(p,p,Math.exp(-e.deltaY*.0012));
+        };
     }
     return {open,close};
 })();

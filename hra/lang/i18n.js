@@ -10,12 +10,12 @@
     var NUM_RE = /\d+(?:[.,]\d+)?/g;
     // klíče s odřádkováním/více mezerami → i v normalizované podobě (tr() hledá podle sjednocených mezer)
     Object.keys(EX).forEach(function (k) { if (/\s\s|[\n\t]/.test(k) || k !== k.trim()) { var n = k.replace(/\s+/g, ' ').trim(); if (EX[n] == null) EX[n] = EX[k]; } });
-    var LETTER_RE = /[A-Za-zÀ-ž]/;
+    var LETTER_RE = /[A-Za-zÀ-ÖØ-öø-ž]/;
     var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
     var NAME_RE = null;
     function buildNames() {
         var nameKeys = Object.keys(NAMES).filter(function (k) { return k.length > 2; }).sort(function (a, b) { return b.length - a.length; });
-        NAME_RE = nameKeys.length ? new RegExp('(^|[^A-Za-zÀ-ž])(' + nameKeys.map(esc).join('|') + ')(?=$|[^A-Za-zÀ-ž])', 'g') : null;
+        NAME_RE = nameKeys.length ? new RegExp('(^|[^A-Za-zÀ-ÖØ-öø-ž])(' + nameKeys.map(esc).join('|') + ')(?=$|[^A-Za-zÀ-ÖØ-öø-ž])', 'g') : null;
     }
     buildNames();
     // jméno hráče a společníků = známá jména (dosazují se do šablon beze změny)
@@ -41,7 +41,7 @@
 
     function fillNums(t, nums) { var i = 0; return t.replace(/#/g, function () { return nums[i++] != null ? nums[i - 1] : '#'; }); }
     function translateCore(k) {
-        if (EX[k] != null) return EX[k];
+        if (typeof EX[k] === 'string') return EX[k];
         var nums = k.match(NUM_RE) || [];
         var kn = k.replace(NUM_RE, '#');
         if (nums.length && TPL[kn] != null) return fillNums(TPL[kn], nums);
@@ -53,9 +53,10 @@
                 var ksn = ks.replace(NUM_RE, '#');
                 var t = TPL[ksn] != null ? TPL[ksn] : (EX[ks] != null ? EX[ks] : null);
                 if (t != null) {
+                    // Číslice uvnitř názvu nejsou množství. Dosazuj je až po číslech šablony.
+                    t = fillNums(t, ks.match(NUM_RE) || []);
                     var j = 0;
-                    t = t.replace(/§/g, function () { var n = names[j++]; return n != null ? (NAMES[n] || n) : '§'; });
-                    return fillNums(t, nums);
+                    return t.replace(/§/g, function () { var n = names[j++]; return n != null ? (NAMES[n] || n) : '§'; });
                 }
             }
         }
@@ -63,10 +64,62 @@
     }
     function part(x) {
         var t = translateCore(x); if (t != null) return t;
-        if (NAMES[x] != null) return NAMES[x];
+        if (typeof NAMES[x] === 'string') return NAMES[x];
         var pm = x.match(/^([^A-Za-z\u00C0-\u017F0-9+\-]+)([\s\S]+)$/);
-        if (pm) { t = translateCore(pm[2]); if (t == null && NAMES[pm[2]] != null) t = NAMES[pm[2]]; if (t != null) return pm[1] + t; }
+        if (pm) { t = translateCore(pm[2]); if (t == null && typeof NAMES[pm[2]] === 'string') t = NAMES[pm[2]]; if (t != null) return pm[1] + t; }
         return null;
+    }
+    // Např. „Kořist 2 / 8 • Nepřátelé 6“ nebo „Rosa · Důvěra +3“.
+    // Skládej celé fráze od nejdelší. Neznámé části vět nepřepisuj po slovech.
+    // Index podle prvního slova drží vyhledávání mimo hlavní smyčku vykreslování.
+    var phrases = new Map(), word = /[A-Za-zÀ-ÖØ-öø-ž]+/g;
+    function rememberPhrase(src) {
+        var first = src.match(/^[A-Za-zÀ-ÖØ-öø-ž]+/);
+        if (!first || src.length < 3 || src.length > 200) return;
+        var list = phrases.get(first[0]);
+        if (!list) phrases.set(first[0], list = []);
+        list.push(src);
+    }
+    var pieces = Object.create(null);
+    Object.keys(D.extra || {}).forEach(function (src) {
+        rememberPhrase(src);
+        var clean = src.replace(/^[.,•·!)]\s*/, '');
+        if (clean !== src && clean.length > 3 && !EX[clean]) {
+            pieces[clean] = EX[src].replace(/^[.,•·!)]\s*/, '');
+            rememberPhrase(clean);
+        }
+    });
+    Object.keys(NAMES).forEach(rememberPhrase);
+    phrases.forEach(function (list) { list.sort(function (a,b) { return b.length-a.length; }); });
+    function compose(k) {
+        if (k.length > 850) return null;
+        var pos = 0, out = '', changed = false, m;
+        word.lastIndex = 0;
+        while ((m = word.exec(k))) {
+            var start = m.index, token = m[0], list = phrases.get(token);
+            var src = '', dst;
+            if (list) for (var i = 0; i < list.length; i++) {
+                var key = list[i];
+                if (k.startsWith(key, start) && !LETTER_RE.test(k.charAt(start + key.length))) {
+                    src = key; break;
+                }
+            }
+            if (!src) {
+                // Krátké starší překlady mohou obsahovat i více slov (např. název počasí).
+                var end = k.slice(start).search(/[•·|,;:()!?+×=→—–\d]/);
+                var part = (end < 0 ? k.slice(start) : k.slice(start, start + end)).trim();
+                if (typeof EX[part] === 'string') src = part;
+                else if (typeof EX[token] === 'string' || typeof NAMES[token] === 'string') src = token;
+                else if (/^(?:HP|XP|LVL|LV|AP|RAD|DMG|DEF|ATK|kg|m|min|s|h|x|km|l|ks|lvl|NPC|PvP|D|d|AM|PM)$/.test(token)) src = token;
+                else return null;
+            }
+            dst = EX[src] || NAMES[src] || pieces[src] || src;
+            if (typeof dst !== 'string') return null;
+            out += k.slice(pos,start) + dst;
+            if (dst !== src) changed = true;
+            pos = word.lastIndex = start + src.length;
+        }
+        return changed ? out + k.slice(pos) : null;
     }
     function tr(s) {
         if (!s || typeof s !== 'string' || !LETTER_RE.test(s)) return s;
@@ -93,13 +146,13 @@
         var out = translateCore(k);
         if (out == null) {
             // čistě název (např. jen „Šrot“)
-            if (NAMES[k] != null) out = NAMES[k];
+            if (typeof NAMES[k] === 'string') out = NAMES[k];
         }
         if (out == null) {
             // obal: emoji/symboly/uvozovky kolem známé věty („"…"“, „📖 🏆 …“)
             var wm = k.match(/^([^A-Za-z\u00C0-\u017F0-9]*)([\s\S]*?)(["\u201C\u201D\u00BB)]*)$/);
             if (wm && (wm[1] || wm[3]) && wm[2]) {
-                var wc = translateCore(wm[2]); if (wc == null && NAMES[wm[2]] != null) wc = NAMES[wm[2]];
+                var wc = translateCore(wm[2]); if (wc == null && typeof NAMES[wm[2]] === 'string') wc = NAMES[wm[2]];
                 if (wc == null && wm[3]) { wc = translateCore(wm[2] + wm[3]); if (wc != null) wm[3] = ''; }
                 if (wc != null) out = wm[1] + wc + wm[3];
             }
@@ -110,9 +163,10 @@
             var ta = part(ca), tb = part(cb);
             if (ta != null && tb != null) out = ta + ': ' + tb;
         }
+        if (out == null && (/[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/.test(k) || /[•·×+0-9]/.test(k))) out = compose(k);
         if (out == null && NAME_RE) {
             // jména → anglicky + fragmenty; přijmi jen když nezůstane česká diakritika
-            var g = k.replace(NAME_RE, function (m, pre, nm) { return pre + (NAMES[nm] || nm); });
+            var g = k.replace(/Munice pro /g, 'Ammo for ').replace(NAME_RE, function (m, pre, nm) { return pre + (NAMES[nm] || nm); });
             for (var gi = 0; gi < FRAG.length; gi++) if (g.indexOf(FRAG[gi][0]) !== -1) g = g.split(FRAG[gi][0]).join(FRAG[gi][1]);
             if (g !== k && !/[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/.test(g)) out = g;
         }
@@ -156,9 +210,10 @@
         if (o !== v) n.nodeValue = o;
         done.set(n, n.nodeValue);
     }
-    var ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip'];
+    var ATTRS = ['placeholder', 'title', 'aria-label', 'aria-description', 'aria-valuetext', 'alt', 'data-tip'];
     function doEl(el) {
-        if (el.nodeType !== 1 || skipEl(el)) return;
+        if (el.nodeType !== 1 || (el.tagName !== 'TEXTAREA' && skipEl(el))) return;
+        if (el.tagName === 'TEXTAREA' && el.closest('[data-noi18n]')) return;
         for (var i = 0; i < ATTRS.length; i++) {
             var a = el.getAttribute(ATTRS[i]);
             if (a) { var o = tr(a); if (o !== a) el.setAttribute(ATTRS[i], o); }
@@ -169,7 +224,7 @@
         if (!root) return;
         if (root.nodeType === 3) { doText(root); return; }
         if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
-        if (root.nodeType === 1) { if (skipEl(root)) return; doEl(root); }
+        if (root.nodeType === 1) { doEl(root); if (skipEl(root)) return; }
         var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
         var n;
         while ((n = w.nextNode())) { if (n.nodeType === 3) doText(n); else doEl(n); }
@@ -184,7 +239,7 @@
         for (var k in o) {
             if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
             var v = o[k];
-            if (typeof v === 'string') { if (EX[v]) o[k] = EX[v]; }
+            if (typeof v === 'string') { if (typeof EX[v] === 'string') o[k] = EX[v]; }
             else if (v && typeof v === 'object') patchStrings(v, depth + 1);
         }
     }

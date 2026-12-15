@@ -6,19 +6,36 @@ window.PPDetail=(()=>{
     const clamp=(x,l,h)=>Math.max(l,Math.min(x,h));
     const limited=(navigator.deviceMemory||6)<=3||(navigator.hardwareConcurrency||6)<=3;
     const sampling=new WeakMap();
+    // Počítáme čas kreslení konkrétní scény. Pauza mezi tahy nebo otevřené
+    // okno tak nemohou snížit kvalitu postav. Stav se neukládá s hráčem.
+    function finishFrame(cv){
+        const s=sampling.get(cv);
+        if(!s||!s.auto||s.flat||s.start==null)return;
+        const cost=performance.now()-s.start;
+        s.start=null;
+        if(document.hidden||cost>2000){s.slow=0;return}
+        s.slow=cost>100?s.slow+1:Math.max(0,s.slow-2);
+        if(s.slow>=3)s.level=2;
+        // Některé telefony nabízejí WebGL, ale nestíhají skládat 3D postavy.
+        // Po opakovaných propadech zůstane levnější animace do konce scény.
+        if(s.slow>=6)s.flat=true;
+    }
+    const sprites=cv=>!!sampling.get(cv)?.flat;
     // Krátké série při čekání na povel nesmějí snižovat kvalitu. Obnova je pomalejší
     // než pokles, aby se mezi dvěma stupni zbytečně neměnila velikost plátna.
-    function ratio(cv,now){
+    function ratio(cv,now,walkCap=0,automatic){
         let s=sampling.get(cv);
-        if(!s){s={time:0,total:0,count:0,level:0,fast:0};sampling.set(cv,s)}
+        if(!s){s={time:0,total:0,count:0,level:0,fast:0,slow:0};sampling.set(cv,s)}
+        s.start=performance.now();
         const dt=now-s.time;
         s.time=now;
-        if(!document.hidden&&dt>3&&dt<88){
+        if(!document.hidden&&dt>3&&dt<(walkCap?150:88)){
             s.total+=dt;s.count++;
             if(s.total>=740&&s.count>=13){
                 const fps=Math.round(s.count*1000/s.total);
-                if(fps<26){s.level=Math.min(2,s.level+1);s.fast=0}
-                else if(fps>=43){
+                // Procházky běží na řadě mobilů při 30 snímcích za sekundu.
+                if(fps<(walkCap?23:26)){s.level=Math.min(2,s.level+1);s.fast=0}
+                else if(fps>=(walkCap?29:43)){
                     if(++s.fast===3){s.level=Math.max(0,s.level-1);s.fast=0}
                 }else s.fast=0;
                 s.total=s.count=0;
@@ -27,12 +44,14 @@ window.PPDetail=(()=>{
         }else if(!Number.isFinite(dt)||dt>2200||document.hidden){
             s.total=s.count=s.fast=0;
         }
-        const auto=typeof state==='object'&&state&&(state.settings?.batterySaver||'auto')==='auto';
+        const auto=automatic??(typeof state==='object'&&state&&(state.settings?.batterySaver||'auto')==='auto');
+        s.auto=auto;
+        if(!auto){s.flat=false;s.slow=0}
         const scale=auto?[1,.86,.74][s.level]:1;
         const pixels=Math.max(1,cv.clientWidth*cv.clientHeight);
         const spare=document.body.classList.contains('pa-eco');
         const budget=spare?530000:limited?940000:1680000;
-        const native=Math.min(devicePixelRatio||1,spare?1.35:limited?2:2.65,Math.sqrt(budget/pixels));
+        const native=Math.min(devicePixelRatio||1,walkCap||Infinity,spare?1.35:limited?2:2.65,Math.sqrt(budget/pixels));
         return Math.max(.85,Math.min(native,Math.max(spare?1:1.5,native*scale)));
     }
     function stride(u,start,end){
@@ -175,5 +194,5 @@ window.PPDetail=(()=>{
         }
         g.restore();
     }
-    return {sun,ratio,stride,distance,impact,health,ground,ring,select};
+    return {sun,ratio,finishFrame,sprites,stride,distance,impact,health,ground,ring,select};
 })();

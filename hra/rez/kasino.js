@@ -14,7 +14,7 @@ window.PPKasino=(()=>{
     const wedges=[0,1.3,0,0,1.5,0,1.8,0,0,2,0,2.5];
     const symbols=[['scrap','Šrot',8],['water','Voda',12],['lucky_coin','Mince',25],
         ['gold','Zlato',40],['','Sedmička',60],['gas_mask','Maska',18]];
-    const fmt=n=>n.toLocaleString('cs-CZ');
+    const fmt=n=>n.toLocaleString(window.PP_LANG==='en'?'en-GB':'cs-CZ');
     const net=n=>n>0?'+'+fmt(n):fmt(n);
     const byId=id=>document.getElementById(id);
     const esc=t=>escapeHtml(String(t));

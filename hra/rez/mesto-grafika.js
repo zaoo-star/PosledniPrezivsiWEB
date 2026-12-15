@@ -101,6 +101,19 @@ window.PPMestoArt=(()=>{
                 if(r()<.7)for(let k=0;k<10;k++)line(g,k%2?'#5c593c':'#867458',1.8,x+k,y,x+k+r()*9-4,y-8-r()*14);
             }
         }
+        // Stíny břehů a odrazy jsou součástí jediné textury i po ztrátě mostu.
+        if(!fieldArt.eco()){
+            const river=g.createLinearGradient(0,Y-54,0,Y+54);
+            for(const [t,col] of [[0,'#090d0ce6'],[.11,'#172019b3'],[.3,'#16343380'],[.68,'#54777361'],[.88,'#202c2470'],[1,'#10100cc9']])
+                river.addColorStop(t,col);
+            g.fillStyle=river;g.fillRect(-1760,Y-54,3520,108);
+            for(let k=0;k<790;k++){
+                const x=Math.sin(577*k)*1390,y=Y+Math.sin(k*17)*49;
+                const a=k%4;
+                line(g,a===0?'#b4d7cf4d':a===1?'#030a1159':'#8caa8e38',.65+k%3*.39,
+                    x,y,x+3,y-1,x+7+k%9,y+.3,x+11+k%9,y-.65);
+            }
+        }
         // Pod každým mostem si ponecháme původní hladinu i oba břehy.
         m.bridges=[];
         for(const x of [-672,0,672]){
@@ -316,6 +329,40 @@ window.PPMestoArt=(()=>{
         g.restore();
     }
     function bridgeDamage(g,r,x,Y){
+        if(!fieldArt.eco()){
+            g.save();g.translate(x,Y);
+            let seed=73411+x;
+            const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+            const deck=g.createLinearGradient(-95,0,95,0);
+            for(const [t,col] of [[0,'#140c09cf'],[.15,'#2c22178a'],[.48,'#d7ab6229'],[.71,'#56493238'],[.98,'#191916ec']])
+                deck.addColorStop(t,col);
+            g.fillStyle=deck;g.fillRect(-95,-75,190,150);
+            for(let k=0;k<15;k++){
+                const y=k*10-75;
+                for(let j=0;j<20;j++){
+                    const a=-89+rnd()*161,b=y+1+rnd()*7;
+                    line(g,rnd()<.42?'#e7c89d42':'#1f140d7d',.5+rnd()*.8,a,b,a+4,b-.7,Math.min(91,a+5+rnd()*38),b+.4);
+                }
+                for(const a of [-80,80]){
+                    oval(g,a,y+4,2.4,1.9,'#17140f');
+                    oval(g,a-.4,y+3.5,1.4,1.2,'#ac8c68');
+                }
+            }
+            for(const s of [-1,1]){
+                const a=s*93;
+                for(let k=-70;k<=70;k+=35){
+                    line(g,'#1b140db8',6,a,k,a-14,k+6);
+                    line(g,'#38241a',8,a,k,a,k-28);
+                    line(g,'#a97a47',2,a-2,k,a-2,k-28);
+                    oval(g,a,k-28,5,2.6,'#cfb482');
+                    if(k<70){
+                        line(g,'#161c19',3,a,k-18,a+2,k-1,a,k+17);
+                        line(g,'#b08c54',1,a-1,k-18,a+1,k-1,a-1,k+17);
+                    }
+                }
+            }
+            g.restore();
+        }
         for(let j=0;j<50;j++){
             const a=x+r()*180-90,b=Y+Math.floor(r()*14-7)*10+5;
             line(g,'#22170ebd',r()*2,a,b,a+r()*38-18,b+.7);
@@ -415,6 +462,9 @@ window.PPMestoArt=(()=>{
         const {load}=PPLes.art;
         m.desaturated=new Map();
         for(const a of ['les-tvare','les-ruiny','les-trosky','les-obcane','les-poutnik','les-objekty','les-ohen','university','barracks'])load(a);
+        if(!fieldArt.eco()){
+            window.PPPodlozi?.prepare();window.PPKulisy?.load('haj');
+        }
         m.ground=ground(m);m.castle=castle(m.rand);
         // Rezavé výstrahy, elektrické sloupy a ohniště jsou orientační body.
         // Stejný typ znovu až po dostatečném odstupu od posledního.
@@ -441,6 +491,17 @@ window.PPMestoArt=(()=>{
     function drawPlan(m,c){
         const g=c.getContext('2d');
         g.drawImage(m.plan,0,0);
+        if(!fieldArt.eco()){
+            g.save();g.beginPath();g.moveTo(340,16);g.lineTo(668,180);
+            g.lineTo(340,345);g.lineTo(12,180);g.closePath();g.clip();
+            g.globalAlpha=.68;g.drawImage(m.ground,-12,-8,704,380);g.restore();
+            for(const p of m.sites){
+                const x=340+p.x*.2,y=20+p.y*.2;
+                if(p.art==='zamek')window.PPKulisy?.landmark(g,0,x,y+16,70,50);
+                else if(p.art==='kasna')window.PPKulisy?.landmark(g,1,x,y+3,23,23);
+                else poly(g,'#553c26',x-11,y,x,y-9,x+11,y,x,y+7);
+            }
+        }
         for(const p of m.props)if(p.gone)for(const t of p.tiles){
             const x=340+t.x*.2,y=20+t.y*.2;
             poly(g,'#563527',x-8,y,x,y-4,x+8,y,x,y+4);
@@ -476,6 +537,7 @@ window.PPMestoArt=(()=>{
         }
         g.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
         g.fillStyle='#18160e';g.fillRect(left-1,top-1,w/z+2,h/z+2);
+        window.PPPodlozi?.town(m);
         g.drawImage(m.ground,-1760,-140);
         if(top+h/z>944&&top<1064)for(let k=0;k<80;k++){
             const x=(k*123+now*.026)%2410-1205;
@@ -484,6 +546,7 @@ window.PPMestoArt=(()=>{
         }
         PPObloha.ground(g,{left,top,w,h,z},'obec',now);
         PPUlice.ground(m,now,inView);
+        window.PPPodlozi?.light(g,{left,top,w,h,z},'obec',state.time?.hours??12,PPTeren.wet());
         const items=[...m.outside,...m.props,hero,...people].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
         const labels=[];
@@ -569,12 +632,20 @@ window.PPMestoArt=(()=>{
                 }else if(scrap&&variant<4){
                     g.drawImage(scrap,variant*440,0,440,520,x-110*s,y-222*s,220*s,260*s);
                     if(variant===3&&fire&&x%5===0)fx.fire(g,fire,x,y-31*s,s*.79,now,y*.01);
-                }else if(atlas)g.drawImage(atlas,shape%4*480,Math.floor(shape/4)*540,480,540,x-160*s,y-262*s,320*s,360*s);
+                }else if(atlas&&!window.PPKulisy?.tree(g,art,x,y,s,'obec'))g.drawImage(atlas,shape%4*480,Math.floor(shape/4)*540,480,540,x-160*s,y-262*s,320*s,360*s);
             }else if(art==='zamek'){
-                g.drawImage(m.castle,x-210,y-240,420,320);height=155;
+                if(!window.PPKulisy?.landmark(g,0,x,y+76,418,333))g.drawImage(m.castle,x-210,y-240,420,320);
+                height=155;
                 if(fire)fx.smoke(g,fire,x-157,y-146,.78,now/1000+1);
             }else if(art==='kasna'){
-                fountain(g,x,y,now);height=91;
+                if(!window.PPKulisy?.landmark(g,1,x,y+27,123,122))fountain(g,x,y,now);
+                else{
+                    for(let i=0;i<7;i++){
+                        const t=(now*.00078+i*.43)%1;
+                        oval(g,x+Math.sin(i*1.8)*32,y-34+29*t,1,.65,'#d7f0fc9c');
+                    }
+                }
+                height=95;
             }else if(art==='lampa'){
                 lamp(g,x,y,s,lit);height=s;
             }else if(art==='deska'){

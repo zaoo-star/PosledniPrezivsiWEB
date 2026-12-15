@@ -6,7 +6,7 @@ window.PPVztahy = (() => {
     const find = id => FRIENDLY_NPCS.find(n=>n.id===id);
     const name = id => find(id)?.name || '';
     const place = id => WORLD_LOCATIONS.find(l=>l.id===id)?.name || id;
-    const stamp = time => new Date(time).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+    const stamp = time => new Date(time).toLocaleString(window.PP_LANG==='en'?'en-GB':'cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
     function day(time=Date.now()) {
         const d=new Date(time);
         return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())/DAY;

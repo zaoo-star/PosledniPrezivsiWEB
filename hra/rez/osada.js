@@ -20,6 +20,7 @@ window.PPOsada = (() => {
             name: s.name, level: s.level || 1, count: settlers.length,
             night: hour < 6 || hour >= 20,
             eco: document.body.classList.contains('pa-eco'),
+            adapt: (state.settings?.batterySaver||'auto')==='auto',
             weather: /snow|blizzard/.test(weather) ? 2 : /rain|storm/.test(weather) ? 1 : 0
         };
     }
@@ -39,7 +40,7 @@ window.PPOsada = (() => {
         frame.addEventListener('cancel', e => {e.preventDefault(); close()});
         const view = document.createElement('iframe');
         view.title = button.textContent;
-        view.src = 'rez/osada.html?v=pustina6';
+        view.src = 'rez/osada.html?v=krajina2';
         // Dokončuje pouze processBuildQueue ve hře. Do pohledu se posílá jen změna.
         let key='';
         const sync=force=>{

@@ -263,14 +263,15 @@ window.PPTvorove=(()=>{
             h*=2.03/2.06;
             step=gesture(step,now);
         }
-        const live=window.PPTela?.draw(g,who,m,dir,step,h,now,kit,item?(p,width,yaw)=>{
+        const sheet=window.PPDetail?.sprites?.(g.canvas)&&PPLes.art.load('les-tvor-'+m.name);
+        const live=!sheet&&window.PPTela?.draw(g,who,m,dir,step,h,now,kit,item?(p,width,yaw)=>{
             g.save();g.translate(p.x*width,p.y*width);
             if(Math.sin(yaw)<-.1)g.scale(-1,1);
             accessory(g,item,[64,94.72],w,row,frame,now);
             g.restore();
         }:null);
         if(!live){
-            const img=PPLes.art.load('les-tvor-'+m.name);
+            const img=sheet||PPLes.art.load('les-tvor-'+m.name);
             if(!img){g.restore();return false;}
             if(flip)g.scale(-1,1);
             if(bird&&!reduced.matches)g.translate(0,-h*m.scale*(.075+.034*Math.sin(t*5)));

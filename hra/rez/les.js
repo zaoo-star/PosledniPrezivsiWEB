@@ -69,6 +69,7 @@ window.PPLes = (() => {
         return (from+Math.round(delta*Math.min(1,k*3.8))+8)%8;
     }
     function player(g,x,y,h,dir,frame,who,step,now){
+        if(window.PPDetail?.sprites?.(g.canvas)&&window.PPSatna?.draw(g,x,y,h,(Math.round(dir)+8)%8,frame,load))return true;
         if(who&&window.PPTela&&window.PPSatna?.live(g,x,y,h,dir,frame,who,step,now))return true;
         dir=(Math.round(dir)+8)%8;
         if(window.PPSatna?.draw(g,x,y,h,dir,frame,load))return true;
@@ -1392,6 +1393,9 @@ window.PPLes = (() => {
                 }
                 PPPatina.lanes(s.roads,zone,area);
             }
+            const material=window.PPPodlozi?.bake(s.roads,zone,loc.id);
+            const foliage=window.PPKulisy?.verges(s.roads,zone,loc.id,all,pos,lane,inner,solid);
+            if(material||foliage)s.radar=null;
             const sx=Math.max(0,Math.floor(left+79)),sy=Math.max(0,Math.floor(top+79));
             const sw=Math.min(s.roads.width-sx,Math.ceil(left+w/z+81)-sx);
             const sh0=Math.min(s.roads.height-sy,Math.ceil(top+h/z+81)-sy);
@@ -1405,6 +1409,7 @@ window.PPLes = (() => {
                 g.lineWidth=21;g.strokeStyle='#3226100b';g.stroke();g.restore();
             }
             function art(i,x,y,scale=1){
+                if(window.PPKulisy?.prop(g,i,x,y,scale,zone))return;
                 if(i===6)return PPPatina.barrel(g,x,y,scale);
                 if(typeof i==='string'){
                     const size=i==='tower'?213:i==='firepit'?106:i==='well'?120:215;
@@ -1449,6 +1454,7 @@ window.PPLes = (() => {
             }
             PPSkody.dents(g,damage,pos);
             PPObloha.ground(g,G,zone,now,viewE);
+            window.PPPodlozi?.light(g,G,zone,state.time?.hours??12,rain);
             for(const item of props){
                 if(outside.has(item))continue;
                 let prop=item;
@@ -1484,6 +1490,7 @@ window.PPLes = (() => {
                 const obstruction=i==='tower'?235:prop.sprite!=null?[61,73,60,48,54,39,113,99,98][prop.sprite]:tree?221:big?161:72;
                 const fade=physical?actors.slice(0,people).some(a=>a.y<=y+5&&PPTeren.contains(prop,a.x,a.y,.11)):
                     actors.some(a=>Math.abs(a.x-x)<(big?74:i===7?68:40)*size&&a.y<=y+6&&y-a.y<obstruction*size);
+                if(tree&&!prop.fire&&i!==2)window.PPKulisy?.undergrowth(g,zone,x-15*size,y+3,size);
                 if(physical)PPTeren.contact(g,prop,physical);
                 g.save();g.translate(x,y);g.scale(size,size);
                 if(physical)PPObloha.shadow(g,0,0,physical.height*PPTeren.metre*PPTeren.lift);else if(big)PPObloha.shadow(g,0,0,obstruction);
@@ -1594,7 +1601,9 @@ window.PPLes = (() => {
                     if(cab)art(10,x,y);
                     else if(corpse){
                         g.save();g.translate(x,y);g.rotate(-1.35);image(g,_cv2Img('enemy_'+o.art),0,17,36);g.restore();
-                    } else image(g,_cv2Img('nalez0'),x,y+3,42);
+                    } else if(o.kind!=='Bedna'||fieldArt.eco()||!window.PPKulisy?.place(g,4,x,y,40,34)){
+                        image(g,_cv2Img('nalez0'),x,y+3,42);
+                    }
                     if(!cs)labels.push(()=>badge(g,x,y-(cab?65:corpse?25:44),o.locked?'Zamčeno':o.kind));
                 });
             }
@@ -1691,13 +1700,41 @@ window.PPLes = (() => {
                 cache.width=840;cache.height=680;
                 const c=cache.getContext('2d');c.scale(2,2);
                 c.fillStyle='#141711';c.fillRect(0,0,420,340);
+                const bg=load(ground);
+                const detailed=bg&&s.roads&&!fieldArt.eco();
+                if(detailed){
+                    c.save();c.beginPath();c.rect(12,14,396,312);c.clip();
+                    c.translate(17,17);c.scale(sx,sy);
+                    for(let j=0;j<2;j++)for(let i=0;i<2;i++){
+                        c.save();c.translate(-300+i*3040,-340+j*2680);c.scale(i?-1:1,j?-1:1);
+                        c.drawImage(bg,0,0,1521,1341);c.restore();
+                    }
+                    c.drawImage(s.roads,-80,-80);c.restore();
+                }
                 for(const p of all){
                     const q=point(p);
+                    if(detailed&&!solid(p)&&!pit(p)&&!inner(p)&&!lane(p))continue;
+                    if(detailed)c.globalAlpha=solid(p)?.53:.36;
                     c.fillStyle=solid(p)?'#292820':pit(p)?'#17110d':inner(p)?'#b68d52':lane(p)?'#82714f':'#51543b';
                     c.fillRect(q.x-5.3,q.y-2.9,10.6,5.8);
                 }
+                c.globalAlpha=1;
+                if(detailed){
+                    for(const o of props){
+                        if(o.gone||o.taken||outside.has(o)||!valid(o.cell))continue;
+                        const tx=17+o.x*sx,ty=17+o.y*sy;
+                        if(o.i<=4||o.i===12)dot(c,tx,ty,3.8,2.7,'#233728','#526038',.7);
+                        else if(o.i===7){c.fillStyle='#997760';c.fillRect(tx-6,ty-3,12,6)}
+                    }
+                }
                 for(const h of houses){
                     const a=point(h.cell);
+                    if(detailed&&!h.model?.fallen){
+                        c.fillStyle='#2d2119';c.fillRect(a.x-19,a.y-13,38,26);
+                        c.fillStyle='#88694c';c.fillRect(a.x-18,a.y-12,36,11);
+                        c.fillStyle='#4e3827';c.fillRect(a.x-18,a.y+1,36,11);
+                        c.fillStyle='#e2b875';c.fillRect(a.x-3,a.y+10,6,4);
+                    }
                     if(h.model?.fallen){
                         c.fillStyle='#504438';c.fillRect(a.x-19,a.y-13,38,26);
                         c.strokeStyle='#aa8970';c.beginPath();c.moveTo(a.x-17,a.y-11);c.lineTo(a.x+17,a.y+11);
@@ -1769,6 +1806,7 @@ window.PPLes = (() => {
             if(!s.aim||s.aim.prop)PPOkoli.overlay(g,G,E,t,false,s.free);
             PPSkody.draw(g,G,E,t);
             radar(E,document.getElementById('ve2mini'));
+            PPDetail.finishFrame?.(cv);
             const moving=s.walk||s.shot||s.roofs.some(x=>x>0&&x<1)||E.enemies.some(e=>e.move&&t-e.move.t<(e.move.duration||620)+50);
             if(moving)ve2Kick(90);
             else if(!s.timer)s.timer=setTimeout(()=>{
@@ -1858,6 +1896,13 @@ window.PPLes = (() => {
         if(modern)load('les-interier');
         const models=PPDomy.textures(terrain(loc),modern);
         for(const name of caches.keys())if(name.startsWith('les-dum-')&&!models.includes(name))caches.delete(name);
+        if(!fieldArt.eco()){
+            window.PPPodlozi?.prepare();
+            window.PPKulisy?.load();
+            const zone=terrain(loc);
+            if(zone==='snih'||zone==='zem'||zone==='mocal')window.PPKulisy?.load('haj');
+            if(zone==='sopka')window.PPKulisy?.load('teren-boje');
+        }
         const layers=[ground,'les-objekty','les-vozidla',...models];
         if(!window.PPTela?.supported)layers.push('les-poutnik');
         layers.push('les-svet');

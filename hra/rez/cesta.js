@@ -6,7 +6,7 @@ window.PPCesta = (() => {
     const known = id => id === state.world.currentLocation || state.world.visitedLocations?.includes(id) ||
         state.world.revealedLocations?.includes(id);
     const link = (a,b) => WORLD_PATHS.find(p => p.from===a && p.to===b || p.from===b && p.to===a);
-    const decimal = n => Number(n).toLocaleString('cs-CZ',{maximumFractionDigits:2});
+    const decimal = n => Number(n).toLocaleString(window.PP_LANG==='en'?'en-GB':'cs-CZ',{maximumFractionDigits:2});
     const signed = n => (n>0?'+':n<0?'−':'')+decimal(Math.abs(n));
     const duration = n => n<60 ? n+' min' : Math.floor(n/60)+' h'+(n%60?' '+n%60+' min':'');
     const pad = n => String(n).padStart(2,'0');
@@ -16,7 +16,7 @@ window.PPCesta = (() => {
     function arrival(end,now=Date.now()) {
         const d=new Date(end),today=new Date(now),tomorrow=new Date(now);
         tomorrow.setDate(today.getDate()+1);
-        const day=d.toDateString()===today.toDateString()?'':d.toDateString()===tomorrow.toDateString()?'zítra ':
+        const day=d.toDateString()===today.toDateString()?'':d.toDateString()===tomorrow.toDateString()?(window.PP_LANG==='en'?'tomorrow ':'zítra '):
             d.getDate()+'. '+(d.getMonth()+1)+'. ';
         return day+pad(d.getHours())+':'+pad(d.getMinutes());
     }
@@ -173,8 +173,8 @@ window.PPCesta = (() => {
         const w=p.weather;
         const note=({storm:'Hrozí nachlazení.',rain:'Hrozí nachlazení.',radstorm:'Hrozí nemoc z ozáření.'})[w.id];
         const illnesses=getActiveDiseases(), wounds=getActiveInjuries();
-        const names=[...illnesses,...wounds].map((a,i)=>i?a.name.toLocaleLowerCase('cs'):a.name);
-        const health=names.length>1 ? names.slice(0,-1).join(', ')+' a '+names.at(-1) : names[0];
+        const names=[...illnesses,...wounds].map((a,i)=>window.ppT?ppT(a.name):i?a.name.toLocaleLowerCase('cs'):a.name);
+        const health=names.length>1 ? names.slice(0,-1).join(', ')+(window.ppT?' and ':' a ')+names.at(-1) : names[0];
         let html='';
         if(level(path)>=2) {
             const hour=new Date().getHours(), night=hour<6||hour>=20;
@@ -187,7 +187,7 @@ window.PPCesta = (() => {
         if(p.first) html+=row('compass','První cesta','První úsek trvá nejvýš 3 minuty.');
         if(p.guide) html+=row('three-friends','Doprovod · '+PPVztahy.name(p.guide.id),'Zkrátí ti cestu o 15 %.',delta('guide'));
         if(note||delta('weather')) html+=row(w.id==='radstorm'?'radioactive':'lightning-arc',w.name,note,delta('weather'));
-        if(health) html+=row('heart-beats','Zdravotní stav',health+(p.disease.hpDrain?' · Ubývá ti zdraví.':''),delta('health'));
+        if(health) html+=row('heart-beats','Zdravotní stav',health+(p.disease.hpDrain?(window.ppT?' · You’re losing health.':' · Ubývá ti zdraví.'):''),delta('health'));
         if(delta('pace') && p.pace.length) {
             const percent=p.limited?-90:p.pace.reduce((total,e)=>total+e.delta*100,0);
             const why=p.pace.length===1?p.pace[0].name:'Výbava a vlastnosti';

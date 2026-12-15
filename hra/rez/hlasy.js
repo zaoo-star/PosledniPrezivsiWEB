@@ -24,6 +24,8 @@ window.PPHlasy=(()=>{
         if(!priority&&now<s.next)return false;
         if(combat&&s.line&&now-s.line.at<850&&priority<=s.line.priority)return false;
         clear(owner);
+        // Přeložit celou větu před měřením, zalomením a kreslením po řádcích.
+        if(window.ppT)text=window.ppT(text);
         const duration=combat?clamp(text.length*60,1850,2950):clamp(text.length*76,3100,4800);
         const line=s.line={who,text,priority,at:now,until:now+duration};
         s.next=now+12500;
@@ -95,6 +97,21 @@ window.PPHlasy=(()=>{
         const all=[...group.values()];
         if(!all.length)return pick('nothing',empty.nothing);
         const it=all.find(i=>['legendary','epic','rare'].includes(i.rarity))||all[0];
+        if(window.ppT){
+            const tr=window.ppT, g=goods[it.id], n=it.total;
+            const what=g ? (n===1 ? tr(g[0]) : n+' '+tr(g[2])) :
+                (n>1?n+'× ':'')+tr(it.name||'Něco užitečného');
+            if(all.length>1){
+                const other=tr(all.find(i=>i!==it)?.name);
+                return what+(other && other.length+what.length<=40?'! And '+other+'.':'! And that’s not all.');
+            }
+            if(it.effect==='thirst'&&state.status?.thirst<30)return what+'! My throat’s bone dry.';
+            if(it.effect==='hunger'&&state.status?.hunger<30)return what+'! My stomach’s growling.';
+            if(it.effect==='heal'&&state.char.hp<state.char.maxHp*.4)return what+'! Just what I need.';
+            const place=li.kind==='Ostatky'?'by the remains':li.kind==='Skříň'?'in the cabinet':li.locked?'in the chest':'in the crate';
+            const ends=g?[tr(g[3]),tr(g[4])]:it.ammoType?['I’ll take it all.','I’m not sharing this.']:['I’ll keep that.','That’ll come in handy.'];
+            return what+pick('find',['! Just lying '+place+'…','. '+ends[0],'. Didn’t expect to find that '+place+'.','. '+ends[1]]);
+        }
         const n=it.total,g=goods[it.id],two=n===2&&it.id==='chemicals'?'Dvě':words[n]||n;
         let what=it.name||'Něco užitečného';
         if(g)what=n===1?g[0]:two+' '+g[n<5?1:2];
@@ -116,7 +133,7 @@ window.PPHlasy=(()=>{
     function found(E,li,got,result){
         const items=got.flatMap(g=>g.items||[]);
         let text=empty[result]?pick(result,empty[result]):findText(li,items);
-        if(result==='trap')text='Au! '+text;
+        if(result==='trap')text=window.ppT?'Ow! '+ppT(text):'Au! '+text;
         return speak(E,null,text,3);
     }
 
