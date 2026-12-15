@@ -89,6 +89,12 @@ window.PPOkoli=(()=>{
                 const z=a.scale,base=G.point(o.p.x,o.p.y);
                 if(height&&y<base.y&&y>base.y-z*height&&dx<z*(o.i===21?13:large?43:25))d=Math.min(d,.48+dx/(94*z));
             }
+            if(o.p&&PPTeren.shape(o.p)){
+                const q=G.point(o.p.x,o.p.y);
+                const mask=PPTeren.contains(o.p,o.p.x+(x-q.x)/G.z,o.p.y+(y-q.y)/G.z,.055);
+                if(mask)d=Math.min(d,.57);
+                else if(!same(tile,o)&&!(danger&&onIcon(a,x,y)))continue;
+            }
             const direct=same(tile,o);
             if(o.wall&&!all&&!direct)continue;
             if(danger&&onIcon(a,x,y))d=.12;
@@ -108,7 +114,7 @@ window.PPOkoli=(()=>{
         const a=G.center(o.x,o.y);
         if(!o.p)return {...a,y:a.y-(o.actor?.55:o.box?.29:0)*a.cw,scale:a.cw/59};
         const p=G.point(o.p.x,o.p.y),scale=G.z*o.p.s;
-        const dy=({5:6,6:19,7:21,16:30,17:41,20:41,31:25,32:26,34:31,35:15,tower:76,firepit:16,generator:32})[o.i]||(typeof o.i==='string'?51:28);
+        const dy=PPTeren.shape(o.p)?.height*PPTeren.metre*.41||({5:6,6:19,7:21,16:30,17:41,20:41,31:25,32:26,34:31,35:15,tower:76,firepit:16,generator:32})[o.i]||(typeof o.i==='string'?51:28);
         return {x:p.x,y:p.y-dy*scale,scale};
     }
     function info(p,outside){

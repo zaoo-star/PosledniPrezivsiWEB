@@ -385,6 +385,19 @@ def render(update):
         sys.path.insert(0,str(folder))
         sys.dont_write_bytecode=True
         import kostry
+        if human and druh in ('tulak','zena','kupec','lecitel','mechanik','rosa','postacka','technik','hostinsky','vojak','vedec'):
+            for o in list(head.children):
+                x,y,z=o.location
+                if (y<-.165 and -.066<z<.093) or (-.075<y<0 and abs(x)<.001 and -.03<z<.04):
+                    o.hide_render=True
+            rysy(head,druh,druh in ('zena','lecitel','rosa','postacka','technik'),druh in ('kupec','tulak'))
+        if human:
+            head.scale=(.758,)*3
+            # Prošívaný lem límce a zapínání řemenu
+            for sign in (-1,1):
+                for i in range(6):
+                    box(trunk,(sign*(.134+.003*i),-.166,.39-i*.026),(.018,.014,.006),trim,0)
+                box(trunk,(sign*.105,-.206,.296),(.029,.01,.03),iron,.002)
         frames=[]
         for i in range(20):
             update(i)

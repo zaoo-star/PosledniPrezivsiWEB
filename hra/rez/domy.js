@@ -41,8 +41,8 @@ window.PPDomy=(()=>{
             const a=G.point(h.centre.x,h.centre.y);
             const x=(point.x-a.x)/G.z*(h.flip?-1:1),y=(point.y-a.y)/G.z;
             const side=x<0?0:1,base=70-Math.abs(x)*.51;
-            const roof=whole&&!m.gaps&&y<base-(m.model===3?137:86)&&y>-base-(m.model===3?164:132);
-            if(Math.abs(x)>136||y>base+3||!roof&&(y<base-(m.model===3?137:86)||m.walls[side].level===2))continue;
+            const roof=whole&&!m.gaps&&y<base-(m.model===3?151:86)&&y>-base-(m.model===3?194:132);
+            if(Math.abs(x)>136||y>base+3||!roof&&(y<base-(m.model===3?151:86)||m.walls[side].level===2))continue;
             if(!whole&&side===1&&Math.abs(x-90)<23&&y>base-59)continue;
             let best=null,score=Infinity;
             for(const o of m.parts){
@@ -78,9 +78,10 @@ window.PPDomy=(()=>{
     }
     function tile(g,atlas,n,a=1){
         if(a<=0)return;
-        const [u,v,x,y,w,h]=tiles[n],scale=.795;
+        const hd=atlas.naturalWidth===1632&&window.PPFasady?.[atlas.kind];
+        const [u,v,x,y,w,h]=hd?hd[n]:tiles[n],k=hd?2:1,scale=(PPTeren.metre*10.6/440)/k;
         g.save();g.globalAlpha*=a;
-        g.drawImage(atlas,u,v,w,h,(x-220)*scale,(y-315)*scale,w*scale,h*scale);
+        g.drawImage(atlas,u,v,w,h,(x-220*k)*scale,(y-315*k)*scale,w*scale,h*scale);
         g.restore();
     }
     // Úlomky s výškou nad zemí a samostatnými stíny. V úsporném režimu stačí změna modelu.
@@ -114,7 +115,7 @@ window.PPDomy=(()=>{
         g.restore();
     }
     function draw(g,h,atlas,front,roof,behind,inside,t){
-        const m=h.model;
+        const m=h.model;atlas.kind=m.model;
         g.save();g.translate(h.centre.x,h.centre.y);if(h.flip)g.scale(-1,1);
         if(!front){
             tile(g,atlas,0);

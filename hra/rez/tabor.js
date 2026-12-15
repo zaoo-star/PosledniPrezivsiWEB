@@ -138,7 +138,7 @@ window.PPTabor=(()=>{
         rows.push(['Postavit zátaras',()=>walls(x),K.can({wood:2})?'2× dřevo':'Chybí dřevo',!K.can({wood:2}),'','wall']);
         if(wreck&&wreck.at===E.locationId)rows.push(['Automobil',()=>car(x),wreck.enabled?'Jízda zapnuta':'Zaparkovaný',false,'','car']);
         const around=map.near(p);
-        for(const o of map.objects.filter(o=>!o.gone&&!o.wall&&around.some(t=>eq(o,t))&&type(o)).slice(0,3)){
+        for(const o of map.objects.filter(o=>!o.gone&&!o.wall&&around.some(t=>eq(o,t)||o.p?.extra?.some(q=>eq(t,q)))&&type(o)).slice(0,3)){
             rows.push([type(o),()=>object(x,o),'Na dosah',false,'',vehicle(o)?'repair':'loot']);
         }
         if(x.event&&!x.event.done&&map.dist(p,x.event.cell)<=1)rows.push(['Událost v okolí',()=>event(x),null,false,'','event']);
@@ -322,7 +322,7 @@ window.PPTabor=(()=>{
         return title+' • '+(loot[0]?.items?.[0]?.name||'nic k odnesení');
     }
     function object(x,o){
-        if(!type(o)||x.map.dist(o,x.E.ve2.hero)>1)return;
+        if(!type(o)||x.map.dist(o,x.E.ve2.hero)>1&&!o.p?.extra?.some(q=>x.map.dist(q,x.E.ve2.hero)<=1))return;
         const hot=o.p.fire&&!x.map.damage.out[o.key];
         if(hot)return finish(x,'Nejprve uhas oheň.',false);
         const rows=[['Prohledat',()=>finish(x,search(x,o.key,type(o))),fresh(x.r.opened[o.key])?'Prohledáno':'Nález odneseš východem',fresh(x.r.opened[o.key]),'','search']];

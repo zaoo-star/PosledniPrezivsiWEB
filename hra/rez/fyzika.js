@@ -8,7 +8,7 @@ window.PPFyzika=(()=>{
     const available=()=>!!C?.World&&!reduced.matches;
     const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
     const quant=n=>Math.round(n*10000)/10000;
-    const scale=32,depth=.51,lift=.86;
+    const scale=33,depth=.51,lift=Math.sqrt(1-depth*depth);
     const worldPos=(x,y)=>[x/scale,-y/(scale*depth)];
     const project=p=>({x:p.x*scale,y:-p.y*scale*depth,z:p.z*scale*lift});
     const kinds={
@@ -201,7 +201,14 @@ window.PPFyzika=(()=>{
                 // Kolize vzdálených kulis počítáme až při změně v jejich okolí.
                 if(!parts.some(p=>Math.abs(p.body.position.x-x)<7&&Math.abs(p.body.position.y-y)<7))continue;
                 const i=o.i;
-                const [l,b,h]=i===7?[3.5,1.52,1.2]:i===16||i===32?[3.1,.29,2.1]:
+                const volume=window.PPTeren?.shape(o.p);
+                if(volume){
+                    const {length,width,height,theta}=volume;
+                    const top=height*(o.p.chipped?.82:1);
+                    fixed(o.key,[x,y,top/2],[length,width,top],o.p.flip?theta:-theta);
+                    continue;
+                }
+                const [l,b,h]=i===16||i===32?[3.1,.29,2.1]:
                     [0,1,2,3,4,12,21,33].includes(i)?[.33,.33,4.2]:typeof i==='string'?[2,1.7,2.5]:[1.13,.91,1.24];
                 const k=o.p.s;
                 fixed(o.key,[x,y,h*k/2],[l*k,b*k,h*k],o.p.flip?Math.PI/4:-Math.PI/4);
@@ -283,7 +290,7 @@ window.PPFyzika=(()=>{
         }
         return {parts,grab,release,drag,add,tick,impulse,fixed,forget,ground,wall,prop,sync,near,clear,height,get active(){return started;}};
     }
-    const heights=[3.04,2.85,2.96,4.41,2.85];
+    const heights=[3.04,2.85,3.16,5.16,2.85];
     function direction(side,flip){
         const angle=(side-1.5)*Math.PI/2;
         return flip?Math.PI-angle:angle;

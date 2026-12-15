@@ -239,12 +239,12 @@ window.PPPatina=(()=>{
         const low=fieldArt.eco()||matchMedia('(prefers-reduced-motion: reduce)').matches;
         g.save();
         if(night||inside){
-            rect(g,inside?'#0615184b':'#06152c74',left,top,W,H);
+            rect(g,inside?'#0615184b':'#06152c58',left,top,W,H);
             g.globalCompositeOperation='screen';
-            shade(g,focus.x,focus.y-22,176,131,inside?'#78ab8c30':'#f8cb7744');
+            shade(g,focus.x,focus.y-22,176,131,inside?'#78ab8c30':'#ffcb742a');
             for(const [x,y,r,hot] of lamps){
                 const a=low?1:1+.05*Math.sin(t*.008+x);
-                shade(g,x,y-14,r*a,r*.73*a,hot?'#ff8e307d':'#ffc16851');
+                shade(g,x,y-14,r*a,r*.73*a,hot?'#ff8e307d':'#ffc16845');
                 shade(g,x,y-7,r*.58,r*.22,'#f9932335');
             }
             g.globalCompositeOperation='source-over';

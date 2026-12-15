@@ -75,7 +75,7 @@ def obj(parent,loc,mat,rot=(0,0,0)):
     return a
 realtime='--kostry' in sys.argv
 def ell(p,xyz,scale,m,rot=(0,0,0)):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=10 if realtime else 16,ring_count=6 if realtime else 10)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12 if realtime else 16,ring_count=7 if realtime else 10)
     a=obj(p,xyz,m,rot)
     a.scale=scale
     for f in a.data.polygons:f.use_smooth=True
@@ -101,6 +101,78 @@ def cord(p,points,r,m):
     a=bpy.data.objects.new('Šev',cu)
     scene.collection.objects.link(a);a.parent=p;a.data.materials.append(m)
     return a
+
+# Stejná síť pro herní pohled i detail výbavy. Menší počet průřezů šetří paměť telefonu.
+def rysy(head,druh,female,old=False):
+    bone=material('efd3ba')
+    def pigment(code):
+        m=material(code)
+        for n in m.node_tree.nodes:
+            if n.type=='VALTORGB':
+                a,b=n.color_ramp.elements
+                for j in range(3):
+                    v=b.color[j]/1.52
+                    a.color[j]=v*.77;b.color[j]=v*1.11
+        return m
+    complexion={'zena':'c58357','lecitel':'cc946f','tulak':'a46849','kupec':'a46849',
+        'rosa':'bf835c','postacka':'d9966a','hostinsky':'b47652','technik':'ae744e','mechanik':'ab6c48'}
+    skin=pigment(complexion.get(druh,'c18c69'));umber=pigment('78452f')
+    lip=pigment('84392d' if female else '6b3b2b')
+    hair=pigment('51271a' if druh=='postacka' else '563122' if old else '281a12')
+    lid=pigment('985c45' if female else '814934')
+    eyes=pigment('c8b49a');iris=pigment('444132')
+    # Průřezy od brady k čelu. Nerovnosti v povrchu vymezí očnice, lícní kosti a nos.
+    levels=[(-.213,.027,.077,.022),(-.193,.067,.145,.041),(-.16,.101,.153,.087),
+        (-.126,.123,.164,.107),(-.09,.135,.17,.121),(-.055,.142,.173,.127),
+        (-.018,.152,.172,.137),(.012,.153,.169,.146),(.044,.153,.175,.151),
+        (.074,.155,.181,.155),(.11,.149,.174,.159),(.161,.123,.14,.133),(.199,.06,.089,.092),(.211,.023,.02,.02)]
+    coords=[];faces=[]
+    def bump(x,h,cx,ch,w,d):
+        return math.exp(-((x-cx)/w)**2-((h-ch)/d)**2)
+    for j in range((len(levels)-1)*3):
+        a,b=levels[j//3:j//3+2]
+        z,w,front,back=[u+(v-u)*(j%3)/3 for u,v in zip(a,b)]
+        for k in range(44):
+            t=2*pi*k/44
+            x=w*sin(t)
+            y=(back-front)/2-(back+front)/2*cos(t)
+            if cos(t)>0:
+                u=abs(x)
+                y-=.039*bump(x,z,0,.001,.019,.082)+.039*bump(x,z,0,-.045,.027,.028)
+                y-=.024*bump(u,z,.025,-.054,.015,.013)
+                y+=.021*bump(u,z,.063,.018,.036,.027)
+                y-=.021*bump(u,z,.079,-.027,.049,.034)+.015*bump(u,z,.059,.055,.048,.022)
+                y-=.012*bump(x,z,0,-.155,.054,.03)
+                if old:y+=.008*bump(u,z,.078,-.083,.022,.041)
+            coords.append((x,y,z))
+            if j:
+                a=(j-1)*44+k;b=(j-1)*44+(k+1)%44
+                faces.append((a,b,b+44,a+44))
+    mesh=bpy.data.meshes.new('Rysy')
+    mesh.from_pydata(coords,[],faces);mesh.update()
+    face=bpy.data.objects.new('Tvář',mesh)
+    scene.collection.objects.link(face);face.parent=head
+    mesh.materials.append(skin)
+    for f in mesh.polygons:f.use_smooth=True
+    for s in (-1,1):
+        ell(head,(s*.06,-.154,.013),(.037,.022,.012),eyes)
+        ell(head,(s*.057,-.174,.013),(.013,.005,.014),iris)
+        ell(head,(s*.057,-.178,.014),(.006,.002,.009),shadow)
+        ell(head,(s*.057-.004,-.18,.019),(.002,.003,.003),bone)
+        cord(head,[(s*.025,-.169,.012),(s*.047,-.176,.025),(s*.073,-.173,.026),(s*.098,-.152,.017)],.0046,hair)
+        cord(head,[(s*.028,-.167,.009),(s*.052,-.175,.002),(s*.076,-.173,.003),(s*.098,-.152,.017)],.0037,umber)
+        cord(head,[(s*.021,-.191,.046),(s*.053,-.186,.054),(s*.08,-.174,.058),(s*.114,-.142,.044)],.009,hair)
+        ell(head,(s*.021,-.201,-.057),(.011,.005,.005),umber)
+        cord(head,[(0,-.17,-.099),(s*.015,-.172,-.095),(s*.049,-.158,-.103)],.006,lip)
+        cord(head,[(0,-.173,-.103),(s*.024,-.168,-.105),(s*.051,-.158,-.104)],.0024,shadow)
+        cord(head,[(0,-.171,-.111),(s*.02,-.17,-.111),(s*.042,-.16,-.106)],.0065,lid)
+        if old:
+            cord(head,[(s*.091,-.154,.008),(s*.119,-.128,.004),(s*.126,-.118,-.008)],.002,umber)
+            cord(head,[(s*.047,-.175,-.051),(s*.067,-.163,-.079),(s*.079,-.15,-.106)],.0039,umber)
+        if female and druh!='technik':
+            for j in range(7):
+                x=s*(.088+j*.006)
+                cord(head,[(x*.49,-.131,.194),(x,-.144,.132),(x*1.09,-.154,.086),(x*1.28,-.109,-.006-.014*j)],.0046,hair)
 
 root=node('Poutník')
 trunk=node('Trup',root)
@@ -194,11 +266,11 @@ def pose(i):
     attack=[0,.29,1,.65][i-13] if i>=13 else 0
     guard=i>=13
     z=.954-.062*cos(t)**2 if moving else .91 if guard else .959
-    if moving and realtime:z=.936-.046*cos(t)**2
-    trunk.location=(.026*sin(t),-.024-attack*.051,z)
-    trunk.rotation_euler=(.135 if moving else .086+attack*.137,.034*sin(t),.19*cos(t) if moving else .36*attack)
+    if moving and realtime:z=.954-.042*cos(t)**2
+    trunk.location=(.033*sin(t-.21) if moving else 0,-.024-attack*.051,z)
+    trunk.rotation_euler=(.135 if moving else .086+attack*.137,.034*sin(t),.145*cos(t-.15) if moving else .36*attack)
     head.rotation_euler=(-.09,0,-trunk.rotation_euler.z*.66)
-    tail.rotation_euler=(.12+.32*sin(2*t) if moving else -.19,.22,.19+.26*cos(t))
+    tail.rotation_euler=(.13+.25*sin(2*t-.56) if moving else -.19,.22,.19+.26*cos(t))
     for side,hip,shin,boot,arm,wrist in rig:
         q=t+(0 if side>0 else pi)
         swing=max(0,-sin(q)) if moving else 0
@@ -208,7 +280,7 @@ def pose(i):
             # Volná noha přechází do dalšího došlapu plynulým obloukem.
             phase=(q/pi)%2
             y=.35*(2*phase-1) if phase<=1 else .35*cos((phase-1)*pi)
-            swing*=.83
+            swing*=.68
         a=Vector((.12*side,0,z))
         b=Vector(((.134 if moving else .175)*side,y,.132+.169*swing))
         v=b-a
@@ -220,7 +292,7 @@ def pose(i):
         boot.location=b;boot.rotation_euler=(swing*.35,0,side*.11)
         if realtime and moving:
             boot.rotation_euler.x=.34*swing-.12*cos(q)
-        arm.rotation_euler=(.68*cos(q) if moving else (-.34 if guard else .065),-side*.14,0)
+        arm.rotation_euler=(.54*cos(q-.19) if moving else (-.34 if guard else .065),-side*.14,0)
         wrist.rotation_euler=(-.41+.16*cos(q) if moving else (-1.48 if guard else -.24),0,side*.075)
         if side==1 and guard:
             arm.rotation_euler.x-=1.09*attack

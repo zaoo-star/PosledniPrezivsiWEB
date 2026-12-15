@@ -486,14 +486,14 @@ window.PPMestoArt=(()=>{
         const atlas=load('les-objekty'),citizens=load('les-obcane'),fire=load('les-ohen'),fx=window.PPPopel;
         function person(p){
             const {x,y}=p;
-            const you=p===hero,human=you?72:60;
+            const you=p===hero,human=you?57:55;
             if(you||p===m.target){
                 g.strokeStyle=you?'#ccff67':'#5fffee';g.lineWidth=2;
                 g.beginPath();g.ellipse(x,y,20,9,0,0,Math.PI*2);g.stroke();
             }
             if(you){
                 const aiming=!!m.shot;
-                player(g,x,y,78,p.dir,aiming?17:p.frame||PPTvorove.idle(now,3),p,
+                player(g,x,y,PPTeren.person,p.dir,aiming?17:p.frame||PPTvorove.idle(now,3),p,
                     {walk:p.frame&&m.mode!=='aim'?p.stride:null,aiming},now);
             }
             else{
@@ -528,7 +528,11 @@ window.PPMestoArt=(()=>{
             if(typeof art==='number'){
                 const variant=p.variant;
                 const shape=art===0&&variant%3?2:art;
-                if(scrap&&variant<4){
+                if(art===7&&!(variant<4)&&load('les-vozidla')){
+                    const car={x,y,cell:{x:p.i|0,y:p.j|0},i:7,flip:!!(p.i&1)};
+                    PPTeren.contact(g,car,PPTeren.vehicle(car));
+                    PPTeren.car(g,car,load('les-vozidla'));
+                }else if(scrap&&variant<4){
                     g.drawImage(scrap,variant*440,0,440,520,x-110*s,y-222*s,220*s,260*s);
                     if(variant===3&&fire&&x%5===0)fx.fire(g,fire,x,y-31*s,s*.79,now,y*.01);
                 }else if(atlas)g.drawImage(atlas,shape%4*480,Math.floor(shape/4)*540,480,540,x-160*s,y-262*s,320*s,360*s);
@@ -554,7 +558,7 @@ window.PPMestoArt=(()=>{
                     kitchen:1,forge:5,barracks:p.id?8:(x%84?3:14)};
                 const n=unique[art];
                 if(ruins&&n!=null){
-                    PPLes.art.ruin(g,ruins,n,x,y,s);
+                    PPLes.art.ruin(g,ruins,n,x,y,Math.max(s,245));
                     if(fire&&[1,8,9,12].includes(n))fx.smoke(g,fire,x-s*.171,y-s*(n===8?.677:.512),s*.002,now/1000+Math.abs(x)*.008,true);
                 }else{
                     const im=load(art==='nadrazi'?'university':art);

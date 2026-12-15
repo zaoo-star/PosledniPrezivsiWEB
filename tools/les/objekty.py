@@ -1,5 +1,5 @@
 """Blender 4.3 | blender -b -t 7 -P objekty.py -- props
-montage props/??-?.png -tile 6x6 -background none -geometry 320x320+0+0 -quality 91 les-vraky.webp
+montage props/??-?.png -tile 6x6 -background none -geometry 480x480+0+0 -quality 91 les-vraky.webp
 Ve scéně jsou tři výměnné objekty se společnou osou pro všechny fáze.
 """
 import bpy,sys,math,gzip,struct
@@ -223,7 +223,7 @@ for i in (map(int,d.args[1:]) if len(d.args)>1 else range(len(models))):
     cam=d.sc.camera
     cam.data.ortho_scale=sizes[i]
     cam.location.z+=sizes[i]*.25/.86-2.66
-    d.sc.render.resolution_y=d.sc.render.resolution_x=320
+    d.sc.render.resolution_y=d.sc.render.resolution_x=480
     for s in range(3):
         d.begin(s)
         if i<2:wreck(s,i==1)

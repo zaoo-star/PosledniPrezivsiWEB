@@ -13,7 +13,7 @@ window.PPDvur=(()=>{
         const g=c.getContext('2d');
         g.save();g.translate(80,80);
         // Jedna obslužná silnice mezi sklady a dvě příjezdové ulice.
-        for(const x of streets)PPPatina.street(g,random,x*64,-10,0,1700,78,18);
+        for(const x of streets)PPPatina.street(g,random,x*64,-10,0,1700,136,18);
         for(const y of crossings){
             if(y===18&&zone==='tovarna')continue;
             PPPatina.street(g,random,0,y*30,2480,0,98,19);
@@ -73,19 +73,20 @@ window.PPDvur=(()=>{
 
     // Stará uložená bitva používá původní rozložení. Nová pole nemají neprůchozí
     // objekty pod střechou, v průjezdu ani před východem.
-    function arrange({loc,zone,at,all,valid,block,solid,prop,props,random,pick,dist,houses,gates,home,reserved}){
+    function arrange({loc,zone,revision,at,all,valid,block,solid,prop,props,random,pick,dist,houses,gates,home,reserved}){
         const yard=scrap(loc);
         for(let y=0;y<57;y++){block(0,y);block(38,y);}
         const limits=new Map([[21,zone==='mesto'?6:zone==='laborator'?2:4],[33,2],[17,yard?2:5],[20,5],[16,8],[32,9],[7,yard?18:7],[6,12],[34,4],[35,9],[31,8]]);
         const used=new Map();
         const high=i=>[16,17,20,21,32,33,7].includes(i)||typeof i==='string';
         function place(i,p,size=1,sprite=null){
-            if(!valid(p)||p.x<1||p.x>37||p.y<1||p.y>55||solid(p)||reserved(p))return false;
+            const arrival=revision>=5&&yard&&sprite===0&&p.x===5&&p.y===15;
+            if(!valid(p)||p.x<1||p.x>37||p.y<1||p.y>55||solid(p)||!arrival&&reserved(p))return false;
             const x=64*p.x+32*(p.y&1),y=30*p.y;
             const large=high(i)||sprite!=null&&sprite>=6;
             if(houses.some(h=>Math.abs(x-h.centre.x)<(large?215:173)&&
                 Math.abs(y-h.centre.y)<(large?152:106)))return false;
-            if(gates.some(q=>dist(q,p)<4)||dist(p,home)<3)return false;
+            if(gates.some(q=>dist(q,p)<4)||!arrival&&dist(p,home)<3)return false;
             if((used.get(i)||0)>=(limits.get(i)??Infinity)&&sprite==null)return false;
             const spacing=i===21?575:i===33?510:i===17||i===20?430:
                 i===6||i===16||i===32?240:i===7?178:145;
@@ -108,7 +109,7 @@ window.PPDvur=(()=>{
         for(const [x,y] of poles)place(21,at(x,y),.92);
         if(yard){
             // Příjem aut u příjezdu, třídění jižně od kolejí, lis a expedice v zadní části.
-            for(const [x,y,k] of [[4,15,0],[9,14,6],[9,21,2],[5,24,1],[4,21,5],[8,7,4],
+            for(const [x,y,k] of [[revision>=5?5:4,15,0],[revision>=5?10:9,revision>=5?13:14,6],[9,21,2],[5,24,1],[4,21,5],[8,7,4],
                 [2,3,8],[8,3,1],[10,9,3],[16,9,8],[20,9,8],[20,15,4],[29,20,7],[32,23,2],
                 [27,25,2],[30,28,5],[35,34,4],[15,35,3],[18,37,8],[33,48,1],[4,46,3],[10,53,0]]){
                 place(k<3?7:k===5?35:31,at(x,y),.95,k);
@@ -135,6 +136,11 @@ window.PPDvur=(()=>{
             const sprite=yard?(i===35?5:i===31?pick([3,4]):i===7?pick([0,1,2]):null):null;
             place(i,p,(i===7&&sprite==null?.58:.76)+random()*.17,sprite);
         }
+        if(revision>=5&&yard){
+            // Původní číslo výřezu zůstává kvůli kompatibilitě se slisovanými vraky.
+            const cars=props.filter(p=>p.i===7&&p.sprite!==2);
+            cars.forEach((car,i)=>{car.bodyType=i%4;});
+        }
         // Za plotem končí hrací plocha. Další kulisy tam nezakrývají krajní pole.
         for(let j=0;j<2;j++)for(let x=0;x<39;x+=2){
             if(Math.abs(x-gates[j].x)<2)continue;
@@ -143,25 +149,25 @@ window.PPDvur=(()=>{
     }
 
     // Výřezy z jedné společné sady. Střed podvozku leží na středu příslušného pole.
-    const crops=[[9,41,405,316,117],[427,38,402,324,129],[843,52,401,311,119],
-        [13,425,399,332,87],[415,411,422,355,98],[875,407,356,338,59],
-        [3,782,409,438,153],[415,782,406,445,129],[835,805,414,425,132]];
+    const crops=[[9,41,405,316,117],[427,38,402,324,129],[843,52,401,311,158],
+        [13,425,399,332,119],[415,411,422,355,134],[875,407,356,338,55],
+        [3,782,409,438,236],[415,782,406,445,201],[835,805,414,425,170]];
     const names=['Vrak auta','Vrak dodávky','Slisované vraky','Ocelové trubky','Kontejner se šrotem','Pneumatiky','Bagr s magnetem','Lis na auta','Kontejner'];
     function paint(g,o,atlas){
         const {x,y,s,i,sprite}=o;
         if(sprite!=null&&atlas){
             const [sx,sy,sw,sh,width]=crops[sprite];
-            const w=width*s,h=w*sh/sw*.91;
+            const w=width,h=w*sh/sw;
             g.save();g.translate(x,y);
             if(o.flip)g.scale(-1,1);
             PPPatina.shade(g,0,1,w*.69,w*.29,'#090905ed');
-            g.drawImage(atlas,sx,sy,sw,sh,-w*.5,-h+w*.19,w,h);
+            g.drawImage(atlas,sx,sy,sw,sh,-w*(sprite===6?.424:.5),-h+w*(sprite===6?.267:sprite===7?.251:.226),w,h);
             g.restore();return true;
         }
         if(i!==21)return false;
         // Ve dne nesvítí. Rameno míří k vozovce.
         const hour=state.time?.hours??12,lit=hour<6||hour>=20;
-        g.save();g.translate(x,y);g.scale(o.cell.x===11||o.cell.x===22?s:-s,s);
+        g.save();g.translate(x,y);g.scale(o.cell.x===11||o.cell.x===22?1.32:-1.32,1.32);
         g.fillStyle='#171614';g.fillRect(-6,-9,12,10);
         g.fillStyle='#70644e';g.fillRect(-5,-10,10,3);
         for(const [c,a,b] of [['#171616',0,6],['#675f53',-1,3],['#aa9b80',-2,1]]){

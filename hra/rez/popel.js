@@ -206,7 +206,7 @@ window.PPPopel=(()=>{
         if(!town){
             const drift=.5+.4*Math.sin(t*.32+left*.002);
             const fog=g.createLinearGradient(left,top,left+W*drift,top+H);
-            fog.addColorStop(0,toxic?'#81904631':hot?'#bf421728':'#8c979b2f');
+            fog.addColorStop(0,toxic?'#81904631':hot?'#bf421728':'#8c979b14');
             fog.addColorStop(.63,'#86766203');fog.addColorStop(1,'#2828351c');
             g.fillStyle=fog;g.fillRect(left-1,top-1,W+2,H+2);
         }
@@ -248,7 +248,7 @@ window.PPPopel=(()=>{
             if(document.hidden)return;
             if(cs&&cs===window.combatState&&document.getElementById('cv2c'))_cv2Kick(-1);
             else if(E&&E===window._explore3D&&E.running&&!E.inCombat&&!document.getElementById('ve2over')?.dataset.k)ve2Kick(-1);
-        },eco()?162:flame?45:89);
+        },eco()?230:flame?55:121);
     }
     document.addEventListener('visibilitychange',()=>{
         if(!document.hidden){if(window.combatState?.les)_cv2Kick();else if(window._explore3D?.les)ve2Kick();}

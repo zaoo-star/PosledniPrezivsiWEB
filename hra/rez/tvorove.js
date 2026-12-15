@@ -112,6 +112,28 @@ window.PPTvorove=(()=>{
     }
     const tools=new Map(),locals={jan:'lucerna',vitek:'hammer',tibor:'lucerna',sara:'posta',kuba:'lucerna',ela:'kosik',karla:'kosik',lea:'posta',urban:'lucerna'};
     const people=new Set(['general','vedec','vojak','lapka','stin','tulak','zena','hlidka','kupec','lecitel','mechanik']);
+    // Lidé na ulici i v boji sdílejí kostru a délku kroku hráče.
+    // Samostatné profily šetří paměť, výstroj hráče se při kreslení nemění.
+    const dress=new Map(Object.entries({
+        lapka:    ['kuze', 6,'#ac3d1c','raider'],
+        stin:     ['oblek',8,'#393241','stealth'],
+        vojak:    ['vesta',4,'#526251','combat'],
+        general:  ['plat', 2,'#445069','steel'],
+        hlidka:   ['vesta',7,'#6c6341','combat'],
+        kupec:    ['kuze', 2,'#9b682f','leather'],
+        mechanik: ['kosile',5,'#675d43','engineer'],
+        tulak:    ['kosile',0,'#805c46','worn'],
+        zena:     ['kosile',1,'#59756d','worn','z'],
+        postacka: ['kuze', 3,'#485378','cap','z'],
+        lecitel:  ['oblek',3,'#ece2c1','medic','z'],
+        vedec:    ['oblek',6,'#d7c590','medic'],
+        hostinsky:['kosile',2,'#863e23','leather'],
+        rosa:     ['kuze', 1,'#783756','leather','z'],
+        technik:  ['vesta',5,'#42657f','engineer','z']
+    }).map(([role,[cut,head,color,helm,g='m']])=>[role,{
+        signature:'role-'+role,g,head,helm:head>1?helm:'',color,
+        mesh:cut+'-'+g,boot:'hiking',glove:head>=4?'leather':'',role
+    }]));
     function handItem(u,m){
         if(!m||!people.has(m.name))return '';
         if(u.isCompanion){
@@ -174,7 +196,16 @@ window.PPTvorove=(()=>{
             g.shadowColor=glow;g.shadowBlur=6;g.shadowOffsetX=0;
             if(m.effect==='duch')g.globalAlpha*=.62+.13*Math.cos(t*3);
         }
-        const live=window.PPTela?.draw(g,who,m,dir,step,h,now,null,item?(p,width,yaw)=>{
+        const kit=dress.get(m.name);
+        if(kit){
+            h*=2.03/2.06*(kit.g==='z'?.965:1);
+            if(step.activity&&step.walk==null){
+                const a=step.activity;
+                step={...step,look:a==='chat'||step.look,guard:a==='alert'||step.guard,
+                    lean:a==='search'?.72:a==='work'?.39+Math.cos(now*.005)*.19:a==='rest'?.66:0};
+            }
+        }
+        const live=window.PPTela?.draw(g,who,m,dir,step,h,now,kit,item?(p,width,yaw)=>{
             g.save();g.translate(p.x*width,p.y*width);
             if(Math.sin(yaw)<-.1)g.scale(-1,1);
             accessory(g,item,[64,94.72],w,row,frame,now);
@@ -252,7 +283,7 @@ window.PPTvorove=(()=>{
         const name=resident(p);
         const seed=p.id.charCodeAt(0)*13+p.id.length;
         const frame=p.frame||(target?(Math.sin(now*.008)>0?18:0):idle(now,seed));
-        return draw(g,{name,scale:1,color:clothes[p.id]},p.dir,frame,65,now,seed,locals[p.id],p,
+        return draw(g,{name,scale:1,color:clothes[p.id]},p.dir,frame,PPTeren.other,now,seed,locals[p.id],p,
             {walk:p.frame?p.stride:null,look:target,activity:target||p.chat>0?'chat':p.activity});
     }
     return {idle,combat,patrol,citizen,resident,portrait,known:u=>kinds.has(nameOf(u)),model:id=>kinds.get(id)};

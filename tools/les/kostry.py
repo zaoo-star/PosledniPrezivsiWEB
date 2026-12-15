@@ -1,6 +1,7 @@
 """Export součástí s kloubovými transformacemi z Blenderu do hry.
 python3 tools/les/kostry.py [adresář pro mezivýsledky]
 Balíčky se načítají jednotlivě podle postav viditelných v dané oblasti.
+Hráče vytváří clovek.py v Pythonu s knihovnami numpy, Pillow a scipy.
 """
 import base64
 import concurrent.futures
@@ -15,7 +16,6 @@ import tempfile
 folder=Path(__file__).resolve().parent
 assets=folder.parents[1]/'hra'/'rez'
 groups={
-    'hrdina': ['hlava'+str(i) for i in range(10)]+[a+'-'+b for a in ('kosile','kuze','vesta','oblek','plat','ruce','boty') for b in 'mz'],
     'lide': 'tulak hlidka zena lecitel kupec mechanik rosa postacka technik hostinsky'.split(),
     'lidstvo': 'lapka vojak chodec obr kralovna stin general vedec'.split(),
     'zvirata': 'pes divoky vlk bestie krysa kocka jester zaba medved hydra ryba'.split(),
@@ -99,17 +99,17 @@ def save(name,frames,out,rig=None):
 
 def build(work):
     work.mkdir(parents=True,exist_ok=True)
+    subprocess.run([sys.executable,str(folder/'clovek.py')],check=True)
     def job(name):
-        actor=name in groups['hrdina'] or name=='hlavy'
-        src='satna.py' if actor else 'fauna.py'
+        src='fauna.py'
         command=['blender','-b','-t','2','--python-exit-code','1','-P',str(folder/src),'--',str(work)]
-        command+=(['--vrstva',name] if actor else [name])+['--kostry']
+        command+=[name,'--kostry']
         proc=subprocess.run(command,capture_output=True,text=True)
         if proc.returncode:
             raise RuntimeError(name+proc.stdout[-1000:]+proc.stderr[-1000:])
         print(proc.stdout.split('Blender')[0].strip(),flush=True)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        list(pool.map(job,['hlavy']+[name for names in groups.values() for name in names if not name.startswith('hlava')]))
+        list(pool.map(job,[name for names in groups.values() for name in names]))
     for key,names in groups.items():
         file=assets/('modely-'+key+'.js')
         with file.open('w') as f:

@@ -1,20 +1,20 @@
-// Po exportu z Blenderu spusť node atlas-domy.js <složka s rendery>.
-// Z transparentních okrajů se vynechají zhruba dvě třetiny pixelů.
-const {execFileSync}=require('node:child_process');
-const path=require('node:path');
-const src=process.argv[2],dest=path.join(__dirname,'../../hra/rez');
-const tiles=[[0,980,20,196,400,224]];
-for(let stage=0;stage<3;stage++)for(let i=0;i<4;i++){
-    tiles.push([220*i,270*stage,i===0||i===3?26:194,(i<2?142:58)+(stage===2?120:0),220,stage===2?154:270]);
-}
-tiles.push([0,694,20,30,400,286],[400,694,20,30,400,286],[400,980,20,196,400,224]);
+// Spusť node tools/les/atlas-domy.js <adresář s rendery 880 × 880>
+// Každá fáze dostane dvoupixelový přesah kvůli bilineární filtraci.
+const {execFileSync:run}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
+const src=process.argv[2],dest=path.join(__dirname,'../../hra/rez'),maps=[];
 for(let n=0;n<5;n++){
-    const cmd=['-size','880x1204','xc:none'];
-    for(const [i,[tx,ty,x,y,w,h]] of tiles.entries()){
+    const parts=Array.from({length:16},(_,i)=>{
         const file=path.join(src,n+'-'+String(i).padStart(2,'0')+'.png');
-        const [,width,height,x0,y0]=execFileSync('identify',['-format','%@',file]).toString().match(/(\d+)x(\d+)\+(\d+)\+(\d+)/).map(Number);
-        if(x0<x||y0<y||x0+width>x+w||y0+height>y+h)throw Error('Oříznutí dílu '+file);
-        cmd.push('(',file,'-crop',w+'x'+h+'+'+x+'+'+y,'+repage',')','-geometry','+'+tx+'+'+ty,'-composite');
+        const [,w,h,x,y]=run('identify',['-format','%@',file]).toString().match(/(\d+)x(\d+)\+(\d+)\+(\d+)/).map(Number);
+        if(x<2||y<2||x+w>878||y+h>878)throw Error('Přesah '+file);
+        return {file,i,w:w+4,h:h+4,x:x-2,y:y-2};
+    });
+    let x=0,y=0,line=0;const cmd=[],map=maps[n]=[];
+    for(const t of parts.sort((a,b)=>b.h-a.h)){
+        if(x+t.w>1632){x=0;y+=line;line=0}
+        cmd.push('(',t.file,'-crop',t.w+'x'+t.h+'+'+t.x+'+'+t.y,'+repage',')','-geometry','+'+x+'+'+y,'-composite');
+        map[t.i]=[x,y,t.x,t.y,t.w,t.h];line=Math.max(line,t.h);x+=t.w;
     }
-    execFileSync('convert',[...cmd,'-quality','90','-define','webp:method=6',path.join(dest,'les-dum-'+n+'.webp')]);
+    run('convert',['-size','1632x'+(y+line),'xc:none',...cmd,'-quality','92','-define','webp:method=6',path.join(dest,'les-dum-'+n+'.webp')]);
 }
+fs.writeFileSync(path.join(dest,'fasady.js'),'window.PPFasady='+JSON.stringify(maps)+';\n');

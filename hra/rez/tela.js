@@ -12,7 +12,7 @@ window.PPTela=(()=>{
     };
     for(const [group,list] of Object.entries(groups))for(const id of list.split(' '))pack.set(id,group);
     const detail=document.currentScript.hasAttribute('data-detail');
-    const size=detail?768:192,span=3.54,cy=.706,tilt=.463,up=Math.sqrt(1-tilt*tilt),tau=2*Math.PI;
+    const size=detail?768:512,span=3.54,cy=.706,tilt=.51,up=Math.sqrt(1-tilt*tilt),tau=2*Math.PI;
     // V atlasu se při omezeném pohybu rozběhne animace až na pokyn.
     const reduced=detail?{matches:false}:matchMedia('(prefers-reduced-motion: reduce)');
     const eco=()=>typeof fieldArt!=='undefined'&&fieldArt.eco();
@@ -27,8 +27,13 @@ window.PPTela=(()=>{
     layout(location=2) in vec3 normal;
     layout(location=3) in float glow;
     layout(location=4) in vec4 paint;
+    layout(location=5) in vec2 uv;
+    out vec2 texcoord;
+    out vec3 fabricLight;
     uniform mat4 bone[56];
     uniform vec4 view;
+    uniform float studio;
+    uniform vec2 lens;
     uniform vec4 tint;
     out vec3 shade;
     out vec3 pos;
@@ -44,30 +49,66 @@ window.PPTela=(()=>{
         p=fall*p;
         p.z+=view.z;
         n=fall*n;
-        gl_Position=vec4(p.x/1.77,(p.y*.463+p.z*.88635-.706)/1.77,(p.y*.88635-p.z*.463)/4.,1.);
-        vec3 key=normalize(vec3(-.6,-.52,1.));
-        vec3 eye=vec3(0.,-.88635,.463);
+        float elevation=mix(.51,.034,studio);
+        float front=sqrt(1.-elevation*elevation);
+        gl_Position=vec4(p.x/lens.x,(p.y*elevation+p.z*front-lens.y)/lens.x,(p.y*front-p.z*elevation)/4.,1.);
+        vec3 key=normalize(vec3(-.68,-.68,.9));
+        vec3 eye=vec3(0.,-front,elevation);
         float occlusion=indexAO.y/255.;
         float diff=max(0.,dot(key,n));
         float rim=max(0.,dot(n,normalize(vec3(.6,.68,.67))));
-        float sheen=pow(max(0.,dot(normalize(key+eye),n)),18.)*(.105+paint.w*.47);
+        float sheen=pow(max(0.,dot(normalize(key+eye),n)),18.)*(.045+paint.w*.61);
         vec3 pigment=mix(paint.rgb,tint.rgb,tint.a);
-        vec3 ambient=vec3(.53,.57,.65)+n.z*.16;
-        vec3 light=ambient+diff*vec3(.86,.78,.62)+rim*vec3(.64,.4,.19);
+        vec3 ambient=vec3(.435,.49,.59)+n.z*.17;
+        vec3 light=ambient+diff*vec3(1.02,.89,.73)+rim*vec3(.61,.43,.26);
         shade=pigment*light*occlusion + vec3(1.,.91,.73)*sheen*occlusion
              +rim*vec3(.235,.144,.064)*occlusion+paint.rgb*glow*.84;
+        float edge=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+        shade+=vec3(.23,.36,.46)*edge*max(0.,n.x)*occlusion;
         pos=point/8192.;
+        texcoord=uv;
+        float lambert=max(0.,dot(n,normalize(vec3(-.5,-.88,.6))));
+        fabricLight=vec3(.69,.73,.79)+vec3(.45,.395,.30)*lambert+vec3(.29,.19,.085)*rim+vec3(.06,.085,.12)*edge;
+        fabricLight+=vec3(.12)*n.z;
     }`;
     const fs=`#version 300 es
     precision highp float;
     in vec3 shade;
     in vec3 pos;
+    in vec2 texcoord;
+    in vec3 fabricLight;
+    uniform sampler2D skinMap;
+    uniform vec3 lids;
+    uniform vec4 tint;
     out vec4 pixel;
     void main(){
-        vec3 p=fract(floor(pos*92.)*vec3(.105,.113,.121));
+        vec3 p=fract(floor(pos*136.)*vec3(.105,.113,.121));
         p+=dot(p,p.zyx+31.7);
         float grain=fract((p.x+p.y)*p.z);
-        pixel=vec4(shade*(.948+.104*grain),1.);
+        float dust=smoothstep(.35,1.,abs(sin(pos.z*89.+pos.y*14.)))*grain;
+        vec3 base=shade*(.93+.126*grain)+vec3(.052,.031,.011)*dust;
+        if(texcoord.x>.0001){
+            vec4 source=texture(skinMap,texcoord,-.34);
+            vec3 ink=source.rgb*(.985+.03*grain);
+            // Drobné sevření víček jen na obličeji v detailu výbavy.
+            if(lids.z>.001&&pos.y<-.048){
+                vec2 eyePatch=texcoord*1254.-lids.xy;
+                float u=(abs(eyePatch.x)-37.)/17.8;
+                if(abs(u)<1.&&abs(eyePatch.y)<11.){
+                    float border=sqrt(max(0.,1.-u*u));
+                    float line=border*5.2;
+                    float y=eyePatch.y+1.6*u;
+                    float cover=(1.-smoothstep(.76,1.05,length(vec2(u,y/9.3))))*lids.z;
+                    vec3 skin=textureLod(skinMap,vec2(texcoord.x,(lids.y+12.+2.*u)/1254.),.5).rgb;
+                    float edge=smoothstep(.35,2.1,abs(y-line*.62));
+                    ink=mix(ink,skin*(.43+.47*edge),cover);
+                }
+            }
+            // Přimíchání barev zachovává jas původních švů a texturu povrchu.
+            ink*=mix(vec3(1.),.43+1.6*tint.rgb,tint.a);
+            base=mix(base,ink*fabricLight,smoothstep(.35,.91,source.a));
+        }
+        pixel=vec4(base,1.);
     }`;
     function init(){
         if(failed)return false;
@@ -89,7 +130,7 @@ window.PPTela=(()=>{
         canvas.addEventListener('webglcontextlost',e=>{
             e.preventDefault();program=null;models.clear();reading.clear();
         });
-        canvas.addEventListener('webglcontextrestored',()=>{gl=null;reading.clear();ready();});
+        canvas.addEventListener('webglcontextrestored',()=>{gl=null;reading.clear();surfaces.clear();ready();});
         const prog=gl.createProgram();
         for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
             const s=gl.createShader(type);
@@ -101,16 +142,39 @@ window.PPTela=(()=>{
         if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
         gl.useProgram(prog);program=prog;
         gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
-        uniform={};
-        for(const k of ['bone','view','tint'])uniform[k]=gl.getUniformLocation(program,k);
+        uniform={};blank=bindSurface(null);surfaces.clear();
+        for(const k of ['bone','view','tint','studio','lens','lids'])uniform[k]=gl.getUniformLocation(program,k);
         return true;
+    }
+    const surfaces=new Map();
+    let blank;
+    function bindSurface(image){
+        const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,image?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+        if(image){
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+            gl.generateMipmap(gl.TEXTURE_2D);
+        }else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+        return tex;
+    }
+    function surface(no){
+        if(!no||soft)return Promise.resolve(null);
+        if(!surfaces.has(no)){
+            const image=new Image(),key=['body0','body1','body2','body3','heads'][no-1];
+            image.src=new URL('poutnik-'+key+'.webp?v=2',base);
+            surfaces.set(no,image.decode().then(()=>bindSurface(image)).catch(()=>null));
+        }
+        return surfaces.get(no);
     }
     function add(id,bytes){data.set(id,bytes);}
     function getPack(id){
         const group=pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
-            s.src=new URL('modely-'+group+'.js?v='+(group==='hrdina'?'krok1':'zivot1'),base);
+            s.src=new URL('modely-'+group+'.js?v='+'poutnik2',base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -120,8 +184,8 @@ window.PPTela=(()=>{
     function upload(bytes){
         const [nv,nt,count]=new Uint16Array(bytes,0,3);
         const [frames,hand,head,trunk]=new Uint8Array(bytes,6,4);
-        const off=12+frames*count*20;
-        if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6)throw Error('Neplatná síť');
+        const off=12+frames*count*20,tex=new Uint8Array(bytes,10,2)[0];
+        if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6+(tex?nv*4:0))throw Error('Neplatná síť');
         const pose=new Int16Array(bytes,12,count*frames*10);
         const model={count,frames,hand,head,trunk,pose,mat:new Float32Array(count*16)};
         if(soft)return Object.assign(model,soft.mesh(bytes,off,nv,nt));
@@ -132,6 +196,11 @@ window.PPTela=(()=>{
         for(const [i,n,type,norm,offset] of [[0,3,gl.SHORT,false,0],[1,2,gl.UNSIGNED_BYTE,false,6],
             [2,3,gl.BYTE,true,8],[3,1,gl.UNSIGNED_BYTE,true,11],[4,4,gl.UNSIGNED_BYTE,true,12]]){
             gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,norm,16,offset);
+        }
+        if(tex){
+            const tb=model.tb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,tb);
+            gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,off+nv*16+nt*6,nv*4),gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(5);gl.vertexAttribPointer(5,2,gl.UNSIGNED_SHORT,true,4,0);
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(bytes,off+nv*16),gl.STATIC_DRAW);
@@ -146,11 +215,12 @@ window.PPTela=(()=>{
             const buf=await new Response(stream).arrayBuffer();
             if(!init())return false;
             const m=upload(buf);
+            m.texture=await surface(new Uint8Array(buf,10,2)[0]);
             models.set(id,m);
             // Malá společná paměť i při častém přecházení mezi oblastmi.
             if(models.size>24){
                 const first=models.keys().next().value,o=models.get(first);
-                if(!soft){gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);}
+                if(!soft){gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);if(o.tb)gl.deleteBuffer(o.tb);}
                 models.delete(first);reading.delete(first);
             }
             ready();return true;
@@ -159,7 +229,9 @@ window.PPTela=(()=>{
     function request(id){
         if(failed)return Promise.resolve(false);
         if(!reading.has(id))reading.set(id,read(id));
-        return reading.get(id);
+        const result=reading.get(id);
+        if(/^hlava[2-9]$/.test(id))return Promise.all([result,request('hlava0'),request('hlava1')]).then(a=>a.every(Boolean));
+        return result;
     }
     function get(id){
         const m=models.get(id);
@@ -268,21 +340,22 @@ window.PPTela=(()=>{
     function part(m,color,alpha){
         const tint=color?parseInt(color.slice(1),16):0;
         if(soft)return soft.part(m,tint,color?alpha:0);
+        gl.bindTexture(gl.TEXTURE_2D,m.texture||blank);
         gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
         gl.uniformMatrix4fv(uniform.bone,false,m.mat);
         gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);
     }
-    function grip(m,c,sin,lift){
+    function grip(m,c,sin,lift,studio){
         if(m.hand===255)return;
         const a=m.mat,b=m.hand*16;
         const coord=i=>a[b+12+i]-a[b+4+i]*.04-a[b+8+i]*.302;
         const x=coord(0),y=coord(1),z=coord(2);
         const u=x*c-y*sin,v=y*c+x*sin;
-        return {x:u/span,y:-(v*tilt+(z+lift)*up)/span,behind:v>0};
+        return {x:u/span,y:-(v*(studio?.1:tilt)+(z+lift)*(studio?.995:up))/span,behind:v>0};
     }
     function actorState(who,dir){
         if(!actors.has(who)){
-            const image=document.createElement('canvas');image.width=image.height=size;
+            const image=document.createElement('canvas');image.width=image.height=1;
             actors.set(who,{ctx:image.getContext('2d'),yaw:angle(dir),stamp:-1e5,seed:++serial*2.39996});
         }
         return actors.get(who);
@@ -293,16 +366,29 @@ window.PPTela=(()=>{
         if(transform.e< -margin||transform.e>g.canvas.width+margin||transform.f< -margin||transform.f>g.canvas.height+margin)return true;
         try{
             if(!init())return false;
-            const id=model.name,body=get(id);
-            let head,boot,glove;
+            const id=kit?.mesh||model.name,body=get(id);
+            let head,boot,glove,face;
             if(kit){
                 head=get('hlava'+kit.head);
+                if(kit.head>1){
+                    face=get(kit.g==='z'?'hlava1':'hlava0');
+                    if(!face)return false;
+                }
                 if(kit.boot)boot=get('boty-'+kit.g);
                 if(kit.glove)glove=get('ruce-'+kit.g);
                 if(!head||kit.boot&&!boot||kit.glove&&!glove)return false;
             }
             if(!body)return false;
             const s=actorState(who,dir),dt=now-s.stamp;
+            // Do snímku se kopíruje jen využitý čtverec GPU. Velké plátno patří výhradně detailu.
+            const studio=!!step.studio,portrait=!!step.portrait&&studio&&!soft;
+            // Při přiblížení snímáme přímo hlavu a ramena ve vysokém rozlišení.
+            const extent=portrait?1.12:studio&&!soft?2.16:span,center=portrait?1.457:studio&&!soft?.915:cy;
+            const targetPx=2.06*h*Math.hypot(transform.a,transform.b)*(model.scale||1);
+            const px=detail||soft?size:studio?(portrait?1024:step.large?1064:752):eco()?192:targetPx<=158?176:targetPx<=245?256:targetPx<=346?352:512;
+            if(s.ctx.canvas.width!==px){
+                s.ctx.canvas.width=s.ctx.canvas.height=px;s.last=null;
+            }
             const target=angle(dir);
             const delta=Math.atan2(Math.sin(target-s.yaw),Math.cos(target-s.yaw));
             const mode=step.fall!=null?'fall':step.hit<1?'hit':step.attack<1?'attack':step.aiming?'aim':
@@ -310,10 +396,10 @@ window.PPTela=(()=>{
             const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
                 ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
             const skin=id+(kit?.signature||'')+(model.color||'');
-            const signature=skin+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
-            const interval=detail?15:(move||s.until>s.stamp)?(eco()?46:24):(eco()?210:94);
-            if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||detail&&Math.abs(delta)>.0001){
-                s.yaw=dt>600||reduced.matches||detail?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
+            const signature=skin+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
+            const interval=detail?15:studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):(move||s.until>s.stamp)?(eco()?46:15):(eco()?218:101);
+            if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||(detail||studio)&&Math.abs(delta)>.0001){
+                s.yaw=dt>600||reduced.matches||detail||studio?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
                 const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit,body.frames);
                 if(s.skin!==skin||dt>350||dt<0||reduced.matches){
                     s.parts=[{},{},{}];s.until=0;
@@ -328,28 +414,52 @@ window.PPTela=(()=>{
                 s.skin=skin;s.mode=mode;
                 const drop=reduced.matches?0:ease(clamp((step.fall||0)*1.4));
                 const lift=anim.lift+.14*drop;
+                const recoil=step.attack>=0&&step.attack<1&&step.ranged?.065*Math.exp(-Math.pow((step.attack-.49)*10,2)):0;
                 if(soft)soft.frame(c,sn,lift);
                 else{
+                    if(px>canvas.width)canvas.width=canvas.height=px;
+                    gl.viewport(0,0,px,px);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,px,px);
                     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-                    gl.uniform4f(uniform.view,c,sn,lift,1.48*drop);
+                    gl.uniform1f(uniform.studio,studio?1:0);
+                    gl.uniform2f(uniform.lens,extent*.5,center);
+                    gl.uniform4f(uniform.view,c,sn,lift,1.48*drop-recoil);
                 }
                 matrices(body,anim.pair,s.parts[0],blend);
-                part(body,kit?.body?PPSatna.color(kit.body):model.color,kit?.body ? .19 : .25);
+                part(body,kit?.body?PPSatna.color(kit.body):model.color||kit?.color,kit?.role ? .35 : kit?.body ? .19 : .25);
+                const focus=studio&&kit&&!soft&&step.large&&!reduced.matches;
+                if(focus){
+                    const blink=(now+1537*s.seed)%5210;
+                    const level=1-ease(clamp(Math.abs(blink-1460)/128));
+                    gl.uniform3f(uniform.lids,kit.g==='z'?475:166,kit.g==='z'?158:150,level);
+                }
+                if(face){
+                    face.mat.set(body.mat.subarray(body.head*16,body.head*16+16),face.head*16);
+                    part(face,null,0);
+                }
                 if(head){
                     head.mat.set(body.mat.subarray(body.head*16,body.head*16+16),head.head*16);
                     part(head,kit.helm&&PPSatna.color(kit.helm),.17);
                 }
+                if(focus)gl.uniform3f(uniform.lids,0,0,0);
                 if(boot){matrices(boot,anim.pair,s.parts[1],blend);part(boot,PPSatna.color(kit.boot),.24);}
                 if(glove){matrices(glove,anim.pair,s.parts[2],blend);part(glove,PPSatna.color(kit.glove),.22);}
-                s.hand=grip(body,c,sn,lift);
+                s.hand=grip(body,c,sn,lift,studio);
                 if(soft)soft.paint(s.ctx);
-                else{s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,0);}
+                else{s.ctx.globalCompositeOperation='copy';s.ctx.drawImage(canvas,0,canvas.height-px,px,px,0,0,px,px);}
                 s.stamp=now;s.last=signature;s.moving=move;s.reduced=reduced.matches;
             }
-            const w=h*(model.scale||1)*(kit?2.06:2.03);
+            const w=h*(model.scale||1)*(kit?2.06:2.03)*extent/span;
             const item=()=>held?.(s.hand,w,s.yaw);
+            if(!detail&&!studio&&!eco()&&!step.fall){
+                // Zploštěná silueta se odvíjí od skutečného kroku, kotva leží na chodidlech.
+                g.save();g.globalAlpha*=.33;g.globalCompositeOperation='multiply';
+                const hour=typeof state==='object'?state.time?.hours:12;
+                const sun=Math.sin(((hour||12)-12)*.262);
+                g.transform(1,0,-.33-sun*.28,.265,0,0);
+                g.drawImage(s.ctx.canvas,-w/2,-w*(.5+center/extent),w,w);g.restore();
+            }
             if(s.hand?.behind)item();
-            g.drawImage(s.ctx.canvas,-w/2,-w*(.5+cy/span),w,w);
+            g.drawImage(s.ctx.canvas,-w/2,-w*(.5+center/extent),w,w);
             if(s.hand&&!s.hand.behind)item();
             return true;
         }catch(e){

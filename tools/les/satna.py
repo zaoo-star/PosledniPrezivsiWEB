@@ -18,7 +18,7 @@ scene.cycles.samples=28
 scene.world.color=(.24,.26,.29)
 scene.view_settings.look='AgX - High Contrast'
 light((3,1.8,2.2),225,2.5,(.63,.8,1))
-head.scale=(.855,)*3
+head.scale=(.73,)*3
 if realtime:
     sys.path.insert(0,str(folder))
     sys.dont_write_bytecode=True
@@ -46,7 +46,7 @@ sand=material('bc9967')
 grey=material('8e897a',.26)
 sheet=material('adb2aa',.65)
 oil=material('39453b',.33)
-canvas=material('808377')
+canvas=material('b38f47')
 wool=material('626a61')
 honey=material('834124')
 blue=material('364655')
@@ -60,13 +60,9 @@ def faces():
         # Obličej tesaře a průzkumnice, čepice, ochranné helmy, masky a kápě.
         female=k in [1,3]
         hair=honey if female else brown
-        ell(head,(0,-.031,0),(.154,.151,.199),skin)
-        for side in [-1,1]:
-            ell(head,(side*.063,-.174,.014),(.021,.013,.018),shadow)
-            ell(head,(side*.065,-.17,.052),(.044,.014,.014),hair)
-            ell(head,(side*.149,.014,.013),(.023,.037,.04),skin)
-        ell(head,(0,-.178,-.014),(.029,.031,.039),skin)
-        ell(head,(0,-.164,-.075),(.043,.018,.009),red)
+        if k<6:
+            rysy(head,'zena' if female else 'mechanik',female)
+            for sign in (-1,1):ell(head,(sign*.149,.014,.013),(.023,.037,.04),skin)
         ell(head,(0,.032,.066),(.169,.173,.172),hair)
         ell(head,(0,-.034,.137),(.16,.174,.098),hair,(.15,0,0))
         if female:
@@ -76,8 +72,8 @@ def faces():
             for j in range(6):
                 ell(head,(.026*sin(j*3),.207+.032*j,.036-.068*j),(.072-.006*j,.059,.089),hair if j!=1 else gold)
         elif k in [0,2,4,5]:
-            ell(head,(0,-.081,-.121),(.133,.114,.105),hair)
-            for s in [-1,1]:ell(head,(s*.069,-.168,-.066),(.071,.044,.036),hair)
+            ell(head,(0,-.081,-.121),(.119,.095,.089),hair)
+            for s in [-1,1]:ell(head,(s*.069,-.168,-.066),(.066,.029,.026),hair)
         if k in [2,3]:
             ell(head,(0,.017,.155),(.18,.19,.111),oil)
             ell(head,(0,-.147,.108),(.179,.157,.025),oil,(.13,0,0))
@@ -106,6 +102,20 @@ def faces():
             for j in range(3):box(head,(0,-.259,-.13+.024*j),(.074,.022,.012),black)
             if k==9:
                 for s in [-1,1]:box(head,(s*.19,-.026,.041),(.099,.268,.258),sheet,.037)
+        if k in (6,7,8,9):
+            for side in (-1,1):
+                # Kování, gumové těsnění a zakřivený odlesk na ochranných brýlích.
+                for j in range(5):
+                    a=j*pi*.4
+                    ell(head,(side*.077+cos(a)*.066,-.24,.008+sin(a)*.054),(.006,.009,.006),sheet)
+                cord(head,[(side*.11,-.256,.033),(side*.083,-.267,.04),(side*.062,-.265,.037)],.005,sand)
+                for j in (-1,0,1):
+                    box(head,(side*.104,-.289,-.102+j*.014),(.055,.007,.004),grey,0)
+        if k in (4,7,9):
+            for side in (-1,1):
+                for j in range(4):box(head,(.191*side,-.06+j*.04,.113),(.02,.016,.063),black,.003,(.16,.19*side,0))
+            box(head,(0,.221,.112),(.128,.026,.067),bark)
+            box(head,(0,.238,.112),(.09,.009,.033),sand,.001)
         show(set(scene.objects)-old)
         if realtime:
             kostry.save('hlava'+str(k),[kostry.sample(scene)],out,rig)
@@ -174,12 +184,26 @@ def body(mode,female):
             if mode=='boty':
                 cone(shin,(0,0,-.245),.317,.123,.14,grey)
                 box(shin,(0,-.11,-.141),(.18,.096,.244),iron,.042)
+                box(shin,(0,-.116,-.249),(.164,.084,.184),bark,.015)
                 for j in range(3):cone(shin,(0,0,-.14-j*.093),.039,.141,.144,black)
                 box(foot,(0,-.064,-.048),(.217,.356,.173),grey,.046)
                 box(foot,(0,-.06,-.121),(.221,.36,.069),black,.015)
+                box(foot,(0,-.181,-.053),(.222,.137,.144),bark,.032)
+                for j in range(6):
+                    box(foot,(0,-.214+j*.056,-.156),(.218,.033,.015),black,.002)
+                for j in range(3):
+                    box(shin,(0,-.161,-.199-j*.053),(.158,.017,.015),brown,.002,(0,(1 if j%2 else -1)*.142,0))
+                    for e in (-1,1):
+                        ell(shin,(e*.069,-.16,-.199-j*.053),(.011,.013,.012),gold)
             else:
                 cone(fore,(0,0,-.201),.236,.106,.112,grey)
                 ell(fore,(0,-.026,-.308),(.102,.108,.122),iron)
+                ell(fore,(-s*.055,-.074,-.287),(.049,.058,.077),bark)
+                for j in range(4):
+                    ell(fore,(s*.033,-.079+j*.036,-.372),(.06,.029,.052),black)
+                    box(fore,(s*.095,-.08+j*.035,-.353),(.029,.026,.057),trim,.005,(0,s*.175,0))
+                box(fore,(0,-.116,-.202),(.103,.026,.061),sheet,.007)
+                box(fore,(0,-.132,-.203),(.087,.012,.044),oil,.005)
                 for j in range(3):cone(fore,(0,0,-.257+j*.072),.026,.12,.12,bark)
                 box(fore,(s*.08,-.021,-.305),(.06,.138,.127),sheet,.026)
     if mode not in ('boty','ruce'):
@@ -205,6 +229,33 @@ def body(mode,female):
         if mode=='vesta':
             for j in range(3):
                 box(trunk,(.21,.2,.24+j*.088),(.091,.141,.062),iron)
+    if mode not in ('boty','ruce'):
+        for sign,hip,shin,foot,arm,fore in rig:
+            # Sklady kalhot, podšití kolen a vroubkovaná podrážka
+            for i in range(3):
+                cone(shin,(0,0,-.127-.025*i),.027,.108,.107,cloth if mode!='oblek' else jacket,.98,(.112,sign*(.13-i*.093),0))
+            for i in range(4):
+                box(foot,(.0,-.19+.078*i,-.127),(.173,.033,.014),black,.002)
+                box(arm,(sign*.109,-.061+i*.036,-.151),(.015,.019,.012),sand,.001)
+            for i in range(4):
+                ell(fore,(sign*.025,-.067+i*.033,-.348),(.047,.021,.055),skin)
+            if mode in ('plat','vesta'):
+                for j in range(4):
+                    box(trunk,(sign*.128,-.252,.224+j*.067),(.16,.011,.008),trim,.001)
+                for j in range(3):
+                    box(arm,(sign*.151,.034*j-.033,-.002),(.041,.02,.081),iron,.003)
+        if mode not in ('oblek','plat'):
+            # Slabá anténa a vysílačka na ramenním popruhu.
+            box(trunk,(-.213,.26,.45),(.129,.136,.19),cloth,.016)
+            box(trunk,(-.212,.331,.478),(.093,.016,.051),iron,.004)
+            cone(trunk,(-.24,.272,.693),.37,.011,.006,black)
+            cone(trunk,(-.24,.272,.88),.035,.013,.012,red)
+            for j in range(3):box(trunk,(-.209,.333,.43-.014*j),(.08,.013,.007),black,.001)
+        if mode=='oblek':
+            cord(trunk,[(-.102,.282,.47),(-.231,.152,.625),(-.235,-.11,.52),(-.129,-.257,.367),(-.076,-.26,.431)],.029,black)
+        if mode=='plat':
+            for j in range(4):
+                box(trunk,(.0,.357,.132+.029*j),(.34,.024,.016),black,.002)
     show(visible|(set(scene.objects)-original))
     files=[];coords=[];frames=[]
     for j,deg in enumerate(DIRECTIONS):
@@ -217,15 +268,15 @@ def body(mode,female):
                 trunk.rotation_euler.y+=.036*sin(t)
                 head.rotation_euler.x-=.056+.044*cos(2*t)
                 for side,hip,shin,foot,arm,fore in rig:
-                    arm.rotation_euler.x+=.15
+                    arm.rotation_euler.x+=.09
                     fore.rotation_euler.x-=.27+.11*side*sin(t)
                     foot.rotation_euler.x-=max(0,side*cos(t))*.113
             if f in (18,19,20):
                 # Nádech, pohled přes rameno, váha na přední noze.
-                trunk.location.z+=.023 if f!=19 else -.012
+                trunk.location.z+=.015 if f!=19 else -.012
                 trunk.rotation_euler.z+=.117 if f==19 else -.038
                 trunk.rotation_euler.x-=.061
-                head.rotation_euler.x+=.087
+                head.rotation_euler.x+=.045
                 tail.rotation_euler.x+=.41
                 for side,hip,shin,foot,arm,fore in rig:
                     fore.rotation_euler.x-=.119 if f!=19 else .46

@@ -97,7 +97,7 @@ class Vrakoviste(unittest.TestCase):
                 const lights=q.props.filter(o=>o.i===21);
                 const inside=q.props.filter(o=>[32,33,34,35].includes(o.i)&&q.valid(o.cell));
                 const tooClose=(items,gap)=>items.some(a=>items.some(b=>a!==b&&a.i===b.i&&q.dist(a.cell,b.cell)<gap));
-                if(ex.les.revision!==4||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
+                if(ex.les.revision!==5||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
                     lights.length>6||lights.some(o=>!q.valid(o.cell))||tooClose(lights,6)||
                     inside.filter(o=>o.i===33).length>3||inside.filter(o=>o.i===34).length>4||
                     tooClose(inside,2))failures.push(loc.id);

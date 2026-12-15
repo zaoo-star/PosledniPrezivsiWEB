@@ -206,9 +206,92 @@ def face(side,stage):
             for i in range(4):box(2.22,-.483,1.16+i*.051,.378,.02,.025,'coal')
     if kind==3:
         for x in (-2.14,-.38,1.85):
-            if keep(x,3.54):pane(x,3.51,1.13,1.08,x<0 and side==1,x>1.3)
+            if keep(x,3.96):pane(x,3.92,1.14,1.345,x<0 and side==1,x>1.3)
         for x in (-2.12,-.67,.76,2.16):
             if keep(x,2.72):box(x,-.145,2.72,1.45,.22,.118,'concrete')
+    # Poškozený svod, nástěnné vedení s prověšením, rozbité izolátory.
+    if not stage:
+        for i in range(2):
+            x0=-2.62; z0=ht-.26-i*.11
+            for j in range(22):
+                x=x0+(j+.5)*.24
+                drop=(.45 if not entry else .16)+.07*i
+                z=z0-drop*sin((j+.5)*pi/22)
+                box(x,-.34-i*.034,z,.252,.035,.038,'coal',0,drop*pi/5.28*cos((j+.5)*pi/22))
+            for x in (-2.62,2.62):
+                box(x,-.27,z0,.072,.27,.078,'iron')
+                pipe(x,-.375,z0,.054,.084,'cream',8)
+        pipe(2.694,-.316,ht*.55,.079,ht*.86,'zinc' if not cabin else 'rust')
+        for z in (.52,ht-.34,ht*.55):
+            pipe(2.694,-.316,z,.098,.086,'iron')
+        for i in range(10):
+            x=R.uniform(-2.39,2.42)
+            if entry and -.12<x<1.6:continue
+            for j in range(R.randint(2,5)):
+                l=R.uniform(.14,.57)
+                box(x+R.uniform(-.135,.135),-.27,l/2+.102,.018,.021,l,'yellow' if j%2 else 'wood',.2,R.uniform(-.52,.52))
+        if not cabin and side==0:
+            box(-.56,-.39,ht-.48,.84,.05,.39,'cream',0,-.055)
+            box(-.56,-.43,ht-.48,.79,.05,.33,'red',0,-.055)
+            for x in (-.81,-.65,-.49,-.33):box(x,-.46,ht-.48,.062,.015,.25,'cream',0,.47)
+    # Čelo má závětří, nástěnnou lampu, vypínač a štítek, ve stejné ose jako průchod.
+    if entry and not stage:
+        box(.82,-.212,1.15,1.125,.029,2.127,'void')
+        for x in (.184,1.456):
+            box(x,-.328,1.135,.071,.074,2.18,'wood' if cabin else 'zinc')
+            box(x,-.411,2.429,.071,.529,.081,'coal',.64)
+        box(.82,-.326,2.241,1.437,.067,.067,'cream')
+        for i in range(13):
+            x=.82+(i-6)*.127
+            box(x,-.47,2.565,.128,.86,.046,'teal' if cabin else 'zinc',.116)
+            box(x,-.473,2.598,.023,.86,.05,'rust' if i%4==0 else 'iron',.116)
+        box(.82,-.912,2.528,1.78,.082,.107,'rust')
+        box(.8,-.824,2.417,.512,.138,.093,'ember')
+        box(-.07,-.24,1.189,.143,.174,.259,'iron')
+        box(-.07,-.348,1.209,.09,.062,.07,'red')
+        # Smaltované číslo na zdi.
+        x0=-.374
+        box(x0,-.339,1.868,.565,.025,.278,'cream')
+        box(x0,-.368,1.868,.536,.029,.244,'blue' if not cabin else 'red')
+        for j in range(2):
+            x=x0-.104+j*.198
+            digit=(3+kind*3+j*5)%10
+            for b,(dx,dz,w,h) in enumerate([(0,.087,.109,.019),(.055,.042,.019,.083),(.055,-.042,.019,.083),(0,-.087,.109,.019),(-.055,-.042,.019,.083),(-.055,.042,.019,.083),(0,0,.109,.019)]):
+                if str(b) in ['012345','12','01643','01623','5612','05623','054326','012','0123456','012356'][digit]:
+                    box(x+dx,-.39,1.868+dz,w,.018,h,'cream')
+        for x in (.82-.41,.82+.41):box(x,-.517,.122,.067,.782,.116,'iron')
+        for i in range(3):box(.82,-.409-.235*i,.204-i*.052,1.08,.219,.088,'wood' if cabin else 'concrete')
+    if not stage and side in (0,1):
+        for i in range(25):
+            x=R.uniform(-2.78,2.76)
+            if entry and -.14<x<1.949 or kind==0 and side==0 and x>.16:continue
+            y=-R.uniform(.192,.535)
+            if i%4==0:
+                box(x,y,.115,.318,.183,.16,'brick' if not cabin else 'wood',.062,.16,x)
+                continue
+            for j in range(6):
+                h=R.uniform(.132,.465)
+                box(x+R.uniform(-.084,.084),y,.055+h/2,.016,.027,h,'7b7036' if j%2 else '4b4a2d',.2,R.uniform(-.81,.81))
+        if cabin and side==0:
+            for j in range(4):
+                for i in range(6-j):
+                    x=-1.457+i*.207+j*.108
+                    pipe(x,-.535,.184+.169*j,.103,.771,'wood',11,pi/2)
+                    pipe(x,-.932,.184+.169*j,.079,.014,'plank',11,pi/2)
+        elif side==0 and kind==3:
+            box(-1.41,-.534,2.89,2.31,.874,.115,'ash')
+            for j in range(17):box(-2.459+j*.132,-.912,3.304,.031,.042,.787,'iron')
+            for z in (3.701,3.112):box(-1.41,-.919,z,2.243,.056,.06,'rust')
+            for x in (-2.462,-.341):
+                box(x,-.556,3.703,.046,.74,.052,'iron')
+                box(x,-.511,2.629,.103,.851,.121,'iron',-.585)
+            for x in (-1.88,-1.56):
+                pipe(x,-.749,3.085,.134,.267,'tile')
+                for i in range(12):
+                    box(x+R.uniform(-.14,.14),-.794,3.244,.045,.04,.274,'42492d' if i%2 else '82692b',.37,R.uniform(-1,1))
+        elif side==0 and kind==0:
+            box(-1.024,-.358,2.478,2.28,.101,.48,'teal')
+            for j in range(7):box(-1.91+j*.292,-.424,2.472,.157,.031,.274,'cream' if j%2 else 'yellow',0,.318)
     if not stage:scatter(-.43,0,2.41,13,base)
 def roof(broken):
     pitch=[.17,.357,.028,.225,.357][kind]
@@ -275,6 +358,28 @@ def roof(broken):
                 for x in (-2.43,-1.62,-.81,0,.81,1.62,2.43):
                     pipe(x,y,a+.265,.036,.69,'iron',8)
                 for z in (.22,.61):box(0,y,a+z,4.94,.054,.06,'rust')
+    if kind==3 and not broken:
+        # Střešní výlez, světlík a poškozené oplechování.
+        for u,v in [(1.37,1.58),(1.54,-1.438)]:
+            hi=ridge-u*pitch+.254
+            box(u,v,hi,1.266,1.056,.145,'iron',0,math.atan(pitch))
+            for j in (-1,1):
+                box(u,v+j*.232,hi+.09,1.111,.393,.038,'glass',0,math.atan(pitch))
+            for x in (-.367,.364):box(u+x,v,hi+.134-x*pitch,.062,1.05,.049,'zinc',0,math.atan(pitch))
+    if kind in (0,1,3,4) and not broken:
+        # Chybějící tabule kryjí pláty přichycené ke krovu.
+        for sign in (-1,1):
+            for j in range(3):
+                x=1.97+.16*j
+                y=1.16*sign
+                box(x*sign,y,ridge-x*pitch+.227,.17,1.14,.043,'teal' if kind!=4 else 'snow',0,sign*math.atan(pitch))
+                for k in (-1,1):
+                    pipe(x*sign,y+.46*k,ridge-x*pitch+.26,.028,.064,'iron',8)
+            box(sign*3.15,0,z+.045,.123,6.45,.146,'zinc')
+        if kind in (0,1):
+            pipe(1.63,-1.34,ridge+.39,.039,1.21,'iron',8)
+            for j in range(3):
+                box(1.63,-1.34,ridge+.68+.13*j,1.28-.18*j,.037,.036,'rust',0,.103,-.24)
 def rubble():
     for s in (-1,1):
         scatter(0,s*2.7,3,38,'brick' if not cabin else 'plank')
@@ -289,13 +394,13 @@ def setup():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc=bpy.context.scene
     sc.render.engine='CYCLES'
-    sc.cycles.samples=int(os.getenv('SAMPLES','16'))
+    sc.cycles.samples=int(os.getenv('SAMPLES','10'))
     sc.cycles.max_bounces=2
     sc.cycles.use_denoising=False
     sc.render.film_transparent=True
     sc.render.image_settings.file_format='PNG'
     sc.render.image_settings.color_mode='RGBA'
-    sc.render.resolution_x=sc.render.resolution_y=int(os.getenv('SIZE','440'))
+    sc.render.resolution_x=sc.render.resolution_y=int(os.getenv('SIZE','880'))
     sc.render.resolution_percentage=100
     sc.render.use_persistent_data=True
     sc.world=bpy.data.worlds.new('Obloha')
@@ -306,16 +411,16 @@ def setup():
     sc.view_settings.look='AgX - Medium High Contrast'
     bpy.ops.object.light_add(type='SUN',location=(0,-6,9))
     light=bpy.context.object
-    light.rotation_euler=Vector((.33,.75,-.98)).to_track_quat('-Z','Y').to_euler()
-    light.data.energy=3.12
+    light.rotation_euler=Vector((.45,.81,-.89)).to_track_quat('-Z','Y').to_euler()
+    light.data.energy=4.05
     light.data.color=(1,.837,.632)
     light.data.angle=.13
     bpy.ops.object.light_add(type='AREA',location=(4,3,7))
     side=bpy.context.object
     side.rotation_euler=(-side.location).to_track_quat('-Z','Y').to_euler()
-    side.data.energy=202
+    side.data.energy=320
     side.data.size=6
-    side.data.color=(.73,.79,.93)
+    side.data.color=(.56,.78,1)
     bpy.ops.object.camera_add()
     cam=sc.camera=bpy.context.object
     cam.data.type='ORTHO'
@@ -342,7 +447,21 @@ def grain(m):
         elem.position=threshold
         elem.color=tuple(a*fac for a in m.diffuse_color[:3])+(1,)
     bs=nodes['Principled BSDF']
-    link(r.outputs['Color'],bs.inputs['Base Color'])
+    # Větší mapy vlhkosti a menší zrna na stejném povrchu.
+    blot=nodes.new('ShaderNodeTexNoise')
+    blot.inputs['Scale'].default_value=1.31
+    blot.inputs['Detail'].default_value=5.2
+    link(pos,blot.inputs['Vector'])
+    tint=nodes.new('ShaderNodeValToRGB')
+    link(blot.outputs['Fac'],tint.inputs[0])
+    tint.color_ramp.elements[0].position=.272
+    tint.color_ramp.elements[0].color=(.28,.242,.221,1)
+    tint.color_ramp.elements[1].position=.65
+    tint.color_ramp.elements[1].color=(1.68,1.55,1.41,1)
+    blend=nodes.new('ShaderNodeMixRGB');blend.blend_type='MULTIPLY'
+    blend.inputs[0].default_value=.86
+    link(r.outputs['Color'],blend.inputs[1]);link(tint.outputs['Color'],blend.inputs[2])
+    link(blend.outputs[0],bs.inputs['Base Color'])
     bump=nodes.new('ShaderNodeBump')
     bump.inputs['Strength'].default_value=.41
     bump.inputs['Distance'].default_value=.022
@@ -350,7 +469,7 @@ def grain(m):
     link(bump.outputs['Normal'],bs.inputs['Normal'])
 for kind in (map(int,args[1:]) if __name__=="__main__" else []):
     cabin=kind in (1,4)
-    ht=[3.04,2.85,2.96,4.41,2.85][kind]
+    ht=[3.04,2.85,3.16,5.16,2.85][kind]
     name=styles[kind]
     mats={}
     parts=[]

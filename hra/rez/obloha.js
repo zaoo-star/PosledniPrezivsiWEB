@@ -130,14 +130,14 @@ window.PPObloha=(()=>{
         g.save();
         if(dark&&x){
             const grad=g.createRadialGradient(p.x,p.y-25,35,p.x,p.y-25,310);
-            grad.addColorStop(0,'#03081b0d');grad.addColorStop(1,'#02061985');
+            grad.addColorStop(0,'#03081b0d');grad.addColorStop(1,'#02061966');
             g.fillStyle=grad;g.fillRect(left,top,W,H);
             g.globalCompositeOperation='screen';
             if(x.lamp){
                 g.save();g.translate(p.x,p.y-25);g.scale(1,.55);g.rotate(-Math.PI*(dir||0)/4);
                 const beam=g.createRadialGradient(0,0,0,0,0,492);
                 beam.addColorStop(0,'#fff5b700');beam.addColorStop(.16,'#ffecb21b');
-                beam.addColorStop(.45,'#ffe9ae5a');beam.addColorStop(.76,'#ffe59730');beam.addColorStop(1,'#ffe69a00');
+                beam.addColorStop(.45,'#ffe9ae37');beam.addColorStop(.76,'#ffe59730');beam.addColorStop(1,'#ffe69a00');
                 const rays=[];
                 for(let i=-21;i<=21;i++){
                     const angle=i*.032,ray=(dir||0)*Math.PI/4+angle;
@@ -150,7 +150,7 @@ window.PPObloha=(()=>{
                     rays.push([Math.sin(angle)*r,Math.cos(angle)*r]);
                 }
                 // Vnořené výseče mají společný střed a měkké kraje.
-                const layers=low()?4:10;
+                const layers=low()?3:6;
                 g.fillStyle=beam;g.globalAlpha=1/layers;
                 for(let l=0;l<layers;l++){
                     const skip=Math.floor(l*10/layers);
@@ -222,12 +222,12 @@ window.PPObloha=(()=>{
             PPPatina.shadow(g,0,0,55);
             if(person){
                 a.enemyId=a.kind==='trade'?'trader':'survivor';
-                PPTvorove.patrol(g,a,k,69,t,a.kind==='help'?'rest':'alert');
+                PPTvorove.patrol(g,a,k,PPTeren.other,t,a.kind==='help'?'rest':'alert');
             }else{
                 const img=_cv2Img('nalez0');
                 if(img?.naturalWidth)g.drawImage(img,-20,-37,40,40);
             }
-            badge(g,0,person?-78:-44,({trade:'Obchodník',help:'Pomoc!',flee:'Uprchlík',cache:'Brašna',fall:'Suť'})[a.kind],'#ffda88');g.restore();
+            badge(g,0,person?-60:-44,({trade:'Obchodník',help:'Pomoc!',flee:'Uprchlík',cache:'Brašna',fall:'Suť'})[a.kind],'#ffda88');g.restore();
         }
         for(const [key] of Object.entries(r.boxes)){
             const p=map.all[key];if(!p)continue;

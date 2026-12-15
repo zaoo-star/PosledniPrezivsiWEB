@@ -113,15 +113,16 @@ window.PPSatna=(()=>{
     function live(g,x,y,h,d,f,who,step,now){
         const kit=outfit(),name=kit.cut+'-'+kit.g;
         g.save();g.translate(x,y);
-        const ok=PPTela.draw(g,who,{name,scale:kit.g==='z'?.965:1},d,step,h,now,kit,(p,w,yaw)=>{
-            if(!kit.icon?.naturalWidth)return;
-            g.save();
-            g.translate(p.x*w,p.y*w);
-            g.scale(h/106,h/106);
-            item(g,kit,Math.round(yaw*4/Math.PI+8)%8,f,0,0);
-            g.restore();
-        });
+        const ok=PPTela.draw(g,who,{name,scale:kit.g==='z'?.965:1},d,step,h,now,kit,(p,w,yaw)=>held(g,kit,p,w,yaw,f,h));
         g.restore();return ok;
+    }
+    function held(g,kit,p,w,yaw,f,h){
+        if(!kit.icon?.naturalWidth)return;
+        g.save();
+        g.translate(p.x*w,p.y*w);
+        g.scale(h/106,h/106);
+        item(g,kit,Math.round(yaw*4/Math.PI+8)%8,f,0,0);
+        g.restore();
     }
     function preload(load){
         const kit=outfit();
@@ -133,5 +134,5 @@ window.PPSatna=(()=>{
             if(!ok.every(Boolean))layers(load,kit);
         });
     }
-    return {draw,live,color,preload,outfit};
+    return {draw,live,held,color,preload,outfit};
 })();
