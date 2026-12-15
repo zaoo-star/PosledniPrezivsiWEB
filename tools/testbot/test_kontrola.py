@@ -505,6 +505,225 @@ class Kontrola(unittest.TestCase):
         j("closeModal();state.inv=[];openShop();switchShopTab('sell')")
         self.assertIn('Wood',sell.inner_text())
 
+    def check_growth(self,lang):
+        j=self.start(lang)
+        j("""()=>{
+            state.activeTab='base';
+            state.base=['wall','storage','workshop','market'];
+            Object.assign(state.settlement,{level:1,prosperity:71,morale:84,firstVisit:false,
+                buildings:['garden','water','farmland'],settlers:Array.from({length:8},(_,i)=>
+                    ({name:'Test'+i,type:'farmer',level:2,skillLevel:2,hp:100}))});
+            renderFull();closeModal();saveGame(true);
+        }""")
+        self.p.locator('.st2-hero .pp-growth').tap()
+        detail=self.modal()
+        for word in ('29','8 / 3','+25','+5','at level 3' if lang=='en' else 'od úrovně 3'):
+            self.assertIn(word,detail)
+        self.p.locator('.pp-town [onclick="showBuildingsModal()"]').tap()
+        self.assertIn('Prosperity +25' if lang=='en' else 'Prosperita +25',self.modal())
+        j("closeModal();state.settlement.prosperity=100;renderFull()")
+        self.p.locator('#tabBase .st2-up[onclick="forceSettlementLevelUp()"]').tap()
+        self.assertEqual(j('[saved().settlement.level,saved().settlement.prosperity,getSettlerCap()]'),[2,0,6])
+        self.assertIn('6', self.modal())
+        self.reload_saved()
+        self.assertEqual(j('[state.settlement.level,state.settlement.prosperity,state.settlement.settlers.length]'),
+                         [2,0,8])
+        j("""()=>{
+            const b=BUILDINGS.find(b=>b.category==='settlement'&&!state.settlement.buildings.includes(b.id));
+            state.buildQueue=[{...b,startTime:Date.now()-4000,duration:2000}];
+            processBuildQueue();processBuildQueue();
+        }""")
+        self.assertEqual(j('state.settlement.prosperity'),25)
+        self.assertIn('+25', self.modal())
+        j("""()=>{
+            closeModal();state.settlement.prosperity=95;
+            state.buildQueue=[{...BUILDINGS.find(b=>b.id==='bed'),startTime:Date.now()-4000,duration:2000}];
+            processBuildQueue();processBuildQueue();
+        }""")
+        self.assertEqual(j('[state.settlement.level,state.settlement.prosperity,getSettlerCap()]'),[3,0,9])
+
+    def test_growth_en(self):
+        self.check_growth('en')
+
+    def test_growth_cs(self):
+        self.check_growth('cs')
+
+    def test_travel_resume(self):
+        j=self.start()
+        self.assertEqual(j("""()=>{
+            const w=state.world, original=PPKraj.arrive;
+            let calls=0;
+            PPKraj.arrive=(...args)=>{calls++;return original(...args)};
+            Object.assign(w,{traveling:true,travelPaused:false,travelFrom:'shelter',travelTo:'forest_edge',
+                travelDuration:'120000',travelStart:String(Date.now()-60000),scheduledEvents:[]});
+            state.map.traveling=true;
+            const label=journeyTime(w).left;
+            // Původní časovač doběhl, aktuální cesta je ale teprve v polovině.
+            reconcileJourney();
+            const waiting=w.traveling && w.currentLocation==='shelter' && !calls;
+            w.travelStart=String(Date.now()-122000);
+            window.combatState={};
+            window.dispatchEvent(new Event('focus'));
+            const paused=w.traveling && !calls;
+            window.combatState=null;
+            document.dispatchEvent(new Event('visibilitychange'));
+            const immediate=w.currentLocation;
+            window.dispatchEvent(new Event('pageshow'));
+            checkTravelComplete();
+            return [label.startsWith('Time left '),waiting,paused,immediate,w.traveling,state.map.traveling,
+                w.travelTo,calls,saved().world.currentLocation];
+        }"""),[True,True,True,'forest_edge',False,False,None,1,'forest_edge'])
+
+    def test_travel_resume_error(self):
+        j=self.start('cs')
+        self.assertEqual(j("""()=>{
+            const trip=(to)=>{
+                Object.assign(state.world,{traveling:true,travelTo:to,travelStart:Date.now()-240000,
+                    travelDuration:120000,scheduledEvents:[]});
+                state.map.traveling=true;
+                window.dispatchEvent(new Event('pageshow'));
+                return [state.world.currentLocation,!!window._travelCompleting,state.map.traveling];
+            };
+            const old=PPKraj.arrive;
+            PPKraj.arrive=()=>{throw Error('Test nedostupné trasy')};
+            const first=trip('forest_edge');
+            PPKraj.arrive=old;
+            return [first,trip('shelter')];
+        }"""),[['forest_edge',False,False],['shelter',False,False]])
+
+    def test_quick_audio(self):
+        j=self.start()
+        j('window._hudExpanded=true;renderFull();closeModal()')
+        self.p.locator('.pp-quick').wait_for()
+        self.assertTrue(j("""()=>Array.from(document.querySelectorAll('.pp-quick button')).every(b=>
+            b.getBoundingClientRect().height>=44&&b.clientWidth>=b.scrollWidth-1)"""))
+        j("""()=>{
+            window.sources=0;
+            for(const proto of [OscillatorNode.prototype, AudioBufferSourceNode.prototype]){
+                const start=proto.start;
+                proto.start=function(...args){sources++;return start.apply(this,args)};
+            }
+            playSoundGunshot();SoundSystem.play('pickup');window.previousContext=audioCtx;
+        }""")
+        self.assertGreaterEqual(j('sources'),2)
+        self.p.locator('[data-option="sound"]').tap()
+        self.assertIn('Off',self.p.locator('[data-option="sound"]').inner_text())
+        self.assertEqual(j("""()=>{
+            sources=0;playSoundGunshot();SoundSystem.play('pickup');playSoundVictory();
+            return [SoundSystem.enabled,previousContext.state,audioCtx,sources,localStorage.pp_soundEnabled];
+        }"""),[False,'closed',None,0,'0'])
+        self.p.locator('[data-option="eco"]').tap()
+        self.assertEqual(j("[_ecoOn(),document.body.classList.contains('pp-eco')]"),[False,False])
+        self.p.reload(timeout=90000)
+        self.assertEqual(j("""()=>{
+            playSoundGunshot();SoundSystem.play('pickup');
+            return [SoundSystem.enabled,audioCtx,_ecoOn()];
+        }"""),[False,None,False])
+        self.assertEqual(j("""()=>{
+            toggleSound();const first=audioCtx;
+            Object.defineProperty(document,'hidden',{value:true,configurable:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            playSoundGunshot();SoundSystem.play('pickup');
+            const old=[first.state,audioCtx];
+            delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
+            SoundSystem.play('pickup');
+            return [...old,!!audioCtx&&audioCtx!==first,SoundSystem.enabled];
+        }"""),['closed',None,True,True])
+
+    def test_battle_resume(self):
+        j=self.start('cs')
+        j("""()=>{
+            state.world.currentLocation='forest_edge';
+            const unit={name:'Test',alive:true,hp:30,maxHp:40,actionsLeft:2,x:1,y:1};
+            state.activeCombat={units:[{...unit,team:'player',isPlayer:true,speed:30},
+                {...unit,team:'enemy',x:3,speed:10}],round:1,log:[],currentTurnIndex:0};
+            const watch=window.setInterval;
+            window.intervals=new Map();window.turns=0;
+            window.setInterval=(cb,ms,...a)=>{
+                const id=watch(cb,ms,...a);intervals.set(id,cb);return id;
+            };
+            renderHeroesCombatUI=()=>{document.getElementById('modalContent').innerHTML='<canvas id="cv2c"></canvas>'};
+            startNextTurn=()=>{turns++};
+            document.dispatchEvent(new Event('visibilitychange'));
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        self.p.wait_for_timeout(1150)
+        self.assertEqual(j("""()=>{
+            const battle=window.combatState,watch=intervals.get(window._combatWatchdogInterval);
+            const now=Date.now;
+            try {
+                for(let seconds=0;seconds<=90;seconds+=5){
+                    Date.now=()=>now()+seconds*1000;
+                    watch();
+                }
+            }finally{Date.now=now}
+            return [turns,!!battle&&battle===window.combatState,window._combatWatchdogStuckAttempts];
+        }"""),[1,True,0])
+
+    def check_decisions(self,lang):
+        j=self.start(lang)
+        j("""()=>{
+            state.activeTab='base';
+            state.settlement.settlers=['Ada','Pavel'].map(name=>({name,type:'farmer',level:2,hp:100,skillLevel:2}));
+            state.settlement.eventLog=[];
+            state.settlement.resources.food=40;
+            // Příjem měříme odděleně od jednorázových odměn za osadu.
+            state.achievements=ACHIEVEMENTS.map(a=>a.id);
+            state._v63ItemRewardsApplied=state.achievements.slice();
+            state.money=500;state.char.attrs.int=7;
+            state.inv=[1,3].map(count=>({...ITEMS.find(i=>i.id==='medkit'),count}));
+            window.options=()=>Array.from(document.querySelectorAll('#modalContent [onclick^="settlementChoice"]'),
+                b=>b.getAttribute('onclick').split("'")[1]);
+            window.decide=id=>{
+                closeModal();state.settlement.activeEvent=SETTLEMENT_EVENTS.find(e=>e.id===id);
+                showSettlementDecision(state.settlement.activeEvent);
+            };
+            renderFull();
+        }""")
+        expected={'refugee':2,'stray_dog':3,'mysterious_trader':2,'wounded_stranger':3,
+                  'bandit_offer':3,'lost_child':2,'trader_dispute':3,'scavenger_find':3}
+        for key,count in expected.items():
+            with self.subTest(event=key):
+                j("decide",key)
+                text=self.modal()
+                self.assertIn('DECIDE LATER' if lang=='en' else 'ROZHODNOUT POZDĚJI',text.upper())
+                before=j('options()')
+                self.assertEqual(len(before),count)
+                j("""()=>{
+                    const e=state.settlement.activeEvent;
+                    state.settlement.eventLog=[{...e,day:1}];
+                    closeModal();showEventDetailByIndex(0);
+                }""")
+                self.assertEqual(j('options()'),before)
+        self.p.locator('[onclick*="scavenger_sell"]').tap()
+        j("settlementChoice('scavenger_sell')")
+        self.assertEqual(j('[state.money,saved().money,state.settlement.activeEvent]'),[550,550,None])
+        self.assertEqual(j('state.settlement.eventLog[0].id'),'scavenger_find_result')
+        j("decide('wounded_stranger');settlementChoice('wounded_help')")
+        self.assertEqual(j("state.inv.filter(i=>i.id==='medkit').map(i=>i.count)"),[3])
+        j("decide('trader_dispute');state.settlement.morale=70;settlementChoice('dispute_split')")
+        self.assertEqual(j('state.settlement.morale'),75)
+        j("""()=>{
+            closeModal();state.settlement.eventLog=[];
+            triggerSettlementEvent(SETTLEMENT_EVENTS.find(e=>e.id==='mysterious_trader'));
+        }""")
+        self.p.locator('[onclick*="mystery_accept"]').wait_for()
+        original=j("state.settlement.mysteryOffer")
+        self.p.locator('.pp-town button').last.tap()
+        self.p.locator('#tabBase [onclick^="showSettlementDecision"]').tap()
+        self.assertIn('100',self.modal())
+        j("closeModal();state.pendingModal=null;document.dispatchEvent(new Event('visibilitychange'))")
+        self.p.locator('[onclick*="mystery_accept"]').wait_for()
+        self.assertEqual(j('[state.settlement.mysteryOffer,state.settlement.eventLog.length]'),[original,1])
+        j("state.settlement.mysteryOffer='bad';state.money=300;settlementChoice('mystery_accept');settlementChoice('mystery_accept')")
+        self.assertEqual(j('[state.money,saved().money]'),[200,200])
+
+    def test_decisions_cs(self):
+        self.check_decisions('cs')
+
+    def test_decisions_en(self):
+        self.check_decisions('en')
+
     def check_ambush(self,lang):
         j = self.start(lang)
         j('state.companions=[];handleCombatEvent(1)')

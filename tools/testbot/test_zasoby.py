@@ -179,6 +179,8 @@ CASES = {
     state.settlement.settlers=Array.from({length:3},(_,i)=>({name:'Jan '+i,type:'guard',skillLevel:1,hp:100,level:1}));
     Object.assign(state.settlement.resources,{water:0,food:100});
     state.baseItems=[qaItem('water')];
+    // Měříme pouze spotřebu. Náhodný zlatý den by přidal 30 jednotek vody.
+    state.settlement.lastEventTime=Date.now();
     if(calculateSettlementConsumption().water!==3)throw Error('Změněná spotřeba vody');
     return [2,3,4,5].map(day=>{
       state.time.days=day;

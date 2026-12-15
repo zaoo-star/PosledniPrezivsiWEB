@@ -939,10 +939,13 @@ async def resume_field(c):
         };
         ve2Kick();
     }""")
-    await p.wait_for_timeout(350)
+    # Na rotujícím pohledu se hlídka mezitím může přesunout za stěnu.
+    # Plán pozastaví pohyb, cíl vybíráme stejně jako v testu prvního setkání.
     xy=await p.evaluate("""()=>{
-        const E=_explore3D,b=document.querySelector('#ve2c').getBoundingClientRect(),t=PPLes.point(E,E.enemies[0].cell);
-        return [b.x+t.x,b.y+t.y-20*t.z];
+        const E=_explore3D;
+        ve2Map();
+        const b=document.querySelector('#ve2big').getBoundingClientRect(),q=E.enemies[0].cell;
+        return [b.x+(17+(q.x+.5*(q.y&1))*386/39)*b.width/420,b.y+(17+q.y*306/56)*b.height/340];
     }""")
     await p.touchscreen.tap(*xy)
     await c.tap('#lesFire')
@@ -1321,11 +1324,22 @@ async def field(c,only_loot=False,gather=False):
     await enter_combat(c)
     await c.check("Společník je v boji","combatState.units.some(u=>u.isCompanion)")
     if gather:
-        c.step("Během boje doběhne sběr")
-        await ev("window.__battle=combatState;state.currentAction.endTime=Date.now()-1")
+        c.step("Během boje doběhne sběr, hráč skryje hru a vrátí se")
+        await ev("""()=>{
+            window.__battle=combatState;
+            window.__unit=combatState.turnOrder[combatState.currentTurnIndex];
+            window.__round=combatState.round;
+            Object.defineProperty(document,'hidden',{value:true,configurable:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            state.currentAction.endTime=Date.now()-1;
+            completeTimedAction('gather');
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
         await p.wait_for_timeout(1750)
         await c.check("Bojiště je stále ovladatelné a pokus o sběr čeká na vyřízení",
                       """!!document.querySelector('#modal.show #cv2c') && combatState===__battle &&
+                      combatState.round===__round && combatState.turnOrder[combatState.currentTurnIndex]===__unit &&
                       state.currentAction?.type==='gather' && checkDailyActionLimit('gather','forest_edge').remaining===3""")
     c.step("Kontrolovaný poslední tah vedle oslabeného protivníka")
     await ev("""()=>{
