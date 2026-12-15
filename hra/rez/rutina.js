@@ -80,6 +80,8 @@ window.PPRutina=(()=>{
             const offset=state.time.hours<9?0:state.time.hours<17?1:2;
             task=list[(p.turn+offset)%3];
             if(p.turn>2&&m.rand()<.23)task=[null,'scan','Rozhlíží se po okolí'];
+            // Výsledek příběhu je vidět i při dalších návštěvách ve dne.
+            if(p.turn%3===0)task=window.PPSousedstvi?.shift(p)||task;
         }
         p.turn++;
         const site=m.byId[task[0]],valid=site&&!site.gone;
@@ -99,7 +101,7 @@ window.PPRutina=(()=>{
             if(task[0])task=[null,'scan','Rozhlíží se po okolí'];
         }
         p.job=task;p.path=path||[];
-        p.doing=task[0]?'Jde '+towards[task[0]]:p.id==='kuba'?'Obchází mosty':'Prochází se';
+        p.doing=task[0]?(window.PP_LANG==='en'&&window.ppT?'Heading to '+ppT(site.name):'Jde '+towards[task[0]]):p.id==='kuba'?'Obchází mosty':'Prochází se';
     }
     function arrive(m,p){
         const [place,activity,text]=p.job||[null,'scan','Rozhlíží se'];
@@ -110,8 +112,8 @@ window.PPRutina=(()=>{
         p.wait=quiet?7500+m.rand()*9700:3500+m.rand()*6500;
     }
     const replies={
-        ela:['Dáš si jablko?','Jedno mi schovej!'],otakar:['Dáš si polívku?','Až se vrátím!'],
-        milena:['Jak je ti dneska?','Už o dost líp.'],sara:['Čekáš psaní?','Už třetí den.'],
+        ela:['Dáš si jablko?',window.PP_LANG==='en'?'Save one for me!':'Jedno mi schovej!'],otakar:['Dáš si polívku?','Až se vrátím!'],
+        milena:[window.PP_LANG==='en'?'How are you feeling today?':'Jak je ti dneska?','Už o dost líp.'],sara:['Čekáš psaní?','Už třetí den.'],
         jan:['Všechno v klidu?','Zatím jo.'],karla:['Nevidíš moji konev?','Zkus to u kašny.'],
         rosa:['Chceš znát svůj osud?','Radši až zítra.'],vitek:['Drží ten zámek?','Jako nový!']
     };
@@ -134,8 +136,9 @@ window.PPRutina=(()=>{
                 (a.cell.next.includes(p.cell)||a.cell.next.some(t=>t.next.includes(p.cell))));
             if(!b)continue;
             const [first,second]=replies[b.id]&&!replies[a.id]?[b,a]:[a,b];
+            const news=window.PPSousedstvi?.exchange(first.id);
             const [q,r]=m.props.some(o=>o.gone&&o.tiles?.some(t=>distance(t,a.cell)<6))?['Vidíš ty trosky?','Tudy už nechoď.']:
-                a.job?.[0]==='pivo'||b.job?.[0]==='pivo'?['Tohle jsi měl zaplatit ty!','Včera jsem platil já.']:PPTeren.wet()?['Taky ti teče do bot?','Už od rána.']:night()?['Ještě nespíš?','Nemůžu zabrat.']:
+                news&&m.rand()<.68?news:a.job?.[0]==='pivo'||b.job?.[0]==='pivo'?['Tohle jsi měl zaplatit ty!','Včera jsem platil já.']:PPTeren.wet()?['Taky ti teče do bot?','Už od rána.']:night()?['Ještě nespíš?','Nemůžu zabrat.']:
                 replies[first.id]||['Co je nového?','Stav se u mě.'];
             for(const p of [first,second]){
                 const other=p===first?second:first;

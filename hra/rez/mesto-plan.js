@@ -56,7 +56,7 @@ window.PPMestoPlan=(()=>{
             if(id){sites.push(p);byId[id]=p;}
             return p;
         }
-        place(11,11,4,4,'zamek',390,'zamek','Zámek','Pod arkádami nocují pocestní. Do omítky u vrat někdo vyrývá jména těch, kteří se vrátili.','karma','Moje karma');
+        place(11,11,4,4,'zamek',390,'zamek',window.PP_LANG==='en'?'Castle':'Zámek','Pod arkádami nocují pocestní. Do omítky u vrat někdo vyrývá jména těch, kteří se vrátili.','karma','Moje karma');
         place(17,17,1,1,'kasna',90,'kasna','Kašna','Po letech zase teče. Na dně se místo mincí třpytí víčka od lahví.');
         place(13,18,2,2,'market',192,'trh','Tržiště','Pod plachtami se smlouvá o všem od léků po nářadí.','trh','Obchodovat');
         place(18,13,2,2,'tavern',207,'pivo','Hospoda','U Starého Bunkru. Zpoza dveří voní polévka a je slyšet cinkání půllitrů.','pivo');
@@ -117,7 +117,7 @@ window.PPMestoPlan=(()=>{
             'Jestli ti vržou boty, zkus tkaničky. Olej ti na ně nedám.','Co máš na ponku?',
             'Staré kolečko z hodin. Na věž nepasuje, ale do hrací skříňky padlo jak ulité.','dilna','dilna');
         local('lea','Lea','Recepční',0,[[18,21],[19,23],[17,21],[15,23]],
-            'Máme pokoj s výhledem na řeku. Pokud ti nevadí, že od rána kvákají žáby.','A pokoj do zahrady?',
+            'Máme pokoj s výhledem na řeku. Pokud ti nevadí, že od rána kvákají žáby.',window.PP_LANG==='en'?'How about a room overlooking the garden?':'A pokoj do zahrady?',
             'Ten má na parapetu hnízdo a pár velmi časných zpěváků. Já bych brala ty žáby.','hotel','hotel');
         local('urban','Urban','Kostelník',1,[[11,15],[10,17],[8,15],[10,11]],
             'Vrata jsou otevřená, jen je musíš trochu nadzvednout.','Kdo opravil střechu?',

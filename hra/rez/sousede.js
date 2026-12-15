@@ -37,9 +37,11 @@ window.PPSousede=(()=>{
         if(p.id==='milena'&&K.get().taken===day())return 'Bez těch léků dneska několika lidem nepomůžu.';
         if(p.id==='jan'&&K.get().debt)return 'Někdo tě poznal. Můžeme se dohodnout na náhradě škody.';
         if(K.get().solved===day()&&K.get().taken!==day()&&p.id==='ela')return 'Balík léků se vrátil k Mileně. Mám pro tebe lepší cenu.';
+        const line=window.PPSousedstvi?.reaction(p.id);
+        if(line)return line;
         if(K.get().helped&&!r.thanked){r.thanked=true;return labels.aid;}
         if(p.id==='ela'&&K.night())return 'Mám sbaleno. Na trhu otevírám zase v šest ráno.';
-        if(r.visits>1&&r.visits%2===0)return 'Zase ty! '+p.greeting;
+        if(r.visits>1&&r.visits%2===0)return (window.PP_LANG==='en'&&window.ppT?'Good to see you again! '+ppT(p.greeting):'Zase ty! '+p.greeting);
         return p.greeting;
     }
     function quest(){
@@ -74,7 +76,8 @@ window.PPSousede=(()=>{
     }
     function offer(k){
         if(k.debt)return 8;
-        const trusted=k.solved===day()&&k.taken!==day()||!!k.helped||memory('ela').visits>=3;
+        const trust=window.PPSousedstvi?.bond('ela')||0;
+        const trusted=k.solved===day()&&k.taken!==day()||trust>=3||trust>=0&&(!!k.helped||memory('ela').visits>=3);
         return trusted?3:5;
     }
     function command(m,cmd,{hide,sheet,note}){
@@ -144,5 +147,5 @@ window.PPSousede=(()=>{
         const p=m.people.find(p=>p.name===names[0]);
         if(p&&!state.settings?.disableExploreSpeech)m.call={p,text:scene,until:performance.now()+2400};
     }
-    return {inspect,actions,closed,command,clue,alarm,arrive};
+    return {day,inspect,actions,closed,command,clue,alarm,arrive};
 })();

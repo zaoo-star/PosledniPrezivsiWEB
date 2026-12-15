@@ -2,6 +2,7 @@
 window.PPMesto=(()=>{
     'use strict';
     const {create,services,district,distance,unit}=PPMestoPlan;
+    const story=window.PPSousedstvi;
     const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
     const here=()=>state.world?.currentLocation==='bucovice'&&!state.world.traveling&&state.char?.hp>0&&!state.isSleeping;
     const modal=()=>!!(document.getElementById('modal')?.classList.contains('show')||document.getElementById('npcModalOverlay')||document.getElementById('postApoModalOverlay'));
@@ -82,12 +83,16 @@ window.PPMesto=(()=>{
         hide(m);m.mode=mode;
         const persons=mode==='lide',list=persons?m.people:m.sites;
         const repair=PPUlice.changed(m)?'<button data-cmd="obnova" class="bc-repair">Obnovit město</button>':'';
-        const rows=list.map(o=>'<button data-go="'+o.id+'"><b>'+o.name+'</b><small>'+
-            (persons?o.role+' · ':'')+district(o.cell||o)+'</small>'+
-            (persons?'<span class="bc-doing">'+(o.chat>0?'Povídá si • '+o.partner:o.doing)+'</span>':'')+'</button>').join('');
+        const rows=list.map(o=>{
+            const lead=story?.hint(o);
+            return '<button data-go="'+o.id+'">'+(persons&&story?story.portrait(o.id):'')+'<span><b>'+o.name+'</b><small>'+
+                (persons?o.role+' · ':'')+district(o.cell||o)+'</small>'+
+                (persons?'<span class="bc-doing">'+(o.chat>0?(window.PP_LANG==='en'?'Talking to ':'Povídá si • ')+o.partner:o.doing)+'</span>':'')+
+                (lead?'<small data-noi18n class="bc-lead">'+lead+'</small>':'')+'</span></button>';
+        }).join('');
         sheet(m,persons?'Lidé v ulicích':'Plán města',
             (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas>')+
-            (persons?'':PPSousede.clue(m))+repair+'<div class="bc-grid">'+(rows||'V ulicích nikdo nezůstal.')+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
+            (persons?story?.bookButton()||'':PPSousede.clue(m))+repair+'<div class="bc-grid'+(persons&&story?' bc-locals':'')+'">'+(rows||'V ulicích nikdo nezůstal.')+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
         if(!persons){
             const map=m.$('#bcMap');PPMestoArt.drawPlan(m,map);
             map.onclick=e=>{
@@ -108,13 +113,14 @@ window.PPMesto=(()=>{
         const dest=m.byId[p.dest]?.gone?null:m.byId[p.dest];
         const intro=PPSousede.inspect(m,p,answer);
         const extra=PPSousede.actions(m,p);
-        const actions=(people&&!answer?'<button data-cmd="zeptat">'+p.question+'</button>':'')+
-            extra+(service&&!PPSousede.closed(p)?'<button class="bc-primary" data-cmd="sluzba">'+primary+'</button>':'')+
-            (dest&&answer?'<button data-go="'+dest.id+'">Dojít – '+dest.name+'</button>':'')+
+        const actions=(story?.entry(p)||'')+(people&&!answer?'<button data-cmd="zeptat">'+p.question+'</button>':'')+
+            (story?.workButton(p)||'')+extra+(service&&!PPSousede.closed(p)?'<button class="bc-primary" data-cmd="sluzba">'+primary+'</button>':'')+
+            (dest&&answer?'<button data-go="'+dest.id+'">'+(window.PP_LANG==='en'&&window.ppT?'Walk to – '+ppT(dest.name):'Dojít – '+dest.name)+'</button>':'')+
             '<button data-cmd="zavrit">'+(people?'Rozloučit se':'Zpět do ulic')+'</button>';
-        sheet(m,p.name,'<div class="bc-talk">'+(people?'<canvas width="86" height="91"></canvas>':'')+
-            '<p>'+intro+'</p></div><div class="bc-options">'+actions+'</div>',people?p.role:district(p));
-        if(people){
+        const face=people?(story?.portrait(p.id)||'<canvas width="86" height="91"></canvas>'):'';
+        sheet(m,p.name,'<div class="bc-talk">'+face+
+            '<p>'+intro+'</p></div><div class="bc-options">'+actions+'</div>',people?p.role+(story?' · <span class="bc-rank" data-noi18n>'+story.label(p.id)+'</span>':''):district(p));
+        if(people&&!story){
             const g=m.panel.querySelector('canvas').getContext('2d');
             if(!PPTvorove.portrait(g,p)){
                 const img=PPLes.art.load('les-obcane');
@@ -125,6 +131,7 @@ window.PPMesto=(()=>{
     function command(m,{cmd,go:id,guest}){
         if(!here()||modal())return;
         if(id&&m.byId[id]&&!m.byId[id].gone){go(m,m.byId[id]);return;}
+        if(cmd?.startsWith('pr-'))return story?.command(m,cmd.slice(3),{sheet,meet,browse});
         if(cmd?.startsWith('kr-'))return PPSousede.command(m,cmd.slice(3),{hide,sheet,note});
         if(['hraci','pripojit','odpojit','ukaz','pozdrav'].includes(cmd))return m.square?.action(cmd,guest);
         switch(cmd){
@@ -207,7 +214,7 @@ window.PPMesto=(()=>{
         hide(m);m.reply=m.call=null;m.target=p;m.traffic=0;m.walk=true;m.end=path.at(-1)||base;
         if(!m.follow)center(m);
         m.follow=true;a.path=path;
-        note(m,p?'Cíl • '+p.name:'',p?12000:0);
+        note(m,p?(window.PP_LANG==='en'&&window.ppT?'Destination • '+ppT(p.name):'Cíl • '+p.name):'',p?12000:0);
     }
     function arrived(m){
         const p=m.target,h=m.hero;
@@ -256,7 +263,7 @@ window.PPMesto=(()=>{
         p.greeted=true;m.nextCall=now+6200;
         if(!p.to){p.wait=Math.max(p.wait,1040);p.dir=PPLes.art.facing(p,m.hero,p.dir);}
         const text=p.id==='ela'&&PPKraj.night()?'Ráno otevírám v šest.':
-            state.world.kraj?.people?.[p.id]?.offence?'Pamatuju si tě.':calls[p.id];
+            state.world.kraj?.people?.[p.id]?.offence?'Pamatuju si tě.':story?.call(p.id)||calls[p.id];
         m.call={p,text,until:now+2100};
     }
     function update(m,dt){
