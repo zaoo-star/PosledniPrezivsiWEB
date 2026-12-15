@@ -182,3 +182,49 @@ class Odmeny(unittest.TestCase):
             need(s.factions.traders===12 && s.dynamicEvents.currentEvent===null,'událost');
             need(s.baseItems[1].type==='armor' && s.baseItems[3].rarity==='legendary','kategorie');
         }""")
+
+    def test_prehlad_odmen(self):
+        self.js("""()=>{
+            const expected={
+                kill_enemies:'80 peněz · 30 XP',kill_many:'150 peněz · 60 XP',
+                explore_hexes:'50 XP',collect_money:'40 XP',collect_loot:'70 peněz',
+                craft_items:'10 dřeva · 5 kovu',cook_food:'25 XP',trade_items:'100 peněz',
+                buy_items:'30 XP',feed_companion:'20 XP · 30 peněz',heal_self:'50 peněz'
+            };
+            state.dailyQuests={lastReset:Date.now(),progress:{},completed:[],
+                quests:DAILY_QUEST_POOL.map(({id,name,desc,icon})=>({id,name,desc,icon}))};
+            for (const open of [()=>showQuestTrackerDetail('daily'),openAllQuests]) {
+                closeModal();open();
+                const rows=[...document.querySelectorAll('#modalContent [data-daily-reward]')];
+                need(new Set(rows.map(el=>el.dataset.dailyReward)).size===11 &&
+                    rows.every(el=>el.textContent===expected[el.dataset.dailyReward]),'náhledy '+rows.length);
+            }
+            closeModal();
+            addDailyProgress('fedCompanion',1);
+            const first=state.char.totalXP;
+            need(getMoney()===30 && first>=20,'odměna za krmení');
+            addDailyProgress('fedCompanion',1);
+            need(getMoney()===30 && state.char.totalXP===first,'druhá odměna za krmení');
+            const stock=state.settlement.resources;
+            const wood=stock.wood||0,metal=stock.metal||0;
+            addDailyProgress('crafted',2);
+            need(stock.wood===wood+10 && stock.metal===metal+5,'odměna za výrobu');
+        }""")
+
+    def test_krmeni_v_okne_pece(self):
+        self.js("""()=>{
+            whereTo('shelter');state.companions=[dog()];
+            // Přítel zvířat se připíše už při náboru, vyhodnotíme ho před krmením.
+            checkAchievements();closeModal();state.money=0;
+            state.resources.raw_meat=2;
+            state.dailyQuests={lastReset:Date.now(),progress:{},completed:[],
+                quests:[{id:'feed_companion',name:'Krmitel',desc:'Nakrm společníka'}]};
+            showFeedCompanionDialog('one');
+        }""")
+        food=self.page.locator('#modalContent button[onclick*="raw_meat"]')
+        food.tap()
+        reward=self.page.locator('#notificationContainer .notification').filter(has_text='Krmitel')
+        self.assertIn('XP · 30 peněz',reward.inner_text())
+        self.assertTrue(food.is_visible())
+        self.assertEqual(self.js("[getMoney(),saved().resources.raw_meat,saved().dailyQuests.completed]"),
+                         [30,1,['feed_companion']])
