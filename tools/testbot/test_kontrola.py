@@ -266,6 +266,28 @@ class Kontrola(unittest.TestCase):
         j("closeModal();state.inv=[{...ITEMS.find(i=>i.id==='radio')}];showToolOptionsByIndex(0)")
         self.assertIn('Naladit rádio'.upper(),self.modal().upper())
 
+    def check_ambush(self,lang):
+        j = self.start(lang)
+        j('state.companions=[];handleCombatEvent(1)')
+        menu = self.modal()
+        en = lang=='en'
+        self.assertIn('FIGHT!' if en else 'BOJOVAT!',menu.upper())
+        if en:
+            self.assertNotRegex(j("[...HUMOR.combatStart,...HUMOR.fleeSuccess,...HUMOR.fleeFail].join(' ')"),r'[ěščřžůťňď]')
+        self.p.locator('#modalContent button[onclick*="tryToFleeTravel"]').tap()
+        self.p.locator('.dice-box[data-result]').wait_for(state='visible',timeout=6000)
+        self.p.wait_for_timeout(200)
+        dice=self.p.locator('.dice-box').inner_text().lower()
+        self.assertIn('strategic retreat' if en else 'strategický ústup',dice)
+        self.assertGreaterEqual(dice.count('target' if en else 'cíl'),2)
+        self.assertNotIn('destination',dice)
+
+    def test_ambush_en(self):
+        self.check_ambush('en')
+
+    def test_ambush_cs(self):
+        self.check_ambush('cs')
+
     def check_artifact(self, lang):
         j = self.start(lang)
         self.p.clock.set_fixed_time(datetime.fromisoformat('2026-12-14T11:00:00+01:00'))
