@@ -385,22 +385,32 @@ window.PPSetkani = (() => {
         money_big:{name:'Peníze',amount:100,trust:50,money:true},
         unique_artifact:{name:'Prastarý artefakt',amount:1,trust:100,special:true}
     };
+    const giftNamesEn={food:'Food',water:'Water',herbs:'Herbs',metal:'Metal',money:'Cash',scrap:'Scrap',cloth:'Cloth',
+        leather:'Leather',wood:'Wood',electronics:'Electronics',chemicals:'Chemicals',glass:'Glass',unique_artifact:'Ancient Artifact'};
     function count(key) {
         const g=gifts[key];
-        if (g.special) return state.inv.filter(i=>i.id===key).length;
+        if (g.special) return state.inv.reduce((n,i)=>n+(i.id===key?(i.count??1):0),0);
         return PPVztahy.count(g.money?'money':key);
     }
     function available(id,key) {
         const g=gifts[key];
-        return g && (!g.special||id==='mysterious_woman') && count(key)>=g.amount &&
+        return g && (!g.special||(id==='mysterious_woman'&&!state.npcRelations?.[id]?.artifactGiven)) && count(key)>=g.amount &&
             PPVztahy.here(PPVztahy.find(id)) && !PPVztahy.asleep(PPVztahy.find(id)) && !state.isDead && !isInCombat() && !state.isSleeping;
     }
     function give(npc) {
         const id=npc.id, t=trustOf(id);
-        const {body,leave}=open(npc,'Dát dar');
+        const en=window.PP_LANG==='en';
+        const {body,leave}=open(npc,en?'Give gift':'Dát dar');
+        const {need,avoid,title}=PPOsudy[id];
+        const preference=en
+            ? `Favourite gift · ${giftNamesEn[need]}. Giving ${giftNamesEn[avoid].toLowerCase()} reduces affection by 3.`
+            : `Ocení hlavně ${PPVztahy.giftName(need)}. Nevhodný dar (${PPVztahy.items[avoid].toLowerCase()}) sníží sympatie o 3.`;
+        const story=en
+            ? `Gifts do not count toward the story. Hand over supplies under “<span>${txt(title)}</span>”.`
+            : `Dar se do příběhu nepočítá. Zásoby pro příběh předej v části „${txt(title)}“.`;
         body.insertAdjacentHTML('beforeend',`
-            <div class="li-hint">Ocení hlavně ${txt(PPVztahy.giftName(PPOsudy[id].need))}. Nevhodný dar (${txt(PPVztahy.items[PPOsudy[id].avoid].toLowerCase())}) sníží sympatie o 3.</div>
-            ${PPVztahy.life(id).done?'':'<div class="li-due">Dar se do příběhu nepočítá. Zásoby pro příběh předej v části „'+txt(PPOsudy[id].title)+'“.</div>'}
+            <div class="li-hint" data-noi18n>${txt(preference)}</div>
+            ${PPVztahy.life(id).done?'':'<div class="li-due">'+story+'</div>'}
             <div class="sk-columns"><span>Dar</span><span>Máš</span><span>Důvěra</span></div>
             <div id="giftOptionsContainer"></div>`);
         const container=body.querySelector('#giftOptionsContainer');
@@ -410,7 +420,8 @@ window.PPSetkani = (() => {
         for(const [key,g] of Object.entries(gifts)) {
             const canGive=available(id,key);
             if (g.special && !canGive) continue;
-            const label=g.special?g.name:g.name+(g.money?' · ':' × ')+g.amount;
+            const name=en?giftNamesEn[g.money?'money':key]:g.name;
+            const label=g.special?name:name+(g.money?' · ':' × ')+g.amount;
             const gift=PPVztahy.gift(id,key,g.trust);
             const gain=Math.max(0,Math.min(100-t,gift.bonus));
             const el=button(container,label,null,()=>{
@@ -418,7 +429,7 @@ window.PPSetkani = (() => {
                 chosen=key;
                 el.setAttribute('aria-pressed','true');
                 submit.disabled=false;
-                submit.querySelector('span').textContent='Darovat · '+label+(gift.mood<0?' · sympatie −3':'');
+                submit.querySelector('span').textContent=(en?'Give · ':'Darovat · ')+label+(gift.mood<0?(en?' · affection −3':' · sympatie −3'):'');
                 submit.classList.toggle('li-risk',gift.mood<0);
                 plate(submit);
             });
@@ -437,7 +448,7 @@ window.PPSetkani = (() => {
         const t=trustOf(id);
         ui.body.insertAdjacentHTML('beforeend',`
             <p>${PPVztahy.life(id).lastGift?.mood<0?'Tohle se mi moc nehodí. Příště se raději zeptej.':'Díky, to se bude hodit.'}</p>
-            <div class="li-note">Sympatie ${PPVztahy.sign(PPVztahy.life(id).lastGift?.mood||0)}</div>
+            <div class="li-note">${window.PP_LANG==='en'?'Affection':'Sympatie'} ${PPVztahy.sign(PPVztahy.life(id).lastGift?.mood||0)}</div>
             <div class="sk-level"><strong>${icon('trust')}Důvěra</strong><b>${t} % ${gain?'(+'+gain+')':''}</b></div>
             ${meter(t)}
             ${[50,100].filter(n=>t>=n && t-gain<n).map(n=>reward(npc,t,n)).join('')}`);
