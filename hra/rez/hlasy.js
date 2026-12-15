@@ -26,11 +26,24 @@ window.PPHlasy=(()=>{
         clear(owner);
         // Přeložit celou větu před měřením, zalomením a kreslením po řádcích.
         if(window.ppT)text=window.ppT(text);
-        const duration=combat?clamp(text.length*60,1850,2950):clamp(text.length*76,3100,4800);
-        const line=s.line={who,text,priority,at:now,until:now+duration};
+        const duration=combat?clamp(text.length*65,2350,3200):clamp(text.length*80,priority===3?4650:3300,4900);
+        const line=s.line={who,text,priority,at:now,duration,until:now+12000};
         s.next=now+12500;
-        line.timer=setTimeout(()=>{if(s.line===line)clear(owner);},duration);
-        if(combat)_cv2Kick(80);else ve2Kick(80);
+        // Hláška nesmí vypršet během načítání scény. Záložní časovač ji
+        // uklidí i v případě, že se mluvčí do výřezu vůbec nedostane.
+        line.expire=()=>{if(s.line===line)clear(owner);};
+        line.timer=setTimeout(line.expire,12000);
+        if(combat){
+            const v=s.lastFight;
+            if(v?.cv.isConnected&&v.list.some(a=>a.u===who))fight(owner,v.cv,v.G,v.list,v.floats);
+            _cv2Kick(180);
+        }else {
+            // Během načítání modelů může být další snímek opožděný. Nález se
+            // vykreslí rovnou v poslední známé poloze a při pohybu ji opraví mapa.
+            const v=s.lastView;
+            if(v?.cv.isConnected&&who===null)map(owner,v.cv,v.G,v.figures);
+            ve2Kick(500);
+        }
         return true;
     }
 
@@ -210,7 +223,7 @@ window.PPHlasy=(()=>{
         }
         const el=line.el;
         if(el.parentElement!==stage){
-            el.style.setProperty('--life',Math.max(1,line.until-performance.now())+'ms');
+            el.style.setProperty('--life',line.duration+'ms');
             stage.appendChild(el);
         }
         const w=el.offsetWidth,h=el.offsetHeight;
@@ -239,13 +252,25 @@ window.PPHlasy=(()=>{
             }
         }
         if(!best){el.style.visibility='hidden';return;}
+        if(!line.started){
+            line.started=true;
+            requestAnimationFrame(()=>{
+                if(scenes.get(owner)?.line!==line)return;
+                clearTimeout(line.timer);
+                line.until=performance.now()+line.duration;
+                line.timer=setTimeout(line.expire,line.duration);
+            });
+        }
         el.style.visibility='visible';
         el.classList.toggle('under',best.below);
         el.style.transform='translate3d('+best.left+'px,'+best.y+'px,0)';
         el.style.setProperty('--tip',clamp(Math.round(x-best.left),12,w-12)+'px');
     }
     function map(E,cv,G,figures){
-        const line=scenes.get(E)?.line;
+        const s=scenes.get(E);
+        if(!s)return;
+        s.lastView={cv,G,figures};
+        const line=s.line;
         if(!line)return;
         if(quiet()||E.inCombat||performance.now()>=line.until)return clear(E);
         const others=[];
@@ -259,7 +284,10 @@ window.PPHlasy=(()=>{
         if(speaker)show(E,cv,line,...speaker,others);else clear(E);
     }
     function fight(cs,cv,G,list,floats){
-        const line=scenes.get(cs)?.line;
+        if(!scenes.has(cs))scenes.set(cs,{next:0});
+        const s=scenes.get(cs);
+        s.lastFight={cv,G,list,floats};
+        const line=s.line;
         if(!line)return;
         if(!line.who.alive||state.settings?.disableCombatNotifs||performance.now()>=line.until)return clear(cs);
         const others=[];

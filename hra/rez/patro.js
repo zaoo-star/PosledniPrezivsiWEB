@@ -9,15 +9,18 @@ window.PPPatro=(()=>{
         if(T.here(x)!==n)return;
         const key='h'+n+'p'+level,secret='tunel'+n;
         let cell=20,walk=[],start=0,frame=0,dir=4,action,here;
-        const down=level<0;
+        const down=level<0,tr=PPSvet.T;
+        const safe=tr('Trezor','Safe'),token='vault'+n;
+        const hasKey=()=>!!r.keys?.[token];
+        const dog=window.PPParta?.dog();
         const wall=down?new Set([2,7,12,17]):new Set([6,7,8,18]);
-        const goods=new Map(down?[[0,0],[16,1],[4,4]]:[[0,2],[9,3],[21,4]]);
+        const goods=new Map(down?[[0,0],[16,1],[4,4],[14,2]]:[[0,2],[9,3],[21,4]]);
         const hidden=q=>down&&!r.opened[secret]&&q%5>2;
         const blocked=q=>wall.has(q)&&!(q===12&&r.opened[secret]&&down)||hidden(q);
         const point=i=>({x:200+39*(i%5-Math.floor(i/5)),y:79+20*(i%5+Math.floor(i/5))});
         const neighbors=i=>[i-5,i+5,...(i%5===0?[]:[i-1]),...(i%5===4?[]:[i+1])].filter(q=>q>=0&&q<25&&!blocked(q));
         const title=down?'Sklep':'Horní patro';
-        const box=T.panel(x,title,'Klepni na podlahu nebo na předmět.',[['Zpět do přízemí',back,null,false,'','back']],{view:'room',sub:'DŮM '+(n+1)+' · '+(down?'−1':'+1')});
+        const box=T.panel(x,title,down&&dog&&!r.opened[secret]?tr('Pes škrábe na prostřední kámen.','The dog is scratching at the middle stone.'):'Klepni na podlahu nebo na předmět.',[['Zpět do přízemí',back,null,false,'','back']],{view:'room',sub:'DŮM '+(n+1)+' · '+(down?'−1':'+1')});
         if(!box)return;
         box.classList.add('kr-room');
         const cv=document.createElement('canvas'),g=cv.getContext('2d');
@@ -88,7 +91,7 @@ window.PPPatro=(()=>{
             if(!cv.isConnected||E!==window._explore3D)return;
             let a=point(cell),k=0;
             if(walk.length){
-                k=Math.min(1,(t-start)/(reduced.matches?1:245));
+                k=reduced.matches?1:Math.max(0,Math.min(1,(t-start)/245));
                 const b=point(walk[0]);dir=PPLes.art.facing(a,b,dir);
                 a={x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k};
                 if(k>=1){PPObloha.sound('step',(a.x-200)/350,.17);cell=walk.shift();start=t;k=0;if(!walk.length)arrive();}
@@ -166,7 +169,8 @@ window.PPPatro=(()=>{
                     metal(x,y,i,opened);
                     if(!opened){
                         g.fillStyle='#ffe391';g.textAlign='center';g.font='600 13px "PA Oswald"';
-                        g.strokeStyle='#150e08';g.lineWidth=3;g.strokeText(shelves[i],x,y-h-15);g.fillText(shelves[i],x,y-h-15);g.lineWidth=1;
+                        const label=down&&q===14?safe:tr(shelves[i],['Fridge','Bin','Wardrobe','Drawer','Trunk'][i]);
+                        g.strokeStyle='#150e08';g.lineWidth=3;g.strokeText(label,x,y-h-15);g.fillText(label,x,y-h-15);g.lineWidth=1;
                     }
                 }
             }
@@ -188,9 +192,27 @@ window.PPPatro=(()=>{
                 note.textContent='Za uvolněnou cihlou je dutina.';btn.textContent='Odkrýt průchod';
                 action=()=>{r.opened[secret]=Date.now();saveGame(true);btn.disabled=true;note.textContent='Vzadu je další místnost. Projdi otvorem.';draw(performance.now());};
             }else if(goods.has(here)){
-                const what=shelves[goods.get(here)];
-                note.textContent=what;btn.textContent='Prohledat';
-                action=()=>{btn.disabled=true;note.textContent=T.search(x,key+'_'+here,what);add3DLog(note.textContent);saveGame(true);draw(performance.now());};
+                const locked=down&&here===14;
+                if(locked&&!hasKey()){
+                    note.textContent=tr('Zamčeno. Na štítku stojí „zásuvka v patře“.','Locked. The tag reads “upstairs drawer”.');
+                    btn.textContent=tr('Chybí klíč','Key needed');btn.disabled=true;action=null;return;
+                }
+                const what=locked?safe:shelves[goods.get(here)];
+                note.textContent=window.ppT?ppT(what):what;btn.textContent=tr('Prohledat','Search');
+                action=()=>{
+                    if(btn.disabled)return;
+                    btn.disabled=true;
+                    const wasOpen=!!r.opened[key+'_'+here]&&Date.now()-r.opened[key+'_'+here]<PPKraj.day;
+                    let result=T.search(x,key+'_'+here,locked?'Kufr':what);
+                    if(window.ppT)result=ppT(result);
+                    if(locked&&!wasOpen)result=safe+' • '+result.split(' • ').at(-1);
+                    if(!down&&here===9&&!hasKey()){
+                        (r.keys??={})[token]=true;
+                        result=tr('Klíč k trezoru ve sklepě • ','Key to the cellar safe • ')+result;
+                        window.PPParta?.remember('key');
+                    }
+                    note.textContent=result;add3DLog(result);saveGame(true);draw(performance.now());
+                };
             }else if(here===20){
                 note.textContent='Schody do přízemí';btn.textContent='Po schodech';action=back;
             }else{

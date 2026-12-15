@@ -49,7 +49,7 @@ window.PPUlice=(()=>{
         }
         m.fireTiles=new Map();
         for(const p of m.objects)if(m.damage.fires[key(p)]>Date.now())m.fireTiles.set(p,m.damage.fires[key(p)]);
-        if(changed(m))rebuild(m);
+        if(PPSvet.flood(m)||changed(m))rebuild(m);
     }
     function cancel(m){
         m.shot=m.options=null;

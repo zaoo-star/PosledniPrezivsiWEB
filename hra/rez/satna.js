@@ -6,6 +6,13 @@ window.PPSatna=(()=>{
     const tint=paint.getContext('2d');
     let previous='',gear=null;
     const key=x=>x?.id||'';
+    // Mapy se přepočítají jen při přechodu mezi stupni opotřebení.
+    const wearOf=e=>{
+        const item=e.powerArmor?.id?e.powerArmor:e.armor;
+        if(!item?.id||!(item.maxDurability>0)||!Number.isFinite(item.durability))return 0;
+        const r=item.durability/item.maxDurability;
+        return r<.2?1:r<.45?.66:r<.7?.33:0;
+    };
     const palettes=[
         [/medic|surgeon|winter/,'#efe7dc'],[/stealth|stalker|assassin|night|shadow|biker/,'#101324'],
         [/rad_|hazmat|hard_hat|engineer|work_/,'#ab781b'],[/berserk|raider|flame|spiked|phoenix/,'#b52e16'],
@@ -36,11 +43,11 @@ window.PPSatna=(()=>{
         const body=power||key(e.armor),helm=power||key(e.helmet);
         const glove=power||key(e.gloves),boot=power||key(e.boots);
         if(!body&&!helm&&!glove&&!boot)return defaults;
-        const signature=[role,power,body,helm,glove,boot].join('|');
+        const wear=wearOf(e),signature=[role,power,body,helm,glove,boot,wear].join('|');
         const last=companions.get(e);
         if(last?.signature===signature)return last;
         const {cut,head}=shape(g,power,body,helm);
-        const kit={...defaults,signature,body,mesh:body?cut+'-'+g:defaults.mesh,
+        const kit={...defaults,signature,wear,body,mesh:body?cut+'-'+g:defaults.mesh,
             head:helm?head:defaults.head,helm:helm||defaults.helm,
             glove:glove||defaults.glove,boot:boot||defaults.boot};
         companions.set(e,kit);
@@ -50,11 +57,11 @@ window.PPSatna=(()=>{
         const e=state.equipped||{},g=state.char.gender==='female'?'z':'m';
         const power=key(e.powerArmor),body=power||key(e.armor),helm=power||key(e.helmet);
         const glove=power||key(e.gloves),boot=power||key(e.boots),item=key(e.weapon);
-        const signature=[g,power,body,helm,glove,boot,item].join('|');
+        const wear=wearOf(e),signature=[g,power,body,helm,glove,boot,item,wear].join('|');
         if(signature===previous)return gear;
         previous=signature;frames.clear();
         const {cut,head}=shape(g,power,body,helm);
-        gear={signature,g,body,helm,glove,boot,head,cut,item,icon:null,prop:item?profile(item):null};
+        gear={signature,wear,g,body,helm,glove,boot,head,cut,item,icon:null,prop:item?profile(item):null};
         if(item){
             // Po založení postavy může být v ikoně jen znak. Použij stejné přiřazení jako v inventáři.
             const catalog=typeof ITEM_CUSTOM_ICONS==='undefined'?'':ITEM_CUSTOM_ICONS[item];
@@ -188,6 +195,11 @@ window.PPSatna=(()=>{
             tint.drawImage(image,sx*W,sy*H,W,H,0,0,W,H);
             tint.globalCompositeOperation='source-atop';tint.globalAlpha=alpha;
             tint.fillStyle=color(id);tint.fillRect(0,0,W,H);
+            if(image===images[0]&&kit.wear){
+                tint.fillStyle='#563a25';tint.globalAlpha=kit.wear*.36;tint.fillRect(0,0,W,H);
+                tint.fillStyle='#e3b878';tint.globalAlpha=kit.wear*.50;
+                for(let i=0;i<53;i++)tint.fillRect(28+(i*83)%55,40+(i*i*7)%46,i%3+1,1);
+            }
             tint.globalAlpha=1;tint.globalCompositeOperation='source-over';
             g.drawImage(paint,x,y);
         }
@@ -205,6 +217,8 @@ window.PPSatna=(()=>{
     }
     function draw(g,x,y,h,d,f,load){
         if(!window.PPKroky||!state.char)return false;
+        d=((Math.round(d)||0)%8+8)%8;
+        if(!Number.isInteger(f)||f<0||f>=23)f=0;
         const kit=outfit(),index=d*23+f;
         let cv=frames.get(index);
         if(!cv){

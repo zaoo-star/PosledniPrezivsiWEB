@@ -75,7 +75,7 @@ window.PPKraj=(()=>{
         if(caravan().id!==id||state.world.currentLocation!==id||state.world.traveling)return 'Karavana už odjela.';
         const k=get();
         if(k.traded===caravan().until)return 'Obchodník už další benzín nemá.';
-        if(!pay({scrap:4-discount}))return 'Chybí šrot.';
+        if(!pay({scrap:PPSvet.price()-discount}))return 'Chybí šrot.';
         k.traded=caravan().until;addResource('fuel',1,true);saveGame(true);
         return 'Získáváš litr benzínu.';
     }
@@ -85,7 +85,7 @@ window.PPKraj=(()=>{
         const known=state.world.visitedLocations?.includes(c.next);
         return '<div class="kr-trade"><strong>Karavana</strong> · '+(known?'Další zastávka je '+_cv2Esc(find(c.next).name):'Brzy vyrazí dál')+
             '<button type="button" onclick="this.parentNode.textContent=PPKraj.exchange(state.world.currentLocation)" '+
-            (get().traded===c.until?'disabled>Vyprodáno':' >Vyměnit 4 šroty za 1 benzín')+'</button></div>';
+            (get().traded===c.until?'disabled>Vyprodáno':' >'+PPSvet.offer())+'</button></div>';
     }
     function neighbors(id,dir){
         const a=find(id),result=new Map();
@@ -130,7 +130,7 @@ window.PPKraj=(()=>{
         const k=get(),r=place(E.locationId),now=Date.now();
         const {id,houses,dist,objects,passages,damage,solid}=map;
         const x={map,r,E,seen:unpack(r.seen),visible:new Set(),tracks:[],last:null,story:[],mode:'walk',lamp:true};
-        records.set(E,x);
+        records.set(E,x);PPSvet.lamp(x);
         if(!restored&&r.damage&&r.revision===E.les.revision){
             map.reapply({les:{damage:r.damage}});
         }
@@ -182,7 +182,7 @@ window.PPKraj=(()=>{
             }
             if(away>0&&r.visit&&Object.keys(damage.objects).length)x.story.push('Škody z minulé výpravy jsou pořád vidět.');
             r.visit=now;
-            x.event=E.les.event=makeEvent(x,event);
+            x.event=E.les.event=PPSvet.meet(x)||makeEvent(x,event);
         }else {
             x.event=E.les.event;
             if(x.event){delete x.event.move;delete x.event.next;delete x.event.since;}
@@ -227,6 +227,7 @@ window.PPKraj=(()=>{
     }
     function foot(E,p,q){
         const x=records.get(E);if(!x)return;
+        PPSvet.step(x,q);
         const run=x.mode==='run';
         if(run){state.status.energy=Math.max(0,state.status.energy-.36);PPLes.sound(E,q);}
         x.tracks.push({from:p,cell:q,at:performance.now()});
@@ -277,6 +278,7 @@ window.PPKraj=(()=>{
         if(!e||!isHuman(e)||e.isBoss||!foes.some(a=>a!==u&&a.alive)&&u.hp>u.maxHp*.1)return false;
         u.left=foes.some(a=>a!==u&&a.alive)?'flee':'yield';
         e.left=u.left;u.alive=false;u.actionsLeft=0;
+        if(u.left==='yield')window.PPParta?.remember('peace');
         cs.log.push(u.name+(u.left==='yield'?' se vzdává.':' utíká z boje.'));
         return true;
     }

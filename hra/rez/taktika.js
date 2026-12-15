@@ -12,14 +12,34 @@ window.PPTactics = (() => {
         if(n<2)return false;
         return !!cs.terrain?.[p.y+Math.round(dy/n)]?.[p.x+Math.round(dx/n)]?.blocked;
     }
+    const T=(cs,en)=>window.PP_LANG==='en'?en:cs;
+    // Jen běžní lidé se záznamem na mapě. Žádné duely, bossové ani nájezdy.
+    function parley(cs,u,foe){
+        const trip=cs?.les?.trip;
+        if(!trip||cs.combatType!=='explore3d'||!enabled(cs)||!u?.isPlayer||!foe?.alive||
+            foe.hp<=0||foe.left||foe.confused||foe.team!=='enemy'||cs._openingStrike)return;
+        const enemies=cs.units.filter(q=>q.team==='enemy'),index=enemies.indexOf(foe);
+        const e=trip.enemies?.[trip.group?.[index]];
+        if(!e||e.left||e.isBoss||!PPKraj.isHuman(e))return;
+        const morale=Math.max(0,Math.ceil(foe.hp*100/foe.maxHp)-enemies.filter(q=>!q.alive).length*15-(foe.trailWeak?10:0));
+        return {e,morale,cost:morale<=35?0:morale<=65?2:4};
+    }
+    function high(cs,a,b){
+        const pit=q=>cs.terrain?.[q.y]?.[q.x]?.type==='crater';
+        return cs.les&&!pit(a)&&pit(b)&&PPLes.dist(a,b)>1;
+    }
     function status(foe) {
         return [foe.trailMark>0?'Značka ×'+foe.trailMark:'',foe.trailWeak?'Oslabení':''].filter(Boolean).join(' · ');
     }
     function boost(cs,source,target,raw,mode) {
         if(source.team!=='player' ||target.team!=='enemy'|| raw<=0)return raw;
         let mult=1;
+        if(enabled(cs)&&high(cs,source,target)){
+            mult+=.1;
+            cs.log.push(T('Výhoda převýšení +10 %.','Higher ground +10%.'));
+        }
         if(mode==='power'){
-            mult=1.75;
+            mult+=.75;
             cs.log.push(source.name+' • Silný úder (+75 % před obranou).');
         } else if(mode==='weak'){
             target.trailWeak=true;
@@ -39,6 +59,11 @@ window.PPTactics = (() => {
     function reduce(cs,source,target,hit) {
         if(source.team!=='enemy'||target.team!=='player'||hit<=0)return hit;
         let amount=hit;
+        if(enabled(cs)&&cs.pairShield){
+            cs.pairShield=false;
+            amount=Math.max(1,Math.floor(amount*.5));
+            cs.log.push(T('Souhra zachytila polovinu zásahu.','Teamwork absorbed half the hit.'));
+        }
         if(source.trailWeak){
             source.trailWeak=false;
             amount=Math.max(1,Math.floor(amount*.5));
@@ -117,6 +142,23 @@ window.PPTactics = (() => {
                 root.remove();
                 if(window.combatState!==cs||cs.selectedUnit!==u||!cv2CanAct(cs)||!foe.alive||u.actionsLeft<cost||!cs.units.includes(foe))return;
                 if(mode==='show')return selectAction('move');
+                if(mode==='parley'){
+                    const p=parley(cs,u,foe);
+                    if(!p||p.cost!==offer.cost||p.cost&&!PPKraj.pay({scrap:p.cost}))return;
+                    foe.left=p.e.left='yield';foe.alive=false;foe.actionsLeft=0;
+                    cs.log.push(foe.name+T(' přijímá dohodu a odchází.',' accepts the deal and leaves.'));
+                    PPParta.remember('peace');
+                    cs.selectedAction=null;cs.validTargets=[];cs.validMoves=[];
+                    if(!checkCombatEnd())useAction(u,1);
+                    return;
+                }
+                if(mode==='pair'){
+                    if(!u.isPlayer||cs.pairUsed||!PPParta.partner(cs))return;
+                    cs.pairUsed=cs.pairShield=true;
+                    cs.log.push(T('Souhra • další zásah družiny −50 %.','Teamwork • next hit against the party −50%.'));
+                    cs.selectedAction=null;cs.validTargets=[];cs.validMoves=[];
+                    return useAction(u,1);
+                }
                 if(mode==='mark'){
                     if(foe.trailMark>0)return;
                     foe.trailMark=2;
@@ -131,10 +173,17 @@ window.PPTactics = (() => {
             };
             root.querySelector('.tr-options').append(b);
         }
+        const offer=parley(cs,u,foe);
+        if(offer)add('parley',offer.cost?T('Dohodnout odchod','Negotiate withdrawal'):T('Přijmout kapitulaci','Accept surrender'),
+            T('Morálka ','Morale ')+offer.morale+' % · '+offer.cost+T('× šrot. Cíl odejde bez kořisti.',' scrap. The target leaves without dropping loot.'),
+            1,'handshake',offer.cost>0&&!PPKraj.can({scrap:offer.cost}));
+        if(u.isPlayer&&PPParta.partner(cs)&&!cs.pairUsed)
+            add('pair',T('Souhra','Teamwork'),T('Další zásah proti družině −50 %. Jednou za boj.','Halve the next hit against your party. Once per fight.'),1,'checked-shield',false);
+        if(high(cs,u,foe))root.querySelector('.tr-note').append(T(' Převýšení +10 %.',' Higher ground +10%.'));
         add('power','Silný úder','Síla zásahu +75 % před odečtením obrany.',2,'biceps',!inRange);
         add('weak','Vyvedení z rovnováhy','Zasáhni a oslab příští běžný zásah cíle o 50 %.',2,'lightning-arc',!inRange||foe.trailWeak);
         add('mark','Označit pro družinu','Dva další zásahy proti cíli mají +35 % před obranou. Funguje i z dálky.',1,'eye-target',foe.trailMark>0);
         add('show','Ukázat pohyb','Zobraz cesty a kryt. Každý krok stojí jednu akci.',0,'compass',false);
     }
-    return {enabled,open,draw,boost,damageAI,reduce,covered,status};
+    return {enabled,open,parley,draw,boost,damageAI,reduce,covered,status};
 })();

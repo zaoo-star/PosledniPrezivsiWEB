@@ -63,7 +63,7 @@ window.PPSousede=(()=>{
         if((p.id==='jan'||p.id==='deska')&&k.debt)list.push(['nahrada','Nahradit škodu · '+k.debt+' mincí']);
         if(['ela','trh'].includes(p.id)&&!closed(p))list.push(['smlouvat','Smlouvat o benzínu']);
         if(['trh','dilna'].includes(p.id)&&k.stolen!==day())list.push(['vzit','Vzít součástku bez placení']);
-        if(K.caravan().id==='bucovice'&&['zapad','ela'].includes(p.id))list.push(['karavana','Karavana · 4 šroty za benzín']);
+        if(K.caravan().id==='bucovice'&&['zapad','ela'].includes(p.id))list.push(['karavana',PPSvet.T('Karavana · ','Caravan · ')+PPSvet.offer()]);
         if(p.id==='trh'&&K.night())list.push(['rano','Trh otevře v 6.00']);
         return list.map(([id,text])=>'<button data-cmd="kr-'+id+'" '+(id==='rano'?'disabled':'')+'>'+text+'</button>').join('');
     }

@@ -90,6 +90,7 @@ window.PPTela=(()=>{
     in vec3 fabricLight;
     in vec4 surface;
     uniform sampler2D skinMap;
+    uniform float wear;
     uniform vec3 lids;
     uniform float finish;
     uniform vec4 tint;
@@ -165,6 +166,12 @@ window.PPTela=(()=>{
             ink*=mix(vec3(1.),.43+1.6*tint.rgb,tint.a);
             base=mix(base,ink*fabricLight*(.948+.067*smoothstep(-.25,.84,surface.z))+.045*pow(max(0.,dot(surface.xyz,vec3(-.39,-.61,.68))),14.),smoothstep(.35,.91,source.a));
         }
+        if(wear>0.){
+            float grime=smoothstep(.15,.87,grain+.24*sin(pos.z*29.+pos.x*17.));
+            base=mix(base,base*vec3(.69,.48,.36)+vec3(.084,.051,.02),wear*(.35+.63*grime));
+            float nick=abs(fract(pos.x*39.+pos.z*93.)-.5);
+            base+=wear*vec3(.24,.18,.11)*smoothstep(.42,.49,nick)*smoothstep(.80,.98,grain);
+        }
         pixel=vec4(base,1.);
     }`;
     function init(){
@@ -200,7 +207,7 @@ window.PPTela=(()=>{
         gl.useProgram(prog);program=prog;
         gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
         uniform={};blank=bindSurface(null);surfaces.clear();swatch=null;
-        for(const k of ['bone','view','tint','studio','lens','lids','finish'])uniform[k]=gl.getUniformLocation(program,k);
+        for(const k of ['bone','view','tint','studio','lens','lids','finish','wear'])uniform[k]=gl.getUniformLocation(program,k);
         return true;
     }
     const surfaces=new Map();
@@ -434,9 +441,10 @@ window.PPTela=(()=>{
             out[b+12]=saved[h]/4096;out[b+13]=saved[h+1]/4096;out[b+14]=saved[h+2]/4096;out[b+15]=1;
         }
     }
-    function part(m,color,alpha){
+    function part(m,color,alpha,wear=0){
         const tint=color?parseInt(color.slice(1),16):0;
-        if(soft)return soft.part(m,tint,color?alpha:0);
+        if(soft)return soft.part(m,wear?0x67452b:tint,wear?(.19+.26*wear):color?alpha:0);
+        gl.uniform1f(uniform.wear,wear);
         gl.bindTexture(gl.TEXTURE_2D,m.texture||blank);
         gl.uniform1f(uniform.finish,m.finish||0);
         gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
@@ -613,7 +621,7 @@ window.PPTela=(()=>{
                 matrices(body,anim.pair,s.parts[0],blend);
                 s.animating=false;s.flat=null;
                 if(equipped)poseProp(kit,s,body,step,now,reset);
-                part(body,kit?.body?PPSatna.color(kit.body):model.color||kit?.color,kit?.role ? .35 : kit?.body ? .19 : .25);
+                part(body,kit?.body?PPSatna.color(kit.body):model.color||kit?.color,kit?.role ? .35 : kit?.body ? .19 : .25,kit?.wear);
                 const focus=studio&&kit&&!soft&&step.large&&!reduced.matches;
                 if(focus){
                     const blink=(now+1537*s.seed)%5210;

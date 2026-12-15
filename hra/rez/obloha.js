@@ -32,7 +32,10 @@ window.PPObloha=(()=>{
             e.move.noted=true;
             const d=map.dist(e.cell,h);if(d>11)continue;
             if(d<=6&&t>(x.heard||0)){
-                sound('step',(e.cell.x-h.x)/5,.24/(1+d*.38));x.heard=t+490;
+                const hidden=!map.clear(h,e.cell);
+                sound('step',clamp((map.pos(e.cell).x-map.pos(h).x)/300,-1,1),(hidden?.115:.24)/(1+d*.38));
+                if(hidden)window.PPParta?.warn(x,e);
+                x.heard=t+490;
             }
             if(!/drone|bat|bird|crow/.test(e.enemyId))
                 x.tracks.push({from:e.move.from,cell:e.cell,at:t,other:true,animal:!K.isHuman(e)});
@@ -91,7 +94,8 @@ window.PPObloha=(()=>{
         const {top,left,w,h,z}=G;
         g.save();
         if(snow){g.fillStyle='#cedbec28';g.fillRect(left,top,w/z,h/z);}
-        const now=low()?0:t;
+        const cheap=low(),now=cheap?0:t;
+        const hp=x&&!cheap?x.map.pos(x.E.ve2.hero):null;
         for(let i=Math.floor(left/216);i<=(left+w/z+60)/216;i++)for(let j=Math.floor(top/198);j<=(top+h/z+48)/198;j++){
             const n=Math.sin(47*i+31*j),px=i*216+80+n*70,py=j*198+92+n*41;
             if(n<-.42||x&&x.map.inner({x:Math.round(px/64),y:Math.round(py/30)}))continue;
@@ -102,7 +106,23 @@ window.PPObloha=(()=>{
             }
             g.closePath();g.fill();g.strokeStyle=snow?'#fcfff237':'#bdd0d049';g.lineWidth=1;g.stroke();
             if(wet&&!snow){
-                g.save();g.clip();g.fillStyle='#acbdca37';
+                g.save();g.clip();
+                if(!cheap){
+                    const sky=g.createLinearGradient(0,py-12,0,py+13);
+                    sky.addColorStop(0,'#1e2d2ec0');sky.addColorStop(1,K.night()?'#40567062':'#accad967');
+                    g.fillStyle=sky;g.fillRect(px-72,py-20,144,42);
+                    // Stín v odrazu sleduje hráče. Voda odráží jen vnitřek louže.
+                    if(hp&&Math.abs(hp.x-px)<75&&py>=hp.y-11&&py<hp.y+72){
+                        g.fillStyle='#152022aa';
+                        for(let y=-13;y<14;y+=2){
+                            const d=y+py-hp.y;
+                            if(d<0||d>68)continue;
+                            const w=d>54?6:d>24?12:8;
+                            g.fillRect(hp.x-w+2.3*Math.sin(y*.75+t*.004),py+y,2*w,2);
+                        }
+                    }
+                }
+                g.fillStyle='#acbdca37';
                 for(let l=0;l<9;l++)g.fillRect(px-35+l*5,py-6+Math.sin(l*8+now*.002)*7,18,1.3);
                 const k=(now*.001+n+1)%1;
                 g.strokeStyle='rgba(185,212,224,'+(.57*(1-k))+')';
@@ -128,6 +148,15 @@ window.PPObloha=(()=>{
         const {left,top,w,h,z}=G,W=w/z,H=h/z;
         const dark=K.night()||zone==='dul'||zone==='laborator',time=low()?0:t/1000;
         g.save();
+        if(!low()&&state.weather.current==='fog'&&!['dul','laborator'].includes(zone)){
+            for(let i=0;i<4;i++){
+                const fx=left+((i*W*.39+time*(4+i))%(W*2))-W*.5,fy=top+H*(.15+.23*i)+16*Math.sin(time*.24+i);
+                g.save();g.translate(fx,fy);g.scale(1,.32);
+                const mist=g.createRadialGradient(0,0,4,0,0,W*.78);
+                mist.addColorStop(0,'#c7d7c440');mist.addColorStop(1,'#c7d7c400');
+                g.fillStyle=mist;g.fillRect(-W,-W,W*2,W*2);g.restore();
+            }
+        }
         if(dark&&x){
             const grad=g.createRadialGradient(p.x,p.y-25,35,p.x,p.y-25,310);
             grad.addColorStop(0,'#03081b0d');grad.addColorStop(1,'#02061966');

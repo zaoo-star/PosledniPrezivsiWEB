@@ -1,7 +1,10 @@
 // Zobrazení ze snímku osady. Poloha při procházce je místní, čas výstavby a inventář řídí hra.
 window.PPProchazka=options=>{
     'use strict';
-    const {host,tr,pic,show,dialog}=options;
+    const {host,tr,pic,show,dialog,resident}=options;
+    const slotNo=o=>(o.j+3)*7+o.i+3;
+    const layout=()=>Object.fromEntries(Array.from(plots,([k,o])=>[k,slotNo(o)]));
+    let design='';
     const el=id=>document.getElementById(id);
     const canvas=el('street'),g=canvas.getContext('2d',{alpha:false}),project=el('project');
     const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),dist=(x,y)=>Math.hypot(x,2*y);
@@ -155,28 +158,33 @@ window.PPProchazka=options=>{
         }
     }
     function update(){
-        const old=Array.from(plots.keys()).join(',');
+        const old=design;
         const ids=new Set([...host.built,...host.queue].filter(k=>defs.has(k)));
         wip.clear();
         for(const b of host.works||[])if(ids.has(b.id)&&!host.built.includes(b.id))wip.set(b.id,b);
-        for(const id of plots.keys())if(!ids.has(id))plots.delete(id);
+        plots.clear();
+        for(const id of ids){
+            const slot=lots.find(q=>slotNo(q)===host.layout?.[id]);
+            if(slot&&![...plots.values()].some(p=>p.slot===slot))plots.set(id,{...slot,slot,id,w:width[id]||239});
+        }
         const taken=new Set(Array.from(plots.values(),a=>a.slot));
         for(const id of ids){
             if(plots.has(id))continue;
             const slot=lots.find(q=>!taken.has(q));taken.add(slot);
             plots.set(id,{...slot,slot,id,w:width[id]||239});
         }
-        const sig=JSON.stringify(host.people);
+        design=JSON.stringify([layout(),host.styles]);
+        const sig=JSON.stringify([host.people,host.residents?.map(p=>p.ref)]);
         if(peopleKey!==sig){
             peopleKey=sig;crowd.length=0;
             host.people.forEach((role,i)=>{
-                const job=workList()[i],lot=job?plots.get(job.id):lots[(i+1)%Math.max(1,plots.size)];
+                const job=workList()[i],lot=job?plots.get(job.id):plots.get(host.residents?.[i]?.job)||lots[(i+1)%Math.max(1,plots.size)];
                 const name=names[role]||'tulak';
                 crowd.push({x:lot.x+(job?-lot.w*.24:i%2?122:-109),y:lot.y+(job?lot.w*.19+27:111+(i%4)*16),name,
                     dir:i%2?6:2,steps:0,path:[],wait:1+i*.7,index:i});
             });
         }
-        if(old!==Array.from(plots.keys()).join(',')||!free[0]){
+        if(old!==design||!free[0]){
             dress();roads();stale=true;
             for(const a of [hero,...crowd]){a.path=[];settle(a)}
         }else crowd.forEach(settle);
@@ -211,7 +219,10 @@ window.PPProchazka=options=>{
         }
         active=on;resize();wake();
     }
-    function refresh(n,w){night=n;weather=w;wake()}
+    function refresh(n,w){
+        if(night!==n)for(const a of crowd){a.path=[];a.wait=.25+a.index*.13;}
+        night=n;weather=w;wake();
+    }
     function wake(){
         if(!active||document.hidden||frame||dialog.open)return;
         frame=requestAnimationFrame(tick);
@@ -249,7 +260,7 @@ window.PPProchazka=options=>{
         c.lineCap=c.lineJoin='round';
         function lane(x,y,ax,ay){
             c.beginPath();c.moveTo(x,y);
-            const n=Math.ceil(Math.hypot(ax-x,ay-y)/69);
+            const n=Math.max(1,Math.ceil(Math.hypot(ax-x,ay-y)/69));
             for(let i=1;i<=n;i++){
                 const f=i/n;
                 c.lineTo(x+(ax-x)*f+(random()-.5)*13,y+(ay-y)*f+(random()-.5)*9);
@@ -271,6 +282,20 @@ window.PPProchazka=options=>{
         for(let j=-4;j<=3;j++){
             lane(-1470,j*dy+144,1470,j*dy+144);
             lane(j*dx+dx*.5,-1120,j*dx+dx*.5,1120);
+        }
+        for(const q of lots){
+            const kind=host.styles?.[slotNo(q)];
+            if(kind==='path'||kind==='both')lane(q.x,q.y+15,q.x,q.j*dy+144);
+            if(kind==='flowers'||kind==='both')for(const side of [-1,1]){
+                const x=q.x+92*side,y=q.y+83;
+                PPPatina.shade(c,x,y,43,17,'#171508ce');
+                for(let k=0;k<95;k++){
+                    const u=x+(random()-.5)*68,v=y+random()*11;
+                    c.fillStyle=k%2?'#555430':'#3e452b';c.fillRect(u,v-12,3,14);
+                    c.fillStyle=['#a36133','#c6a06a','#e4c484','#993e28'][k%4];
+                    c.beginPath();c.arc(u,v-10-random()*7,2.4,0,Math.PI*2);c.fill();
+                }
+            }
         }
         for(const q of plots.values()){
             c.save();c.translate(q.x,q.y);
@@ -429,6 +454,11 @@ window.PPProchazka=options=>{
                 g.drawImage(sheet,key*128,Math.min(d,8-d)*128,128,128,-52,-77,104,104);
             }
         }
+        if(a.carry){
+            g.fillStyle='#452e1a';g.fillRect(-18,-35,36,13);
+            g.fillStyle='#af7d47';g.fillRect(-18,-34,36,4);g.fillRect(-18,-28,36,4);
+            g.fillStyle='#352a1a';g.fillRect(-10,-35,3,13);g.fillRect(8,-35,3,13);
+        }
         g.restore();
     }
     function tick(now){
@@ -454,18 +484,31 @@ window.PPProchazka=options=>{
         g.drawImage(floor,-W-400,-H-450,(W+400)*2,(H+450)*2);
         if(!host.eco)window.PPPodlozi?.light(g,{left:l,top:b,w:widthPx,h:heightPx,z},'osada',night?22:16,!!weather);
         const list=[],sites=Array.from(plots.values());
+        const team=workList();
+        const first=team.length?host.residents?.findIndex((p,i)=>i<crowd.length&&p.builder&&!p.break):-1;
         for(const a of crowd){
             if(!quiet){
-                const job=workList()[a.index];
+                const info=host.residents?.[a.index],job=info?.break?null:team[first>0?(a.index===first?0:a.index===0?first:a.index):a.index];
                 a.job=false;
                 if(job){
                     const site=plots.get(job.id),x=site.x-site.w*.24,y=site.y+site.w*.19+27;
-                    if(!a.path.length&&dist(x-a.x,y-a.y)>27)route(a,x,y);
-                    if(!a.path.length){a.dir=3;a.job=true}
+                    const store=plots.get('storage')||plots.get('workshop');
+                    if(!a.path.length&&a.fetch){
+                        a.fetch=false;a.carry=true;route(a,x,y);
+                    }else if(!a.path.length&&dist(x-a.x,y-a.y)>32)route(a,x,y);
+                    if(!a.path.length){
+                        a.dir=3;a.job=true;a.carry=false;
+                        if((a.wait-=dt)<=0){
+                            a.wait=7;route(a,store&&store!==site?store.x:site.x+130,store&&store!==site?store.y+105:site.y+119);a.fetch=true;
+                        }
+                    }
                 }else if(!a.path.length&&(a.wait-=dt)<=0){
-                    const q=sites.length?sites[Math.floor(random()*sites.length)]:lots[0];
-                    route(a,q.x+random()*267-134,q.y+102+random()*57);
-                    a.wait=2+random()*5;
+                    a.carry=a.fetch=false;
+                    const dest=info?.break?info.home:night&&!info?.guard?(host.hour>=23||host.hour<5?info?.home:'firepit'):info?.job;
+                    const q=plots.get(dest)||plots.get(info?.home)||sites[a.index%sites.length]||lots[0];
+                    const angle=a.index*2.4;
+                    const dx=105*Math.cos(angle)+random()*56-28,dy=106+33*Math.sin(angle)+random()*15;
+                    route(a,q.x+dx,q.y+dy);a.wait=5+random()*7;
                 }
                 move(a,dt);
             }
@@ -526,6 +569,15 @@ window.PPProchazka=options=>{
             g.fillStyle=wip.has(o.id)?'#e5b35e':'#8c794f';g.fillRect(x-a/2,y-14,2,23);
             g.fillStyle='#ffe4b2';g.fillText(title,x,y+3,a-10);
         }
+        for(const a of crowd){
+            const info=host.residents?.[a.index];
+            if(!info||!visible(a,65,112)||z<.7)continue;
+            const x=(a.x-l)*z,y=(a.y-b-66)*z;
+            g.textAlign='center';g.font='13px V,sans-serif';
+            const title=info.break?'! '+info.name:info.name,n=Math.min(110,g.measureText(title).width)+10;
+            g.fillStyle='#13100cd9';g.fillRect(x-n/2,y-14,n,18);
+            g.fillStyle=info.break?'#ff8b67':'#e4d7a1';g.fillText(title,x,y,n-9);
+        }
         if(weather){
             g.beginPath();
             for(let i=0;i<(host.eco?45:122);i++){
@@ -545,6 +597,9 @@ window.PPProchazka=options=>{
     function view(p){return {x:camera.x+(p.x-widthPx/2)/camera.z,y:camera.y+(p.y-heightPx/2)/camera.z}}
     function at(p){
         const q=view(p);
+        const near=crowd.filter(a=>host.residents?.[a.index]).map(a=>[a,Math.hypot((a.x-q.x)*camera.z,(a.y-q.y-35)*camera.z)])
+            .sort((a,b)=>a[1]-b[1])[0];
+        if(near&&near[1]<Math.max(23,camera.z*39))return resident(near[0].index);
         for(let i=hits.length-1;i>=0;i--){
             const {o,h}=hits[i];
             const x=Math.abs(q.x-o.x),y=q.y-o.y;
@@ -630,5 +685,7 @@ window.PPProchazka=options=>{
         }
         if(reduce.matches&&wip.size)wake();
     },500);
-    return {visible:()=>active,refresh,update,toggle,status};
+    return {visible:()=>active,refresh,update,toggle,status,layout,
+        visit:i=>{const a=crowd[i];if(a){camera.lock=false;camera.x=a.x;camera.y=a.y-32;wake();}},
+        locate:id=>{const b=plots.get(id);if(b){focus(b);wake();}}};
 };

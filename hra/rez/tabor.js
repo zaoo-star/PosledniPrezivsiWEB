@@ -132,8 +132,7 @@ window.PPTabor=(()=>{
             const bait=baitButton(x,p,()=>open(E));
             if(bait)rows.push(bait);
         }
-        rows.push([x.lamp?'Zhasnout':'Rozsvítit',()=>{x.lamp=!x.lamp;x.last=null;finish(x,x.lamp?'Za tmy svítíš před sebe.':'Světlo zhasnuto.',false);},
-            x.lamp?'Svítilna svítí':'Svítilna je vypnutá',false,x.lamp?'lit':'','lamp']);
+        rows.push(...PPSvet.controls(x));
         rows.push([has?'Otevřít skrýš':'Schovat zásoby',()=>stash(x,key),'Na tomto poli',false,'','bag']);
         rows.push(['Postavit zátaras',()=>walls(x),K.can({wood:2})?'2× dřevo':'Chybí dřevo',!K.can({wood:2}),'','wall']);
         if(wreck&&wreck.at===E.locationId)rows.push(['Automobil',()=>car(x),wreck.enabled?'Jízda zapnuta':'Zaparkovaný',false,'','car']);
@@ -141,7 +140,7 @@ window.PPTabor=(()=>{
         for(const o of map.objects.filter(o=>!o.gone&&!o.wall&&around.some(t=>eq(o,t)||o.p?.extra?.some(q=>eq(t,q)))&&type(o)).slice(0,3)){
             rows.push([type(o),()=>object(x,o),'Na dosah',false,'',vehicle(o)?'repair':'loot']);
         }
-        if(x.event&&!x.event.done&&map.dist(p,x.event.cell)<=1)rows.push(['Událost v okolí',()=>event(x),null,false,'','event']);
+        if(x.event&&!x.event.done&&map.dist(p,x.event.cell)<=1)rows.push([x.event.signal!=null?PPSvet.T('Spojka Bunkru 7','Bunker 7 courier'):'Událost v okolí',()=>event(x),null,false,'','event']);
         panel(x,'Akce postavy','Podrž prst na objektu a uvidíš, co s ním můžeš dělat.',rows,
             {view:'field',sub:WORLD_LOCATIONS.find(a=>a.id===E.locationId)?.name||'Průzkum'});
     }
@@ -336,13 +335,18 @@ window.PPTabor=(()=>{
     function event(x){
         const a=x.event;
         if(!a||a.done||x.map.dist(x.E.ve2.hero,a.cell)>1)return;
+        if(a.signal!=null)return PPSvet.rescue(x);
         const wrap=msg=>{a.done=true;x.r.done=a.n;finish(x,msg);};
         const k=K.get();
         if(a.kind==='fall'&&!a.fallen)return finish(x,'Něco se sype ze střechy. Raději poodstup.',false);
         if(a.kind==='trade')return panel(x,'Putovní obchodník','„Do kopců pojedu až za světla. Chceš trochu benzínu?“',[
-            ['Vyměnit',()=>wrap(K.exchange(x.E.locationId)),'4 šroty za 1 benzín',false,'','trade']]);
+            ['Vyměnit',()=>{
+                const prev=k.traded,msg=K.exchange(x.E.locationId);
+                if(prev===k.traded)return finish(x,msg,false);
+                wrap(msg);
+            },PPSvet.offer(),false,'','trade']]);
         if(a.kind==='help')return panel(x,'Volání o pomoc','„Prosím, potřebuju něco na ránu. Mám jen špinavý hadr.“',[
-            ['Dát bylinu',()=>{if(K.pay({herbs:1})){k.helped=(k.helped||0)+1;wrap('Poutník přežil. V Bučovicích se o tom doslechnou.');}},'1× byliny',!K.can({herbs:1}),'','help'],['Odejít',()=>wrap('Nechal jsi poutníka u cesty.'),null,false,'','back']]);
+            ['Dát bylinu',()=>{if(K.pay({herbs:1})){k.helped=(k.helped||0)+1;window.PPParta?.remember('aid');wrap('Poutník přežil. V Bučovicích se o tom doslechnou.');}},'1× byliny',!K.can({herbs:1}),'','help'],['Odejít',()=>wrap('Nechal jsi poutníka u cesty.'),null,false,'','back']]);
         if(a.kind==='flee')return panel(x,'Uprchlík','„Běž pryč, za mnou jde hlídka! Nakreslím ti do mapy, kde jsem je viděl.“',[
             ['Zeptat se na cestu',()=>{x.tip=x.E.enemies.filter(e=>e.alive).map(e=>({...e.cell}));wrap('Červené křížky v plánu označují poslední známou polohu hlídek.');},null,false,'','talk']]);
         if(a.kind==='fall')return panel(x,'Praskající stěna','Poblíž se drolí opuštěný dům. Pozůstatky pod trámy by mohly jít prohledat.',[
