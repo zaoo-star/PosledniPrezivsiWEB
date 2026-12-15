@@ -31,7 +31,7 @@ class Odmeny(unittest.TestCase):
             state.baseItems=[];
             window.mission=(id,loc,goal)=>{
                 whereTo(loc);startTimedQuest(id);checkTimedQuestObjectives('location',loc);
-                if(id==='rescue_hostage')checkTimedQuestObjectives('combat_victory',loc);
+                if(id==='rescue_hostage')PPUkoly.victory([{enemyId:'raider'}]);
                 completeInteractObjective(goal);
                 need(state.timedQuests.at(-1).completed,id);
             };

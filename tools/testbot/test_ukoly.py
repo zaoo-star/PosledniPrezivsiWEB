@@ -257,7 +257,9 @@ class Ukoly(unittest.TestCase):
                     for(const goal of chapter.objectives){
                         const id=goal.type==='item'?QUEST_ITEM_LOCATIONS[goal.target]:goal.target;
                         if(goal.type==='combat'){
-                            PPUkoly.victory([{enemyId:'raider'}]);
+                            PPUkoly.victory([{enemyId:'wolf'}]);
+                            need(!c.activeQuest.objectives[1].completed,'nesprávný protivník '+chapter.id);
+                            PPUkoly.victory([{enemyId:goal.target || goal.enemies[0]}]);
                         }else{
                             whereTo(id);checkCompanionQuestObjectives('location',id);
                             if(goal.type==='item')checkCompanionQuestItemPickup();
@@ -451,7 +453,12 @@ class Ukoly(unittest.TestCase):
                         };
                         await storyArcOpen(key);
                         need(chosen && !chosen.disabled,'volba '+step.id+' / '+i+' '+chosen?.desc);
-                        if(chosen._o.fight)storyArcCombatWon([{enemyId:chosen._o.fight}]);
+                        if(chosen._o.fight){
+                            const enemies=[{enemyId:chosen._o.fight}];
+                            storyArcCombatWon(enemies);
+                            need(storyArcCurrentStep(key)?.id===step.id,'nesouvisející vítězství');
+                            storyArcCombatWon(enemies,key+'/'+step.id);
+                        }
                         const next=chosen._o.success?.next || chosen._o.next;
                         if(next.startsWith('END:'))endings.add(key+'/'+next);
                         else need(storyArcCurrentStep(key)?.id===next,'krok '+step.id);

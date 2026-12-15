@@ -69,8 +69,9 @@ window.PPUkoly = (() => {
                 notifySuccess('Alfa poražen', 'Vrať se pro odměnu.');
             }
         }
-        checkTimedQuestObjectives('combat_victory',state.world.currentLocation,mission);
-        checkCompanionQuestObjectives('combat_victory',state.world.currentLocation);
+        const kinds = enemies.map(e=>e.enemyId || e.baseId || e.id);
+        checkTimedQuestObjectives('combat_victory',state.world.currentLocation,mission,kinds);
+        checkCompanionQuestObjectives('combat_victory',state.world.currentLocation,kinds);
     }
     function visit(id,kind) {
         const active=state.bounties?.active?.[0];
@@ -98,12 +99,19 @@ window.PPUkoly = (() => {
         if (!ready && active.id==='get_reading') return 'bucovice';
         if (!ready && quest.requirement.visit) return quest.requirement.visit;
         if (!ready && active.progress?.targetLocation) return active.progress.targetLocation;
+        if (!ready && quest.requirement.rescue) return 'raider_camp';
+        if (!ready && quest.requirement.artifact) return 'ruins_north';
         return PPVztahy.spot(npc);
     }
     function timedLocation(t,quest) {
         if (t.id==='deliver_medicine') return medicine(t)?'shelter':'hospital';
         if (t.id==='escape_horde') return 'shelter';
         return quest.location || quest.objectives.find(o=>o.type==='location')?.target || null;
+    }
+    function timedByDeadline() {
+        const now = Date.now();
+        return (state.timedQuests || []).filter(t=>t && !t.failed && !t.completed && now<t.endTime)
+            .sort((a,b)=>a.endTime-b.endTime);
     }
     function running(id) {
         return state.timedQuests?.find(t=>t.id===id && !t.failed && !t.completed && Date.now()<t.endTime);
@@ -127,15 +135,35 @@ window.PPUkoly = (() => {
         checkTimedQuestObjectives('hand_over','deliver_medicine');
         if (t.completed) renderFull();
     }
+    function combatGoal(id) {
+        const rescue = id === 'rescue_hostage';
+        const comp = !rescue && state.companions?.find(c=>!c.isDead && c.activeQuest?.id===id);
+        const active = rescue ? running(id) : comp?.activeQuest;
+        if (!active || !active.objectives?.[0]?.completed || active.objectives[1]?.completed) return;
+        const def = rescue ? TIMED_QUESTS.find(t=>t.id===id) : COMPANION_QUESTS[comp.id]?.chapters.find(c=>c.id===id);
+        const objective = def?.objectives[1];
+        if (objective?.type !== 'combat' || !here(def.objectives[0].target)) return;
+        return objective.enemies || [objective.target];
+    }
     function fight(id) {
-        if (!here('raider_camp') || isInCombat()) return;
-        const hostage = id==='rescue_hostage', def=hostage ? running(id) :
-            state.companions?.find(c=>!c.isDead && c.activeQuest?.id===id)?.activeQuest;
-        if (!def || !['rescue_hostage','dog_revenge'].includes(id) || !def.objectives[0].completed || def.objectives[1].completed) return;
-        const ids = def.objectives[1].enemies;
+        const ids = combatGoal(id);
+        if (!ids || isInCombat() || state.dungeon?.active || window._explore3D) return;
         const group = ids.map(e=>({...ENEMIES.find(a=>a.id===e)}));
+        if (group.some(e=>!e.id)) return;
         closeModal();
         startCombatWithGroup(group,'normal',true);
+    }
+    function combatMatches(goal,kinds) {
+        if (goal.target) return kinds.includes(goal.target);
+        return goal.enemies?.some(id=>kinds.includes(id));
+    }
+    function companionTarget(comp,chapter) {
+        const i=chapter.objectives.findIndex((o,i)=>!comp.activeQuest.objectives?.[i]?.completed);
+        const goal=chapter.objectives[i];
+        if (!goal) return null;
+        if (goal.type==='item') return QUEST_ITEM_LOCATIONS[goal.target] || state.world.questItemSpawns?.[goal.target]?.location;
+        if (goal.type==='combat') return chapter.objectives.slice(0,i).reverse().find(o=>o.type==='location')?.target;
+        return goal.target;
     }
     function actions(id) {
         if (!here(id)) return '';
@@ -148,12 +176,101 @@ window.PPUkoly = (() => {
             if (t && !t.parcel) return renderActionButton('💊','Vyzvednout léky','PPUkoly.pickup()','#687840');
         }
         if (id==='raider_camp') {
-            const q=running('rescue_hostage');
-            const dog=state.companions?.find(c=>!c.isDead && c.activeQuest?.id==='dog_revenge')?.activeQuest;
-            const step=[q,dog].find(t=>t?.objectives[0].completed && !t.objectives[1].completed);
-            if (step) return renderActionButton('⚔️','Porazit hlídku',`PPUkoly.fight('${step.id}')`,'#944628');
+            const step=['rescue_hostage','dog_revenge'].find(combatGoal);
+            if (step) return renderActionButton('⚔️','Porazit hlídku',`PPUkoly.fight('${step}')`,'#944628');
+        }
+        if (id==='underground_bunker' && combatGoal('warrior_redemption')) {
+            return renderActionButton('⚔️',window.PP_LANG==='en'?'Face the mutant commander':'Vyzvat velitele mutantů',
+                "PPUkoly.fight('warrior_redemption')",'#944628');
         }
         return '';
     }
-    return {destination,timedLocation,collected,stock,take,deliver,victory,visit,explored,running,medicine,pickup,handOver,fight,actions};
+    const en = () => window.PP_LANG==='en';
+    const tr = value => escapeHtml(window.ppT?.(value) || value || '');
+    function riddleCard() {
+        const r = state.riddleQuest;
+        if (!r || state.npcQuests?.[r.npcId]?.completed?.includes('solve_riddle')) return '';
+        const npc = PPVztahy.find(r.npcId);
+        if (!npc?.quests?.includes('solve_riddle') || !r.riddles?.length) return '';
+        const done = r.current>=r.riddles.length;
+        const button = done ? (en()?'See result':'Zobrazit výsledek') : (en()?'Continue riddles':'Pokračovat v hádankách');
+        return `<article class="quest-card pr-diary" data-riddle>
+            <small>${tr(npc.name)} · ${tr(PPVztahy.place(PPVztahy.spot(npc)))}</small>
+            <strong>${tr(NPC_QUESTS.solve_riddle.name)} · ${r.current}/${r.riddles.length}</strong>
+            <p>${en()?'Correct answers':'Správné odpovědi'} · ${r.correct} · ${en()?'Need at least 2':'Potřebuješ aspoň 2'}</p>
+            <p>${PPSetkani.questRewards(NPC_QUESTS.solve_riddle.reward)}</p>
+            ${PPVztahy.here(npc) ? `<button class="btn" type="button" onclick="showRiddle()">${button}</button>` : ''}
+        </article>`;
+    }
+    function bonus(r) {
+        const parts = [];
+        if (r.money) parts.push(r.money+(en()?' coins':' peněz'));
+        if (r.xp) parts.push(r.xp+' XP');
+        if (r.karma) parts.push('Karma +'+r.karma);
+        for (const [f,n] of Object.entries(r.reputation || {})) parts.push(tr(getFactionName(f))+' +'+n);
+        if (r.items?.includes('rare_item')) parts.push(en()?'Rare or epic item':'Vzácný nebo epický předmět');
+        if (r.companion) parts.push(en()?'New companion':'Nový společník');
+        if (r.unlockNPC==='grateful_healer' && !state.settlement?.gratefulMedicHired)
+            parts.push(en()?'One free medic · Settlers':'Jeden medik zdarma · Osadníci');
+        if (r.achievement) parts.push(tr(getAchievementName(r.achievement)));
+        if (r.title) parts.push(tr(r.title));
+        return parts.join(' · ');
+    }
+    // Přehled otvírá přímo existující detaily, odměny a předání řeší původní akce.
+    function journal() {
+        const cards = [];
+        function row(key, label, name, info, action, button) {
+            cards.push(`<article class="quest-card pr-diary" data-mission="${key}">
+                <small>${label}</small><strong>${tr(name)}</strong><p>${info}</p>
+                ${action ? `<button class="btn" type="button" onclick="${action}">${button || (en()?'Details':'Podrobnosti')}</button>` : ''}
+            </article>`);
+        }
+        const place = id => id ? tr(PPVztahy.place(id)) : '';
+        for (const a of timedByDeadline()) {
+            const q = TIMED_QUESTS.find(q=>q.id===a.id);
+            if (!q) continue;
+            const i = a.objectives.findIndex(o=>!o.completed);
+            const left = Math.max(1,Math.ceil((a.endTime-Date.now())/60000));
+            row(q.id,(en()?'Time left':'Zbývá')+' · '+Math.floor(left/60)+' h '+left%60+' min',q.name,
+                place(timedLocation(a,q))+'<br>'+tr(q.objectives[i]?.text),`showTimedQuestDetail('${q.id}')`);
+        }
+        for (const q of DETECTIVE_QUESTS) {
+            const dq=state.detectiveQuests?.[q.id];
+            if (!dq || dq.solved) continue;
+            const count=dq.cluesFound?.length || 0;
+            row(q.id,(en()?'Clues':'Stopy')+' · '+count+'/'+q.requiredClues,q.name,
+                count>=q.requiredClues ? (en()?'You can accuse a suspect.':'Můžeš obvinit podezřelého.') :
+                    place(_detClueLocs(q,dq)[0]?.loc.id),`showDetectiveQuestStatus('${q.id}')`);
+        }
+        for (const c of state.companions || []) {
+            if (c.isDead || !c.activeQuest) continue;
+            const q=COMPANION_QUESTS[c.id]?.chapters.find(q=>q.id===c.activeQuest.id);
+            if (!q) continue;
+            const next=q.objectives.find((o,i)=>!c.activeQuest.objectives?.[i]?.completed);
+            row(q.id,escapeHtml(c.name),q.title,place(companionTarget(c,q))+'<br>'+tr(next?.text),"showQuestTrackerDetail('companion')");
+        }
+        const job=state.bounties?.active?.[0];
+        const b=job && BOUNTIES.find(b=>b.id===job.id);
+        if (b) {
+            const progress=Math.min(b.amount,Math.max(0,getBountyProgress(job)));
+            const where=progress>=b.amount ? (en()?'Turn in at the Bučovice board.':'Odevzdej na nástěnce v Bučovicích.') : tr(b.desc);
+            row(b.id,(en()?'Bounty board':'Nástěnka')+' · '+progress+'/'+b.amount,b.name,
+                where+'<br>'+bonus(b.reward),here('bucovice')?'showBucoviceBounties()':'',en()?'Open board':'Otevřít nástěnku');
+        }
+        return cards;
+    }
+    function timedButton(t,q,i) {
+        if (!running(t.id) || state.world.traveling || isInCombat()) return '';
+        const o=q.objectives[i];
+        if (!o) return '';
+        const btn = (label,call) => `<button class="btn" type="button" style="width:100%;margin-top:.5rem" onclick="${call}">${label}</button>`;
+        if (t.id==='deliver_medicine' && !t.parcel) {
+            if (here('shelter') && medicine(t)) return btn(en()?'Hand over my antibiotics (1)':'Předat vlastní antibiotika (1 ks)','PPUkoly.handOver()');
+            if (here('hospital')) return btn(en()?'Pick up medicine':'Vyzvednout léky',"PPUkoly.pickup();showTimedQuestDetail('deliver_medicine')");
+        }
+        if (o.type==='combat' && combatGoal(t.id)) return btn(en()?'Defeat the patrol':'Porazit hlídku',`PPUkoly.fight('${t.id}')`);
+        if (o.type==='interact' && here(timedLocation(t,q))) return btn(tr(o.text),`completeInteractObjective('${o.id}')`);
+        return '';
+    }
+    return {journal,riddleCard,bonus,timedButton,timedByDeadline,combatMatches,companionTarget,destination,timedLocation,collected,stock,take,deliver,victory,visit,explored,running,medicine,pickup,handOver,fight,actions};
 })();

@@ -252,8 +252,13 @@ class Osudy(unittest.TestCase):
         }"""),[None,False,None,None,False])
 
     def test_time_save_and_debt(self):
-        self.js("choose('promise');choose('borrow');saveGame(true)")
-        self.assertEqual(self.js("state.money"),2050)
+        # Úspěchy mohou připsat peníze mezi dvěma voláními prohlížeče.
+        self.assertEqual(self.js("""()=>{
+            choose('promise');
+            const before=state.money;
+            choose('borrow');saveGame(true);
+            return state.money-before;
+        }"""),50)
         self.assertEqual(self.js("JSON.parse(localStorage.survival_hero_save).npcRelations.grandma_marta.life.loan.amount"),55)
         self.js("state.npcRelations={};loadGame()")
         self.assertEqual(self.js("PPVztahy.life('grandma_marta').loan.amount"),55)
@@ -381,8 +386,17 @@ class Osudy(unittest.TestCase):
         for typ in ['pub','move','sick','fight']:
             self.assertTrue(self.js("t=>FRIENDLY_NPCS.some(n=>PPVztahy.schedule(n).type===t)",typ),typ)
         self.assertEqual(self.js("findNPCLocation('grandma_marta')"),'old_farm')
-        self.js("visitBucoviceTavern()")
-        self.assertGreater(self.page.locator('.li-visitor').count(),0)
+        # Po přijetí na farmě nejdřív ukonči rozhovor a přesuň postavu do města.
+        # Rozvrh i zobrazené hosty kontroluj ve stejném herním okamžiku.
+        expected,shown=self.js("""()=>{
+            closeModal();
+            state.world.currentLocation='bucovice';
+            const guests=FRIENDLY_NPCS.filter(n=>PPVztahy.schedule(n).type==='pub');
+            visitBucoviceTavern();
+            return [guests.length,document.querySelectorAll('#modal.show .li-visitor').length];
+        }""")
+        self.assertGreater(expected,0)
+        self.assertEqual(shown,expected)
         self.js("""() => {
             const n=FRIENDLY_NPCS.find(n=>PPVztahy.schedule(n).type==='sick');
             at(n.id);choose('cure',n.id);

@@ -70,20 +70,59 @@ window.PPPribeh = (() => {
         notifySuccess('Karta vrácena', gain ? 'Rosa · důvěra +'+gain : 'Rosa ti už plně důvěřuje.');
     }
 
-    const parts = ['plutonium_core','quantum_stabilizer','fusion_cell','ai_module'];
+    const parts = ['plutonium_core','quantum_stabilizer','fusion_cell','genesis_ai_module'];
     const has = id => state.inv?.some(i => i.id === id);
-    const ready = () => inTown() && !state.storyKarma?.ending && !state.mainQuest?.storyComplete && parts.every(has);
+    const ready = () => state.mainQuest?.currentQuest === 'final_choice' && inTown() && !state.storyKarma?.ending && !state.mainQuest?.storyComplete && parts.every(has);
+    const endingId = () => {
+        const id = state.storyKarma?.ending;
+        return id === 'kory' ? 'dark' : id === 'koudy' ? 'hope' : id;
+    };
+    // Kořist a úkol dosud používaly stejné ID. Stará oprava inventáře měnila
+    // typ i název, ale nechávala příznak cantDrop. Přebytek ve směsném stohu je kořist.
+    function migrateModule() {
+        const key = 'genesis_ai_module';
+        const pending = state.world?.questItems;
+        if (pending?.old_bunker === 'ai_module') pending.old_bunker = key;
+        if (!Array.isArray(state.inv)) return;
+        for (const [index,item] of state.inv.entries()) {
+            if (item?.id !== 'ai_module' || (item.type !== 'quest' && !item.cantDrop)) continue;
+            const extra = (item.count || 1) - 1;
+            state.inv[index] = {...QUEST_ITEMS.find(i=>i.id===key), count:1};
+            if (extra > 0) state.inv.push({...ITEMS.find(i=>i.id==='ai_module'), count:extra});
+        }
+    }
     // Pokud ve staré hře po dokončení kapitoly chybí díl, vrať ho na původní místo.
     function missingPart(location) {
         const mq = state.mainQuest;
         if (mq?.currentQuest !== 'final_choice' || mq.storyComplete || state.storyKarma?.ending) return;
         return MAIN_QUESTS.find(q => q.spawnItem && parts.includes(q.spawnItem.id) &&
-            (!location || q.spawnItem.location === location) && mq.completedQuests?.includes(q.id) && !has(q.spawnItem.id))?.spawnItem;
+            (!location || q.spawnItem.location === location) && !has(q.spawnItem.id))?.spawnItem;
     }
     function restorePart(location) {
         if (!location || state.world.currentLocation !== location || state.world.traveling) return;
         const part = missingPart(location);
         if (part) (state.world.questItems ||= {})[location] ||= part.id;
+    }
+    function targetAt(location) {
+        if (!location || state.world.currentLocation !== location || state.world.traveling || state.mainQuest?.storyComplete) return;
+        const target = missingPart(location) || getCurrentQuest()?.spawnItem;
+        if (target?.location === location && !has(target.id)) return target;
+    }
+    function collectAtEntrance(location) {
+        const target = targetAt(location);
+        if (!target || !DUNGEON_FLOORS[location] || isInCombat() || state.dungeon?.active || window._explore3D) return;
+        (state.world.questItems ||= {})[location] = target.id;
+        updateQuestProgress('location', location);
+        pickupQuestItem(target.id);
+    }
+    function finalAction() {
+        const en = window.PP_LANG === 'en', missing = missingPart();
+        const hint = missing ? (en ? 'Pick up at entrance' : 'Vzít u vstupu')+' · '+V.place(missing.location)
+            : !ready() ? (en ? 'Return to Bučovice' : 'Vrať se do Bučovic') : '';
+        return `<div class="pr-diary">${hint ? '<p>'+escapeHtml(hint)+'</p>' : ''}
+            <button type="button" class="btn" onclick="showStoryKarma()">${ready()
+            ? (en ? 'Choose the fate of Genesis' : 'Rozhodnout o osudu Genesis')
+            : (en ? 'Check Genesis parts' : 'Zkontrolovat součástky Genesis')}</button></div>`;
     }
     const endings = {
         dark: ['Temný konec','Kory spustil očistu. Starý svět se už nevrátí.'],
@@ -92,7 +131,7 @@ window.PPPribeh = (() => {
     };
     function genesis() {
         const k = state.storyKarma || {}, q = getCurrentQuest();
-        const ending = endings[k.ending === 'kory' ? 'dark' : k.ending === 'koudy' ? 'hope' : k.ending];
+        const ending = endings[endingId()];
         const diff = (k.kory || 0) - (k.koudy || 0);
         const title = ending ? ending[0] : diff === 0 ? 'Nerozhodnuto' : 'Převaha · '+(diff > 0 ? 'Kory' : 'Koudy');
         const brother = (id,name) => `<div class="pr-brother ${id}">${PPSetkani.portrait(id)}
@@ -117,5 +156,5 @@ window.PPPribeh = (() => {
             <button type="button" class="btn" onclick="closeModal()">Zavřít</button>
         </section>`);
     }
-    return {task,invitation,table,turn,read,finish,ready,genesis,parts,reading,claim,missingPart,restorePart};
+    return {task,invitation,table,turn,read,finish,ready,genesis,parts,reading,claim,missingPart,restorePart,endingId,migrateModule,targetAt,collectAtEntrance,finalAction};
 })();
