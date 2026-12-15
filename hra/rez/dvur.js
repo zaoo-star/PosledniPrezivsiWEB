@@ -74,7 +74,7 @@ window.PPDvur=(()=>{
     // Stará uložená bitva používá původní rozložení. Nová pole nemají neprůchozí
     // objekty pod střechou, v průjezdu ani před východem.
     function arrange({loc,zone,revision,at,all,valid,block,solid,prop,props,random,pick,dist,houses,gates,home,reserved}){
-        const yard=scrap(loc);
+        const yard=scrap(loc),wide=revision>=6;
         for(let y=0;y<57;y++){block(0,y);block(38,y);}
         const limits=new Map([[21,zone==='mesto'?6:zone==='laborator'?2:4],[33,2],[17,yard?2:5],[20,5],[16,8],[32,9],[7,yard?18:7],[6,12],[34,4],[35,9],[31,8]]);
         const used=new Map();
@@ -84,14 +84,15 @@ window.PPDvur=(()=>{
             if(!valid(p)||p.x<1||p.x>37||p.y<1||p.y>55||solid(p)||!arrival&&reserved(p))return false;
             const x=64*p.x+32*(p.y&1),y=30*p.y;
             const large=high(i)||sprite!=null&&sprite>=6;
-            if(houses.some(h=>Math.abs(x-h.centre.x)<(large?215:173)&&
-                Math.abs(y-h.centre.y)<(large?152:106)))return false;
+            if(!arrival&&houses.some(h=>Math.abs(x-h.centre.x)<(wide?(large?314:244):(large?215:173))&&
+                Math.abs(y-h.centre.y)<(wide?(large?210:129):(large?152:106))))return false;
             if(gates.some(q=>dist(q,p)<4)||!arrival&&dist(p,home)<3)return false;
             if((used.get(i)||0)>=(limits.get(i)??Infinity)&&sprite==null)return false;
             const spacing=i===21?575:i===33?510:i===17||i===20?430:
                 i===6||i===16||i===32?240:i===7?178:145;
             for(const q of props){
                 const d=Math.hypot(x-q.x,(y-q.y)*1.58);
+                if(wide&&d<(large&&high(q.i)?(yard?197:262):large||high(q.i)?159:95))return false;
                 if(d<(large||high(q.i)?123:78)||q.i===i&&d<spacing)return false;
                 if((i===33||i===21)&&(q.i===33||q.i===21)&&d<475)return false;
                 if((i===16||i===32)&&(q.i===16||q.i===32)&&d<235)return false;
@@ -109,8 +110,8 @@ window.PPDvur=(()=>{
         for(const [x,y] of poles)place(21,at(x,y),.92);
         if(yard){
             // Příjem aut u příjezdu, třídění jižně od kolejí, lis a expedice v zadní části.
-            for(const [x,y,k] of [[revision>=5?5:4,15,0],[revision>=5?10:9,revision>=5?13:14,6],[9,21,2],[5,24,1],[4,21,5],[8,7,4],
-                [2,3,8],[8,3,1],[10,9,3],[16,9,8],[20,9,8],[20,15,4],[29,20,7],[32,23,2],
+            for(const [x,y,k] of [[revision>=5?5:4,15,0],[revision>=5?10:9,revision>=5?13:14,6],[9,21,2],wide?[6,26,1]:[5,24,1],[4,21,5],[8,7,4],
+                ...(wide?[[17,3,6],[32,32,7]]:[]),[2,3,8],[8,3,1],[10,9,3],[16,9,8],[20,9,8],[20,15,4],[29,20,7],[32,23,2],
                 [27,25,2],[30,28,5],[35,34,4],[15,35,3],[18,37,8],[33,48,1],[4,46,3],[10,53,0]]){
                 place(k<3?7:k===5?35:31,at(x,y),.95,k);
             }
@@ -129,7 +130,7 @@ window.PPDvur=(()=>{
             [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
         }
         for(const p of candidates){
-            if(props.length>=(yard?99:128))break;
+            if(props.length>=(wide?(yard?82:86):(yard?99:128)))break;
             if(yard&&p.x<12&&p.y<25)continue;
             const i=pick(choices);
             if((used.get(i)||0)>=(limits.get(i)??44))continue;

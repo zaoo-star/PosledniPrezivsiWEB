@@ -241,7 +241,9 @@
         ready=false;g.clearRect(0,0,cv.width,cv.height);
         if(!window.PPTela?.supported)return warn();
         const keys=[kit?.mesh||m.name];
+        if(m.growth)keys.push(m.growth);
         if(kit){
+            if(kit.role&&!kit.body)keys.push('role-'+kit.role);
             keys.push('hlava'+kit.head);
             if(kit.head>1)keys.push(kit.g==='z'?'hlava1':'hlava0');
             if(kit.boot)keys.push('boty-'+kit.g);
@@ -354,7 +356,7 @@
         const heading=m.name==='vez'&&mode==='walk'?dir+Math.sin(t*.002)*.92:dir;
         if(pair)return comparison(w,h,step,heading,tint,air,animal);
         if(tint){g.shadowColor=tint;g.shadowBlur=unit*.06;}
-        const ok=PPTela.draw(g,subject,{name:m.name,color:m.color},heading,kit?PPTvorove.gesture(step,clock):step,unit,clock,kit);
+        const ok=PPTela.draw(g,subject,{name:m.name,color:m.color,growth:m.growth},heading,kit?PPTvorove.gesture(step,clock):step,unit,clock,kit);
         g.restore();dirty=!ok;
     }
     function animate(now){

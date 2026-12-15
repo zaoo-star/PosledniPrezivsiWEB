@@ -97,14 +97,14 @@ class Vrakoviste(unittest.TestCase):
                 const lights=q.props.filter(o=>o.i===21);
                 const inside=q.props.filter(o=>[32,33,34,35].includes(o.i)&&q.valid(o.cell));
                 const tooClose=(items,gap)=>items.some(a=>items.some(b=>a!==b&&a.i===b.i&&q.dist(a.cell,b.cell)<gap));
-                if(ex.les.revision!==5||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
+                if(ex.les.revision!==6||goals.some(p=>!q.reachable.has(p.y*39+p.x))||
                     lights.length>6||lights.some(o=>!q.valid(o.cell))||tooClose(lights,6)||
                     inside.filter(o=>o.i===33).length>3||inside.filter(o=>o.i===34).length>4||
                     tooClose(inside,2))failures.push(loc.id);
                 const field=testles.scenery(ex);
                 for(const h of q.houses){
                     const m=h.model;
-                    if(m.parts.length!==13||m.walls.some(w=>!m.parts.some(o=>o.wall===w))){
+                    if(m.parts.length!==17||m.walls.some(w=>!m.parts.some(o=>o.wall===w))){
                         failures.push(loc.id);continue;
                     }
                     for(const wall of m.walls.slice(0,2))field.breakAt(m.parts.find(o=>o.wall===wall),true);
@@ -173,7 +173,7 @@ class Vrakoviste(unittest.TestCase):
                 parts.length,parts.every(o=>o.gone&&!rubble.terrain[o.y][o.x].blocked),
                 PPLes.scenery({locationId:'junkyard',les:{revision:3}}).targets.some(o=>o.wall)];
         }""")
-        self.assertEqual(result,[True,False,False,1,True,True,True,True,13,True,False])
+        self.assertEqual(result,[True,False,False,1,True,True,True,True,17,True,False])
 
     def test_krater_po_vybuchu_a_obnove(self):
         data=self.js("""()=>{

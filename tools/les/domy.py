@@ -7,6 +7,8 @@ from pathlib import Path
 from math import sin,cos,pi,radians as rad
 from mathutils import Vector, Matrix, Euler
 args=sys.argv[sys.argv.index('--')+1:]
+# Rozšířené domy mají větší podlahu, výška patra a dveří je stále v metrech.
+wide=1.44 if os.getenv('DVORCE') else 1
 out=Path(args[0]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 styles=['Dilna','Roubenka','Rozvodna','Cinzak','Srub']
@@ -68,7 +70,7 @@ def begin(idx):
     rot=Matrix.Identity(3)
 def finish(idx):
     mesh=bpy.data.meshes.new(layers[idx])
-    mesh.from_pydata(verts,[],faces)
+    mesh.from_pydata([(x*wide,y*wide,z) for x,y,z in verts],[],faces)
     for k in slots: mesh.materials.append(material(k))
     mesh.polygons.foreach_set('material_index',colors)
     mesh.update()
@@ -234,6 +236,22 @@ def face(side,stage):
             box(-.56,-.39,ht-.48,.84,.05,.39,'cream',0,-.055)
             box(-.56,-.43,ht-.48,.79,.05,.33,'red',0,-.055)
             for x in (-.81,-.65,-.49,-.33):box(x,-.46,ht-.48,.062,.015,.25,'cream',0,.47)
+    if wide>1 and stage<2:
+        # Svod s objímkami, zbytky omítky, obvodový kabel s prověšením.
+        x=2.61 if side%2 else -2.57
+        pipe(x,-.256,ht*.49,.047,ht*.94,'zinc' if not cabin else 'rust')
+        for z in (.37,ht*.51,ht-.23):
+            pipe(x,-.256,z,.067,.061,'iron')
+        if not stage:
+            for j in range(19):
+                a=j/18
+                box(-2.51+5.02*a,-.318,ht-.184-.175*sin(a*pi),.313,.026,.031,'coal',0,.103*cos(a*pi))
+                if j%6==0:box(-2.51+5.02*a,-.267,ht-.142,.042,.216,.164,'rust')
+        for k in range(20):
+            x=R.uniform(-2.65,2.61)
+            if entry and -.22<x<1.83:continue
+            w=R.uniform(.064,.207)
+            box(x,-.201,.15,.02+w,.063,.071+R.random()*.32,'shadow' if k%4 else 'grout',0,R.uniform(-.3,.3))
     # Čelo má závětří, nástěnnou lampu, vypínač a štítek, ve stejné ose jako průchod.
     if entry and not stage:
         box(.82,-.212,1.15,1.125,.029,2.127,'void')
@@ -424,9 +442,9 @@ def setup():
     bpy.ops.object.camera_add()
     cam=sc.camera=bpy.context.object
     cam.data.type='ORTHO'
-    cam.data.ortho_scale=10.6
+    cam.data.ortho_scale=10.6*wide
     vec=Vector((1,-1,.839)).normalized()
-    cam.location=vec*25+Vector((0,0,2.66))
+    cam.location=vec*25+Vector((0,0,2.66*wide))
     cam.rotation_euler=(-vec).to_track_quat('-Z','Y').to_euler()
 def render(name):
     sc.render.filepath=str(out/(name+'.png'))

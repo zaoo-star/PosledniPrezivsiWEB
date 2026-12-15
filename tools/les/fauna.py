@@ -42,7 +42,7 @@ def emit(mat,col):
 emit(eye,(1,.11,.008))
 algae=material('afde53')
 emit(algae,(.26,.66,.03))
-human=druh in 'lapka vojak chodec obr kralovna tulak hlidka lecitel zena kupec mechanik stin rosa postacka technik hostinsky general vedec'.split()
+human=druh in 'lapka vojak tulak hlidka lecitel zena kupec mechanik stin rosa postacka technik hostinsky general vedec'.split()
 if not human:
     for obj0 in list(scene.objects):
         if obj0.type in ['MESH','CURVE']:obj0.hide_render=True
@@ -439,6 +439,7 @@ def biped():
             rig[1][5].rotation_euler.x-=.81 if i==19 else .139
     return update
 if human:render(biped())
+if druh in ('chodec','obr','kralovna'):render(detail['infected']())
 def crawler():
     spider=druh=='pavouk'
     turret=druh=='vez'
@@ -519,7 +520,13 @@ def serpent():
         size=.137-.004*j
         joints.append(ell(root,(0,0,0),(size,size,size),bag if j%3 else cloth))
     links=[cone(root,(0,0,0),1,.133-.004*j,.137-.004*j,bag if j%3 else cloth) for j in range(19)]
-    ell(skull,(0,0,0),(.174,.232,.111),coat)
+    detail['tube'](skull,[(0,-.284,0,.063,.049),(0,-.19,.015,.129,.072),(0,-.092,.014,.183,.127),
+        (0,.04,.021,.17,.123),(0,.169,0,.096,.092)],coat,16,rough=.062)
+    for s in (-1,1):
+        for j in range(6):
+            detail['spot'](jaw,(s*(.093-j*.004),-.067-.025*j,.028),(s*.063,-.071-.026*j,.088),.014,bone)
+        detail['tube'](skull,[(s*.082,-.201,.05,.024),(s*.127,-.134,.099,.039),(s*.16,-.043,.18,.004)],hide,7)
+
     ell(jaw,(0,-.114,0),(.122,.129,.054),blood)
     for s in [-1,1]:
         ell(skull,(s*.119,-.121,.05),(.039,.039,.043),eye)
@@ -529,7 +536,7 @@ def serpent():
         skull.location=(.109*sin(t),-.612-.29*atk,.569+.045*cos(t)+lift)
         skull.rotation_euler=(.31*atk,0,.311*sin(t))
         jaw.location=(0,-.028,-.132)
-        jaw.rotation_euler.x=.67*atk
+        jaw.rotation_euler.x=.22+.65*atk+.071*sin(t)
         for j,a in enumerate(joints):
             k=min(1,j/6)
             a.location=(.31*sin(t-.456*j)*k+skull.location.x*(1-k),-.56+.082*j-.29*atk*(1-k),.103+(skull.location.z-.153)*(1-k)**1.39)
@@ -588,6 +595,11 @@ def fish():
             segment(joint,(0,0,.21*k),(0,.14,.56*k),.088,fins,.031)
         if j==1:
             for s in (-1,1):ell(joint,(.273*s,.137,-.111),(.078,.262,.111),fins,(.17,s*.27,-s*.83))
+        for s in (-1,1):
+            for i in range(6):
+                a=i*.43-1.08
+                detail['tube'](joint,[(s*.265*k*cos(a),0,.317*k*sin(a),.068*k),
+                    (s*.301*k*cos(a),.081,.37*k*sin(a),.064*k),(s*.311*k*cos(a),.206,.38*k*sin(a),.004)],scales,7)
         spine.append(joint)
     for s in (-1,1):ell(joint,(0,.158,s*.137),(.054,.281,.119),fins,(s*.765,0,0))
     def update(i):
@@ -611,12 +623,19 @@ def worm():
         for k in range(8):
             x,y=w*sin(k*pi/4),w*cos(k*pi/4)
             segment(ring,(x,y,0),(x*1.43,y*1.43,-.071),.078,bone,.023)
+        for q in range(17):
+            a=q*2*pi/17;x,y=sin(a),cos(a)
+            detail['tube'](ring,[(x*w*.94,y*w*.94,.086,.049),(x*w*1.08,y*w*1.08,.011,.036),
+                (x*w*1.12,y*w*1.12,-.151,.012)],hide,7,rough=.18)
         rings.append(ring)
     cone(rings[-1],(0,0,.14),.09,.292,.289,blood)
     cone(rings[-1],(0,0,.181),.033,.209,.213,black)
     for k in range(21):
         x,y=sin(k*pi*2/21),cos(k*pi*2/21)
         segment(rings[-1],(x*.266,y*.266,.141),(x*.192,y*.192,.298+.097*cos(k*8)),.048,bone,.01)
+    for k in range(43):
+        a=k*2*pi/43
+        detail['spot'](rings[-1],(.174*sin(a),.174*cos(a),.193),(.098*sin(a),.098*cos(a),.24+.043*cos(k*8)),.014,bone)
     def update(i):
         run,t,atk,lift=rhythm(i)
         for j,o in enumerate(rings):

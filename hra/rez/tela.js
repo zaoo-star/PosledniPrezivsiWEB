@@ -30,6 +30,7 @@ window.PPTela=(()=>{
     layout(location=5) in vec2 uv;
     out vec2 texcoord;
     out vec3 fabricLight;
+    out vec4 surface;
     uniform mat4 bone[56];
     uniform float finish;
     uniform vec4 view;
@@ -50,6 +51,7 @@ window.PPTela=(()=>{
         p=fall*p;
         p.z+=view.z;
         n=fall*n;
+        surface=vec4(n,indexAO.y/255.);
         float elevation=mix(.51,.034,studio);
         float front=sqrt(1.-elevation*elevation);
         gl_Position=vec4(p.x/lens.x,(p.y*elevation+p.z*front-lens.y)/lens.x,(p.y*front-p.z*elevation)/4.,1.);
@@ -65,10 +67,11 @@ window.PPTela=(()=>{
         float rim=max(0.,dot(n,normalize(vec3(.6,.68,.67))));
         float sheen=pow(max(0.,dot(normalize(key+eye),n)),18.)*(.045+paint.w*.61);
         vec3 pigment=mix(paint.rgb,tint.rgb,tint.a);
-        vec3 ambient=vec3(.435,.49,.59)+n.z*.17;
+        if(finish>0.)pigment=mix(paint.rgb,paint.rgb*(.42+1.6*tint.rgb),tint.a);
+        vec3 ambient=vec3(.389,.434,.515)+n.z*.139;
         vec3 light=ambient+diff*vec3(1.02,.89,.73)+rim*vec3(.61,.43,.26);
         shade=pigment*light*occlusion + vec3(1.,.91,.73)*sheen*occlusion
-             +rim*vec3(.235,.144,.064)*occlusion+paint.rgb*glow*.84;
+             +rim*vec3(.195,.126,.069)*occlusion+paint.rgb*glow*.84;
         float edge=pow(1.-clamp(dot(n,eye),0.,1.),3.);
         shade+=vec3(.23,.36,.46)*edge*max(0.,n.x)*occlusion;
         pos=point/8192.;
@@ -85,6 +88,7 @@ window.PPTela=(()=>{
     in vec3 pos;
     in vec2 texcoord;
     in vec3 fabricLight;
+    in vec4 surface;
     uniform sampler2D skinMap;
     uniform vec3 lids;
     uniform float finish;
@@ -105,29 +109,40 @@ window.PPTela=(()=>{
         vec3 base=shade*(.93+.126*grain)+vec3(.052,.031,.011)*dust;
         if(finish>0.){
             // Vzor sleduje kost i při změně směru. Mipmapy slučují jemné chlupy v dálce.
-            vec2 uv0=vec2(pos.x+pos.z*.67,pos.y+pos.z*.32);
+            vec2 uv0=vec2(pos.x+pos.z*.76,pos.y+pos.z*.32);
             vec2 uv1=vec2(pos.z-pos.x*.36,pos.y+pos.x*.55);
             vec4 field=texture(skinMap,uv0*.96,-.41);
             vec4 detail=texture(skinMap,uv1*1.74,-.32);
+            // Jemné rýhy v mokré kůži a záblesk na hranách přímo ve směru světla.
+            vec4 fleck=texture(skinMap,uv1*3.93,-.25);
+            vec3 normal=normalize(surface.xyz+vec3(fleck.b-.5,field.g-.5,detail.b-.5)*.24);
+            float spec=pow(max(0.,dot(normal,normalize(vec3(-.48,-1.28,1.05)))),24.);
+            float side=pow(max(0.,dot(normal,normalize(vec3(.91,.18,.64)))),6.);
             float frost=(field.g-.5)*.51+(detail.g-.5)*.34;
             if(finish<1.5){
-                float hair=(field.r-.5)*.49+(detail.r-.5)*.24;
-                base*=.94+hair+frost*.72;
+                float hair=(fleck.r-.5)*.58+(detail.r-.5)*.24;
+                base+=vec3(.059,.065,.074)*spec;
+                base*=.94+hair+frost*.61;
                 base+=vec3(.142,.116,.085)*max(hair,0.);
             }else if(finish<2.5){
                 float d=field.g*.7+detail.g*.3;
                 float pattern=smoothstep(.57,.642,d);
                 float border=smoothstep(.506,.596,d)-pattern;
                 base*=.86+border*.38-pattern*.59+(detail.b-.5)*.56;
-                base+=vec3(.18,.19,.146)*smoothstep(.76,.96,field.b);
+                base+=vec3(.174,.187,.167)*smoothstep(.78,.96,field.b);
+                base+=vec3(.227,.246,.235)*spec*(.72+fleck.g);
             }else if(finish<3.5){
                 float oxide=smoothstep(.55,.74,field.g+.18*(detail.g-.5));
                 base=mix(base,base*vec3(.98,.55,.31),oxide*.75);
                 base=base*(.91+frost)+vec3(.32,.288,.231)*smoothstep(.59,.91,field.a);
             }else{
-                base*=.85+frost+(detail.b-.5)*.56;
+                float scars=smoothstep(.444,.482,detail.g)-smoothstep(.49,.54,detail.g);
+                base*=vec3(.94,.94,.937)+frost+(fleck.b-.5)*.34-vec3(.093,.219,.225)*scars;
+                base+=vec3(.153,.154,.147)*spec*(.59+detail.b);
                 base+=vec3(.085,.021,.006)*smoothstep(.58,.8,field.g);
             }
+            base+=vec3(.189,.215,.226)*side*surface.w;
+            base=mix(vec3(dot(base,vec3(.27,.58,.15))),base,.87);
         }
         if(texcoord.x>.0001){
             vec4 source=texture(skinMap,texcoord,-.34);
@@ -148,7 +163,7 @@ window.PPTela=(()=>{
             }
             // Přimíchání barev zachovává jas původních švů a texturu povrchu.
             ink*=mix(vec3(1.),.43+1.6*tint.rgb,tint.a);
-            base=mix(base,ink*fabricLight,smoothstep(.35,.91,source.a));
+            base=mix(base,ink*fabricLight*(.948+.067*smoothstep(-.25,.84,surface.z))+.045*pow(max(0.,dot(surface.xyz,vec3(-.39,-.61,.68))),14.),smoothstep(.35,.91,source.a));
         }
         pixel=vec4(base,1.);
     }`;
@@ -221,7 +236,7 @@ window.PPTela=(()=>{
         }
         for(let y=0;y<n;y++)for(let x=0;x<n;x++){
             const i=(y*n+x)*4,d=sample(x/8,y/8,16),k=sample(x/4,y/4,32);
-            const stripe=x+2.6*d+1.4*k;
+            const stripe=x+4.3*d+1.41*k+.56*sample(x/2,y/2,64);
             const v=Math.floor(stripe);
             pixels[i]=255*sample(v,y/8,128);
             pixels[i+1]=255*(.54*d+.3*k+.16*sample(x/2,y/2,64));
@@ -235,6 +250,7 @@ window.PPTela=(()=>{
         return swatch;
     }
     function finishOf(id){
+        if(id.startsWith('mut-'))return id==='mut-vlk-trn'?1:/-(mor|krev)$/.test(id)?4:2;
         if(/^(pes|vlk|bestie|divoky|krysa|kocka|medved|vran)$/.test(id))return 1;
         if(/^(zaba|jester|hydra|had|ryba|pavouk|netopyr|cerv)$/.test(id))return 2;
         if(/^(stroj|vez|dron)$/.test(id))return 3;
@@ -251,10 +267,10 @@ window.PPTela=(()=>{
     }
     function add(id,bytes){data.set(id,bytes);}
     function getPack(id){
-        const group=pack.get(id)||'hrdina';
+        const group=id.startsWith('mut-')?'mutace':id.startsWith('role-')?'profese':pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
-            s.src=new URL('modely-'+group+'.js?v='+'bestiar3',base);
+            s.src=new URL('modely-'+group+'.js?v='+'pustina6',base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -560,7 +576,10 @@ window.PPTela=(()=>{
                 step.walk!=null?'walk':step.defend?'defend':step.guard?'guard':step.activity||'idle';
             const move=mode==='walk'||mode==='hit'||mode==='attack'||mode==='fall'||Math.abs(delta)>.02||
                 ['dron','vran','netopyr','ryba','had','cerv'].includes(id);
-            const skin=id+(kit?.signature||'')+(model.color||'');
+            // Vlastní zbroj společníka má přednost před profesní vrstvou.
+            const role=kit?.role&&!kit.body?get('role-'+kit.role):null;
+            const growth=model.growth&&!kit?get(model.growth):null;
+            const skin=id+(kit?.signature||'')+(model.color||'')+(role?'*':'')+(growth?model.growth:'');
             const equipped=!!(kit?.prop&&kit.icon?.naturalWidth&&!portrait&&!soft);
             const signature=skin+equipped+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
             const interval=detail?15:s.animating?(eco()?46:15):studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):(move||s.until>s.stamp)?(eco()?46:15):(eco()?218:101);
@@ -600,6 +619,12 @@ window.PPTela=(()=>{
                     const blink=(now+1537*s.seed)%5210;
                     const level=1-ease(clamp(Math.abs(blink-1460)/128));
                     gl.uniform3f(uniform.lids,kit.g==='z'?475:166,kit.g==='z'?158:150,level);
+                }
+                if(growth&&growth.count===body.count){
+                    growth.mat.set(body.mat);part(growth,null,0);
+                }
+                if(role&&role.count===body.count){
+                    role.mat.set(body.mat);part(role,null,0);
                 }
                 if(face){
                     face.mat.set(body.mat.subarray(body.head*16,body.head*16+16),face.head*16);

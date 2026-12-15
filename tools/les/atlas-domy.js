@@ -1,6 +1,7 @@
 // Spusť node tools/les/atlas-domy.js <adresář s rendery 880 × 880>
 // Každá fáze dostane dvoupixelový přesah kvůli bilineární filtraci.
 const {execFileSync:run}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
+const wide=!!process.env.DVORCE;
 const src=process.argv[2],dest=path.join(__dirname,'../../hra/rez'),maps=[];
 for(let n=0;n<5;n++){
     const parts=Array.from({length:16},(_,i)=>{
@@ -15,6 +16,6 @@ for(let n=0;n<5;n++){
         cmd.push('(',t.file,'-crop',t.w+'x'+t.h+'+'+t.x+'+'+t.y,'+repage',')','-geometry','+'+x+'+'+y,'-composite');
         map[t.i]=[x,y,t.x,t.y,t.w,t.h];line=Math.max(line,t.h);x+=t.w;
     }
-    run('convert',['-size','1632x'+(y+line),'xc:none',...cmd,'-quality','92','-define','webp:method=6',path.join(dest,'les-dum-'+n+'.webp')]);
+    run('convert',['-size','1632x'+(y+line),'xc:none',...cmd,'-quality','92','-define','webp:method=6',path.join(dest,(wide?'les-dum-siroky-':'les-dum-')+n+'.webp')]);
 }
-fs.writeFileSync(path.join(dest,'fasady.js'),'window.PPFasady='+JSON.stringify(maps)+';\n');
+fs.writeFileSync(path.join(dest,wide?'dvorky.js':'fasady.js'),(wide?'window.PPDvorky=':'window.PPFasady=')+JSON.stringify(maps)+';\n');

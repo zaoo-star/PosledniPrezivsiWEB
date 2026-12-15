@@ -100,6 +100,23 @@ window.PPTvorove=(()=>{
     ['lapka','general','bestie','stroj','hydra'].forEach((m,j)=>model(m,'clan_boss_t'+(1+j),[1.04,1.06,1.2,1.25,1.4][j],'#684335','zar'));
     ['chodec','pavouk','obr','cerv','vedec','medved','jester','stroj','kralovna','hydra'].forEach((m,j)=>
         model(m,'abyss'+(j+1),[1.07,1.5,1.05,1.33,1.49,1.45,1.06,1.26,1.45,1.49][j],'#673c53',j%3===0?'zar':j%3===1?'jed':'blesk'));
+    // Druhá síť sdílí stejné klouby. V mapě ani v uložené hře nevznikají nové jednotky.
+    const traits={
+        mraz:'ice_mutant ice_titan',
+        zar:'fire_mutant electric_mutant',
+        kost:'mutant_giant giant_mutant zombie_hulk ghoul warden_ghoul cellar_king behemoth abyss6',
+        trn:'mutant_brute mutant_behemoth alpha_wolf cave_bear swamp_creature irradiated_beast nuclear_abomination cave_queen abyss7 clan_boss_t3',
+        mor:'toxic_zombie glowing_ghoul glowing_one corporate_zombie mutant_rat acid_beast toxic_beast swamp_beast chemical_horror plague_mother rad_hydra abyss1 clan_boss_t5',
+        krev:'feral zombie_chief mutant_dog',
+        krunyr:'project_x bio_abomination swarm_queen abyss2 abyss3 abyss9',
+        sul:'ancient_leviathan'
+    };
+    for(const [trait,ids] of Object.entries(traits)){
+        for(const id of ids.split(' ')){
+            const m=kinds.get(id);
+            if(m)m.growth='mut-'+m.name+'-'+trait;
+        }
+    }
     const air=n=>n==='dron'||n==='vran'||n==='netopyr',reduced=matchMedia('(prefers-reduced-motion: reduce)');
     function nameOf(u){
         if(u.isCompanion)return cv2CompanionArt(u.companionId,u.icon);

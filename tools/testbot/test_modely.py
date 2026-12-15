@@ -55,6 +55,39 @@ class Modely(unittest.TestCase):
         self.js("async ids=>{for(const id of ids) await snimky(id);await snimky(ids[0])}", ids)
         self.assertLessEqual(self.js("PPTela.count"), 24)
 
+    def test_mutace_v_pohybu(self):
+        self.plocha()
+        result = self.js("""async()=>{
+            const ids=[...ENEMIES.map(e=>e.id),...Object.keys(DUNGEON_BOSSES),...WORLD_BOSSES.map(e=>e.id),
+                ...Array.from({length:10},(_,i)=>'abyss'+(i+1)),...Array.from({length:5},(_,i)=>'clan_boss_t'+(i+1))];
+            const byPart=new Map();
+            for(const id of ids){
+                const m=PPTvorove.model(id);
+                if(m?.growth)byPart.set(m.growth,m);
+            }
+            const c=document.createElement('canvas');c.width=c.height=190;
+            const g=c.getContext('2d',{willReadFrequently:true});g.translate(95,146);
+            const failures=[];
+            for(const m of byPart.values()){
+                for(const key of [m.name,m.growth])if(!await PPTela.request(key))throw Error(key);
+                for(const step of [{walk:.27},{guard:true,attack:.55}]){
+                    const paint=growth=>{
+                        g.clearRect(-95,-146,190,190);
+                        if(!PPTela.draw(g,{}, {name:m.name,growth},.93,step,119,700,null))throw Error(m.name);
+                        return g.getImageData(0,0,190,190).data;
+                    };
+                    const a=paint(null),b=paint(m.growth);
+                    let changes=0;
+                    for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])>36)changes++;
+                    if(changes<5)failures.push([m.growth,changes]);
+                }
+            }
+            return [byPart.size,failures,PPTela.count];
+        }""")
+        self.assertEqual(result[1],[])
+        self.assertEqual(result[0],27)
+        self.assertLessEqual(result[2],24)
+
     def test_vystroj(self):
         self.plocha()
         self.js("""async()=>{

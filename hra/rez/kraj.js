@@ -173,7 +173,9 @@ window.PPKraj=(()=>{
                 const group=E.enemies.filter(e=>isHuman(e));
                 if(group.length>1){
                     const base=group[0].cell;
-                    const dest=map.near(base).find(p=>!solid(p)&&dist(p,E.ve2.hero)>3&&!map.inner(p)&&
+                    const watch=E.les.revision>=6?map.all.filter(p=>dist(p,base)===3&&
+                        E.enemies.every(e=>e===group[1]||dist(p,e.cell)>=3)&&houses.every(h=>dist(p,h.door)>1)):map.near(base);
+                    const dest=watch.find(p=>!solid(p)&&dist(p,E.ve2.hero)>3&&!map.inner(p)&&
                         !passages.some(e=>dist(p,e.gate)<2)&&!E.enemies.some(e=>same(p,e.cell))&&!E.lootItems.some(o=>same(p,o.cell)));
                     if(dest){group[1].cell=dest;x.story.push('Dvojice hlídá nový tábor.');r.camp=base;}
                 }

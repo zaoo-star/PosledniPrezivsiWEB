@@ -34,7 +34,7 @@ class Pruzkum(unittest.TestCase):
     def opened(self, loc='river_crossing'):
         self.page.wait_for_function("""id=>{
             const E=window._explore3D,c=document.getElementById('ve2c');
-            return E?.les?.revision===5 && E.locationId===id && c?.width>300 && E.ve2?.hero &&
+            return E?.les?.revision===6 && E.locationId===id && c?.width>300 && E.ve2?.hero &&
                 PPLes.point(E,E.ve2.hero) && document.querySelector('#cv2.ve2.les');
         }""",arg=loc)
         self.assertEqual(self.js("""()=>document.querySelectorAll('[onclick*=dungeonExploreMove]').length"""),0)

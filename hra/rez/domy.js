@@ -6,7 +6,8 @@ window.PPDomy=(()=>{
         zem:[1,0],pole:[1,3],snih:[4],mesto:[3,0],pevnost:[2,3],tovarna:[0,2],
         pustina:[0,1],dul:[0,1],sopka:[2,0],pristav:[0,3],mocal:[1,0],laborator:[2,0],hrbitov:[3,1]
     };
-    const textures=zone=>(mix[zone]||mix.zem).map(i=>'les-dum-'+i);
+    const file=(i,wide)=>(wide?'les-dum-siroky-':'les-dum-')+i;
+    const textures=(zone,wide)=>(mix[zone]||mix.zem).map(i=>file(i,wide));
     const tiles=[[0,980,20,196,400,224]];
     for(let n=0;n<3;n++)for(let i=0;i<4;i++){
         tiles.push([220*i,270*n,i===0||i===3?26:194,(i<2?142:58)+(n===2?120:0),220,n===2?154:270]);
@@ -24,7 +25,7 @@ window.PPDomy=(()=>{
             const parts=[];
             for(const q of cells){
                 const a=pos(q),x=(a.x-h.centre.x)*(h.flip?-1:1),y=a.y-h.centre.y;
-                if(Math.abs(x)>129||Math.abs(y)>91)continue;
+                if(Math.abs(x)>(h.size>1?193:129)||Math.abs(y)>91)continue;
                 const side=y>0?(x<0?0:1):(x<0?3:2);
                 const wall=walls[side];
                 const o={x:q.x,y:q.y,i:36,wall,key:wall.key+'x'+q.x+'y'+q.y,p:{x:a.x,y:a.y,s:1}};
@@ -39,15 +40,15 @@ window.PPDomy=(()=>{
             const m=h.model;
             if(!m||m.fallen||h.inside(u)||h.door.x===u.x&&h.door.y===u.y)continue;
             const a=G.point(h.centre.x,h.centre.y);
-            const x=(point.x-a.x)/G.z*(h.flip?-1:1),y=(point.y-a.y)/G.z;
+            const x=(point.x-a.x)/G.z*(h.flip?-1:1)/h.size,y=(point.y-a.y)/G.z/h.size;
             const side=x<0?0:1,base=70-Math.abs(x)*.51;
-            const roof=whole&&!m.gaps&&y<base-(m.model===3?151:86)&&y>-base-(m.model===3?194:132);
-            if(Math.abs(x)>136||y>base+3||!roof&&(y<base-(m.model===3?151:86)||m.walls[side].level===2))continue;
-            if(!whole&&side===1&&Math.abs(x-90)<23&&y>base-59)continue;
+            const roof=whole&&!m.gaps&&y<base-(m.model===3?151:86)/h.size&&y>-base-(m.model===3?194:132)/h.size;
+            if(Math.abs(x)>136||y>base+3||!roof&&(y<base-(m.model===3?151:86)/h.size||m.walls[side].level===2))continue;
+            if(!whole&&side===1&&Math.abs(x-90)<23&&y>base-59/h.size)continue;
             let best=null,score=Infinity;
             for(const o of m.parts){
                 if(!roof&&o.wall.side!==side||o.gone)continue;
-                const d=Math.abs(o.p.x-h.centre.x-x*(h.flip?-1:1))+dist(u,o)*10+(clear(u,o)?0:500);
+                const d=Math.abs(o.p.x-h.centre.x-x*h.size*(h.flip?-1:1))+dist(u,o)*10+(clear(u,o)?0:500);
                 if(d<score){best=o;score=d;}
             }
             if(best)return best;
@@ -78,7 +79,7 @@ window.PPDomy=(()=>{
     }
     function tile(g,atlas,n,a=1){
         if(a<=0)return;
-        const hd=atlas.naturalWidth===1632&&window.PPFasady?.[atlas.kind];
+        const hd=atlas.naturalWidth===1632&&(atlas.wide?window.PPDvorky:window.PPFasady)?.[atlas.kind];
         const [u,v,x,y,w,h]=hd?hd[n]:tiles[n],k=hd?2:1,scale=(PPTeren.metre*10.6/440)/k;
         g.save();g.globalAlpha*=a;
         g.drawImage(atlas,u,v,w,h,(x-220*k)*scale,(y-315*k)*scale,w*scale,h*scale);
@@ -115,8 +116,8 @@ window.PPDomy=(()=>{
         g.restore();
     }
     function draw(g,h,atlas,front,roof,behind,inside,t){
-        const m=h.model;atlas.kind=m.model;
-        g.save();g.translate(h.centre.x,h.centre.y);if(h.flip)g.scale(-1,1);
+        const m=h.model;atlas.kind=m.model;atlas.wide=h.size>1;
+        g.save();g.translate(h.centre.x,h.centre.y);g.scale(h.flip?-h.size:h.size,h.size);
         if(!front){
             tile(g,atlas,0);
             if(m.fallen)tile(g,atlas,15);
@@ -136,7 +137,7 @@ window.PPDomy=(()=>{
                     paint(.23);
                     g.save();
                     for(const p of behind){
-                        const x=(p.x-h.centre.x)*(h.flip?-1:1),y=p.y-h.centre.y;
+                        const x=(p.x-h.centre.x)*(h.flip?-1:1)/h.size,y=(p.y-h.centre.y)/h.size;
                         g.beginPath();g.rect(-190,-265,380,388);
                         g.ellipse(x,y-38,53,70,0,0,Math.PI*2);
                         g.clip('evenodd');
@@ -149,5 +150,5 @@ window.PPDomy=(()=>{
         }
         g.restore();
     }
-    return {attach,change,restore,draw,textures,pick};
+    return {file,attach,change,restore,draw,textures,pick};
 })();

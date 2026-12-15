@@ -85,7 +85,7 @@ def quadruped():
     bear=druh=='medved';beast=druh=='bestie';hydra=druh=='hydra';lizard=druh=='jester'
     mutant=beast or hydra or lizard
     coat1,coat2,coat3={
-        'pes':('87512c','272427','bf9159'),'divoky':('8a5741','4b2a1e','ab8361'),
+        'pes':('87512c','272427','bf9159'),'divoky':('6a503b','2b2723','ad896c'),
         'vlk':('827c6c','373431','d5cdb5'),'bestie':('694a38','302421','ad815d'),
         'krysa':('726052','403832','ad9680'),'kocka':('866f54','302c29','ead9bc'),
         'medved':('573e2e','30251e','ab805d'),'jester':('736240','374134','cca25c'),
@@ -110,11 +110,32 @@ def quadruped():
        (-.053,.035,.94,.192),(.04,.053,.83,.16),(.13,.066,.77,.145),
        (.23,.052,.92,.16),(.315,.041,1.03,.187),(.388,.031,.96,.177),(.454,.026,.64,.127),(.492,.037,.19,.04)]
     tube(body,[(0,y,z*V,r*W,h*V) for y,z,r,h in profile],fur,22,pigment,.027,(0,1,0))
-    headZ=.155 if rat else .251 if cat else .225 if bear else .30
-    headY=-.543 if bear else -.555
+    headZ=.155 if rat else .251 if cat else .20 if bear else .143 if stray or mutant else .224 if wolf else .288
+    headY=-.543 if bear else -.654 if stray or mutant else -.597
     # Šíje a hříva se rozšiřují směrem ke kohoutku.
     tube(body,[(0,-.309,.025,.16,.17),(0,-.36,.083,W*1.13,.206),(0,-.413,.155,W*1.03,.19),
-               (0,-.475,headZ*.79,W*.87,.152),(0,-.538,headZ,W*.76,.135)],fur,18,pigment,.023)
+               (0,-.475,headZ*.79,W*.87,.152),(0,headY+.025,headZ,W*.76,.135)],fur,18,pigment,.023)
+    # Chlupy v trsech sledují profil hrudníku. Jedna síť sdílí kloub
+    # i při změně postoje, vrcholy u kořene jsou tmavší než špičky.
+    if not lizard and not hydra:
+        points=[];tri=[];colors=[]
+        for j in range(1290 if bear or wolf else 910):
+            i=rng.randrange(1,len(profile)-2)
+            y,z,r,h=mix(profile[i],profile[i+1],rng.random())
+            a=rng.uniform(-1.04,4.19)
+            u=Vector((cos(a),0,sin(a)))
+            v=Vector((-sin(a),0,cos(a)))
+            b=Vector((r*W*u.x,y,V*(z+h*u.z)))
+            k=(.158 if bear or wolf else .091 if not rat else .047)*rng.uniform(.52,1.4)
+            if y<-.22 and u.z>.45 and (stray or mutant):k*=1.8
+            f=Vector((rng.uniform(-.13,.13),.79,-.23))+.57*u
+            w=rng.uniform(.004,.015)
+            c=mix(pigment(b,i,j),D,rng.random()*.37)
+            e=len(points)
+            points.extend([b-u*.014-v*w,b-u*.014+v*w,b+f*k*.43+u*.009,b+f*k*.51+v*w*.76,b+f*k-Vector((0,0,k*.135))])
+            colors.extend([mix(c,D,.67),mix(c,D,.6),c,c,mix(c,P,rng.random()*.44)])
+            tri.extend([(e,e+1,e+2),(e+1,e+3,e+2),(e+2,e+3,e+4)])
+        shell(body,points,tri,fur,colors,'Podsada')
     for s in (-1,1):
         if not rat and not lizard:
             for j in range(21 if wolf or bear else 12):
@@ -126,8 +147,8 @@ def quadruped():
             for j in range(3):cord(body,[(s*.174,-.37+j*.054,.128),(s*.197,-.32+j*.055,-.014),(s*.175,-.3+j*.055,-.09)],.009,blood)
     if dog or cat:
         strap=material('743d27');web=material('594c32');edge=material('b49761')
-        tube(body,[(0,-.431,.178,.189,.194),(0,-.469,.213,.178,.187),(0,-.483,.228,.176,.18)],red,22)
-        box(body,(0,-.606,.104),(.054,.022,.069),gold,.007)
+        tube(body,[(0,-.431,.178,.189,.194),(0,-.469,.213,.178,.187),(0,-.483,.228,.176,.18)],strap,22)
+        box(body,(0,-.606,.104),(.043,.021,.051),rust,.007)
         if dog:
             for y in (-.13,.125):
                 path=[(cos(a*pi/12)*(.174 if y<0 else .151),y,.042+sin(a*pi/12)*(.217 if y<0 else .173)) for a in range(25)]
@@ -179,20 +200,39 @@ def quadruped():
         return mix(c,P,(-z-.075)*10 if not dog else (abs(x)-z-.19)*7)
     tube(skull,[(0,y*short,z,w,h) for y,z,w,h in face],fur,22,mask,.015,(0,1,0))
     nose=material('201d1c',.19);rose=material('a56d62')
-    oval3(skull,(0,-.353*short,-.023),(.056,.039,.037),rose if rat or cat else nose,13,6)
-    jaw.location=(0,-.089*short,-.072)
+    oval3(skull,(0,-.353*short,-.023),(.061,.047,.046),rose if rat or cat else nose,13,6)
+    jaw.location=(0,-.089*short,-.095)
     tube(jaw,[(0,-.253*short,.004,.023,.013),(0,-.216*short,.006,.051,.035),
               (0,-.11*short,.011,.069,.045),(0,-.024,.012,.097,.049),(0,.072,.013,.067,.041)],dark,13)
     oval3(jaw,(0,-.154*short,.039),(.051,.105*short,.014),gum)
     if dog or stray:oval3(jaw,(0,-.207,.046),(.037,.081,.013),rose)
     for s in (-1,1):
         oval3(skull,(s*.025,-.386*short,-.022),(.012,.008,.009),coal,8,4)
-        oval3(skull,(s*.049,-.276*short,-.066),(.036,.073*short,.033),fur if not dog else dark,12,6)
+        oval3(skull,(s*.049,-.276*short,-.066),(.036,.073*short,.026),fur if not dog else dark,12,6)
         cord(skull,[(s*.066,-.321*short,-.087),(s*.08,-.256*short,-.094),(s*.078,-.196*short,-.082),(s*.106,-.128*short,-.069)],.008,coal)
         if not cat:
             for j in range(3 if mutant else 1):
                 spot(skull,(s*.06,(-.27+.045*j)*short,-.076),(s*.058,(-.26+.045*j)*short,-(.171 if mutant else .123)),.018,horn)
-        iris(skull,s*.094,-.126*short,.038,.036 if cat else .024,s,eye if mutant else amber)
+        oval3(skull,(s*.093,-.126*short,.038),(.042,.032,.024),coal,11,6)
+        iris(skull,s*.092,-.151*short,.041,.034 if cat else .018,s,amber if mutant or stray or cat else material('85502a'))
+        tube(skull,[(s*.041,-.171*short,.049,.008),(s*.078,-.143*short,.072,.014),
+            (s*.126,-.094*short,.078,.024),(s*.142,-.019,.063,.029)],dark,9)
+        if not cat:
+            for j in range(2 if dog else 9):
+                u=(j+.5)/(3 if dog else 9)
+                x=.076*sin(u*1.93);y=(-.343+.187*u**1.95)*short
+                r=.008 if dog else .012 if j!=5 else .017
+                spot(skull,(s*x,y,-.076),(s*x*.95,y+.005,-.107-rng.random()*.022-(.039 if j==5 else 0)),r,horn)
+                spot(jaw,(s*x*.78,y+.096*short,.026),(s*x*.83,y+.082*short,.067+(.022 if j==4 else 0)),r*.85,horn)
+            tube(skull,[(s*.044,-.173,-.064,.042),(s*.046,-.157,-.102,.037),(s*.05,-.147,-.151,.025)],gum,8)
+        for k in range(36):
+            u=rng.random()
+            v=rng.uniform(-.056,.072)
+            x=.117+.035*sin(pi*u)
+            tuft(skull,(s*x,-.123+.157*u,v),(s*(x+.021+rng.random()*.045),-.037+.204*u,v-.076),.013,dark if k%3 else fur)
+        if stray or mutant:
+            for k in range(3):
+                cord(skull,[(s*.041,-.242+k*.021,.021),(s*.075,-.228+k*.021,-.012),(s*.085,-.216+k*.021,-.031)],.006,dark)
         oval3(skull,(s*.095,-.114*short,.074),(.047,.022,.011),fur if not cat else dark,10,5,(.13,-.25*s,.41*s))
         for j in range(4):
             tuft(skull,(s*.115,-.072+.035*j,-.006),(s*(.179-.006*j),.051+.027*j,-.044-.024*j),.037,fur if j%2 else pale)
@@ -205,9 +245,9 @@ def quadruped():
         elif lizard:
             tube(skull,[(s*.117,.04,.08,.048),(s*.178,.109,.179,.034),(s*.195,.24,.242,.002)],horn)
         else:
-            k=.75 if cat else .82 if wolf else 1
-            r=.245 if stray and s<0 else .058
-            h=.219 if stray and s<0 else .115+.208*k
+            k=.58 if cat else .63 if wolf or stray else .78
+            r=.156 if stray and s<0 else .058
+            h=.19 if stray and s<0 else .115+.208*k
             tube(skull,[(s*.082,.033,.097,.082,.052),(s*.101,.029,.153,.079,.041),
                          (s*.137,.044,.112+.13*k,.044,.024),(s*.149,r,h,.006,.007)],dark,12,axis=(0,0,1))
             tube(skull,[(s*.094,-.014,.13,.048,.009),(s*.11,-.013,.167,.05,.009),
@@ -237,9 +277,11 @@ def quadruped():
             paw.scale=(V,)*3
             pad=dark if mutant or wolf or bear else pale if cat else fur
             oval3(paw,(0,-.019,.031),(.064,.074,.047),pad,10,6)
+            tube(paw,[(0,-.013,.018,.051,.056),(0,0,.056,.055,.05),(0,.008,.102,.041,.042),
+                 (0,.014,.134,.033,.036)],fur,10,rough=.05)
             for k in (-1.5,-.5,.5,1.5):
                 y=-.099+.018*abs(k)
-                oval3(paw,(k*.029,y,.018),(.021,.036,.03),pad,8,4)
+                oval3(paw,(k*.029,y,.018),(.023,.037,.031),pad,8,4)
                 spot(paw,(k*.03,y-.021,.022),(k*.032,y-.055,.001),.012,coal if not mutant else horn)
             legs.append((s,front,chain,paw))
     def poseAnimal(i):
@@ -248,8 +290,8 @@ def quadruped():
         body.location=(.017*sin(t) if run else 0,-atk*.11,H+bounce+lift*.69)
         body.rotation_euler=(.036*cos(t) if run else .116*atk,.029*sin(t),.043*sin(t))
         skull.location=(0,headY-.044*atk,headZ-.069*atk)
-        skull.rotation_euler=(.064+.062*sin(2*t)-.19*atk,0,.42 if i==19 else -.128 if i==18 else -.04*sin(t))
-        jaw.rotation_euler.x=.62 if i in (14,15) else .18+.06*sin(t) if run or i==13 else .19 if dog else .07
+        skull.rotation_euler=((.046 if dog or stray else -.026)+.052*sin(2*t)-.19*atk,0,.42 if i==19 else -.128 if i==18 else -.04*sin(t))
+        jaw.rotation_euler.x=.83 if i in (14,15) else (.15 if cat or rat else .205 if dog else .51 if stray or mutant else .356)+(.09 if i==18 else .047*sin(t))
         for s,n in necks:n.rotation_euler=(.26*sin(t+s)+atk*.83,0,s*.27*cos(t+s))
         for j,o in enumerate(tail):
             a=1.04 if cat else -.24 if rat else -.44
@@ -260,13 +302,13 @@ def quadruped():
             swing=max(0,(phase-.58)/.42)
             raiseFoot=sin(pi*swing) if run else 0
             along=phase/.58*2-1 if phase<.58 else cos(swing*pi)
-            step=.26*along if run else -.042*s
+            step=.26*along if run else -.074*s
             x=s*(W*.79);y=front*.303
             z=body.location.z
             shoulder=(x+body.location.x,y-3*atk*.024,z+.018)
             foot=(x+s*.021,y+step+(.055 if hind else -.044)-atk*(.06 if hind else .18),.013*V+.122*V*raiseFoot)
             elbow=(x+s*.022,y+(.45*step)+(-.089 if hind else .069)-.077*atk,z*.56+.037*raiseFoot)
-            heel=(x+s*.023,foot[1]+(.072 if hind else .022)+.06*raiseFoot,foot[2]+(.178 if hind else .139)*V)
+            heel=(x+s*.023,foot[1]+(.072 if hind else .022)+.06*raiseFoot,foot[2]+(.178 if hind else .108)*V)
             pivot(chain,[shoulder,elbow,heel,(foot[0],foot[1],foot[2]+.025)])
             paw.location=foot;paw.rotation_euler=(.351*raiseFoot,0,s*.074)
     return poseAnimal
@@ -274,8 +316,8 @@ def quadruped():
 def amphibian():
     # Lebka, dolní čelist a hřbet jsou nezávislé. Zadní chodidla zůstávají na zemi
     # i poté, co se ramena zvednou, a při doskoku se pořadí obrátí.
-    moss=material('69713b');brown=material('534632');cream=material('c4ac67')
-    green=material('86863d');deep=material('262e1f');vent=material('c79438')
+    moss=material('58593b');brown=material('534632');cream=material('9a8859')
+    green=material('686637');deep=material('262e1f');vent=material('c79438')
     M,D,P=map(rgb,(moss,deep,cream))
     def skin(v,i,j):
         x,y,z=v
@@ -298,12 +340,13 @@ def amphibian():
                 (.29,-.359,-.093),(.361,-.26,-.097),(.388,-.152,-.102),(.39,-.074,-.093)]]
         cord(skull,arch,.018,deep)
         cord(skull,[(x,y-.003,z+.017) for x,y,z in arch],.009,cream)
-        for j in range(6):
-            a=.21+j*.2;x=.364*sin(a);y=-.12-.303*cos(a)
-            if j in (1,4):spot(skull,(s*x,y,-.069),(s*x,y-.003,-.129),.016,horn)
+        for j in range(17):
+            a=.051+j*.081;x=.364*sin(a);y=-.12-.303*cos(a)
+            spot(skull,(s*x,y,-.073),(s*x,y-.021,-.122-rng.random()*.071),.013,horn)
+            spot(jaw,(s*x*.94,y+.012,.006),(s*x*.966,y-.009,.048+rng.random()*.021),.012,horn)
         oval3(skull,(s*.117,-.39,.014),(.033,.023,.02),deep)
         oval3(skull,(s*.246,-.115,.141),(.157,.165,.161),moss,15,8,dye=skin)
-        iris(skull,s*.261,-.229,.177,.103,s,amber,True)
+        iris(skull,s*.261,-.229,.177,.076,s,amber,True)
         tube(skull,[(s*.139,-.161,.161,.025),(s*.155,-.189,.225,.042),(s*.208,-.201,.269,.044),
                      (s*.27,-.192,.287,.047),(s*.333,-.165,.255,.041),(s*.374,-.115,.176,.027),
                      (s*.375,-.065,.13,.017)],green,10)
@@ -360,7 +403,7 @@ def amphibian():
         skull.location=(0,-.309-.036*atk,.058-.038*atk)
         skull.rotation_euler=(.046+.041*cos(2*t)-.27*atk,0,.19 if i==19 else -.038 if i==18 else 0)
         jaw.location=(0,-.001,-.112)
-        jaw.rotation_euler.x=.49 if i in (14,15) else .027+.042*flight if run else .069 if i==18 else .004
+        jaw.rotation_euler.x=.49 if i in (14,15) else .027+.042*flight if run else .274 if i==18 else .174
         for s,front,chain,pad in legs:
             hind=front>0
             a=k(.17,.824) if hind else k(.069,.71)
@@ -402,6 +445,10 @@ def plumage(wings,bat):
         for s in (-1,1):
             oval3(skull,(s*.036,-.437,.088),(.023,.018,.02),coal)
             spot(skull,(s*.046,-.42,.05),(s*.039,-.447,-.018),.016,flash)
+    for j in range(184):
+        a=rng.uniform(0,2*pi);y=rng.uniform(-.135,.19)
+        p=Vector((.148*cos(a),y,.15*sin(a)))
+        tuft(body,p,p+Vector((.057*cos(a),rng.uniform(.06,.172),.058*sin(a))),.015,ink if j%4 else blue)
     for s,a,b in wings:
         iris(skull,s*.102,-.338,.141,.029,s,eye if bat else amber)
         if bat:
@@ -436,7 +483,7 @@ def mechanics():
     drone=druh=='dron'
     p=body if drone else skull
     y,z=(-.508,.01) if drone else (-.458,.394)
-    petrol=material('305b60',.57);brass=material('be8849',.64)
+    petrol=material('305b60',.57);brass=material('997345',.64)
     for j,(r,m) in enumerate(((.14,iron),(.122,brass),(.104,coal),(.079,glass if druh=='stroj' else eye),(.056,black))):
         cone(p,(0,y-.012*j,z),.021,r,r,m,1,(pi/2,0,0))
     oval3(p,(-.027,y-.067,z+.031),(.013,.01,.013),flash)
@@ -452,6 +499,11 @@ def mechanics():
             cord(p,[(s*.48,-.192,.361),(s*.552,.029,.552),(s*.468,.275,.502),(s*.356,.362,.224)],.041,black)
             cord(p,[(s*.48,-.192,.36),(s*.533,.017,.577),(s*.454,.275,.529),(s*.337,.366,.21)],.018,brass)
             for j in range(5):box(p,(s*.173,.394,.249+.042*j),(.19,.039,.019),coal,0)
+        for j in range(7):
+            y=(j-3)*.07
+            box(p,(s*(.312 if drone else .413),y,.184 if drone else .56),(.065,.023,.072),coal,.005)
+            oval3(p,(s*(.338 if drone else .441),y,.207 if drone else .592),(.015,.012,.014),steel,7,4)
+        cord(p,[(s*.2,-.312,.187),(s*.32,-.326,.203),(s*.406,-.209,.151),(s*.402,.191,.161),(s*.23,.339,.142)],.02,coal)
     if not drone:
         box(p,(0,-.013,.692),(.383,.51,.032),iron,.016)
         for j in range(7):box(p,(0,-.205+j*.061,.709),(.315,.036,.025),black,.007)
@@ -469,6 +521,11 @@ def arachnid():
             cord(body,[(s*.12,y,.087+.372*r),(s*.285*r,y+.062,.105+.297*r),(s*.409*r,y,.112+.105*r)],.017,stripe if i%3==1 else shellmat)
         tube(skull,[(s*.158,-.491,-.024,.061),(s*.219,-.649,-.08,.074),(s*.188,-.753,-.163,.041),(s*.127,-.798,-.221,.002)],shellmat,9)
         iris(skull,s*.088,-.618,.17,.073,s,amber)
+    for j in range(390):
+        a=rng.uniform(0,pi*2);b=rng.uniform(-1,1)
+        n=Vector((cos(a)*cos(b),sin(a)*cos(b),sin(b)))
+        p=Vector((.44*n.x,.29+.51*n.y,.097+.37*n.z))
+        tuft(body,p,p+n*rng.uniform(.04,.11)+Vector((0,.062,.007)),.009,hide if j%5 else shellmat)
     for s,i,leg in legs:
         oval3(leg[1],(0,0,0),(.09,.091,.088),shellmat)
         for j in range(6):
@@ -526,3 +583,223 @@ def spine(p,a,b,width,m):
     tube(p,points,m,9,lambda v,i,j:mix(rgb(deep_shell),rgb(m),.11+i*.18),.073)
 
 deep_shell=material('534335')
+
+def fuse(p,step,budget,m,stain):
+    """Spojí objemy téhož kloubu přes pole vzdáleností. Pro hru zjednoduší povrch
+    až po vyhlazení a vybarví jednotlivé vrcholy v souřadnicích sítě."""
+    bpy.ops.object.select_all(action='DESELECT')
+    parts=[o for o in p.children if o.type=='MESH']
+    for ob in parts:ob.select_set(True)
+    ob=parts[0];bpy.context.view_layer.objects.active=ob
+    bpy.ops.object.join()
+    bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+    ob.data.remesh_voxel_size=step
+    bpy.ops.object.voxel_remesh()
+    for kind,opts in [('SMOOTH',dict(iterations=5,factor=.82)),('DECIMATE',dict(ratio=min(1.,budget/len(ob.data.vertices))))]:
+        mod=ob.modifiers.new(kind,kind)
+        for k,v in opts.items():setattr(mod,k,v)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    mesh=ob.data
+    mesh.materials.clear();mesh.materials.append(m)
+    for f in mesh.polygons:f.use_smooth=True
+    attr=mesh.color_attributes.new(name='srst',type='FLOAT_COLOR',domain='POINT')
+    for v in mesh.vertices:
+        x,y,z=v.co
+        a=sin(21*x+17*z+sin(28*y))*cos(y*33+z*13)+.6*sin(z*57-y*20)
+        v.co+=v.normal*step*(.15*a+rng.uniform(-.135,.135))
+        attr.data[v.index].color=(*stain(x,y,z,a),1)
+    mesh.update()
+    return ob
+
+def infected():
+    # Společná anatomie. Zesílení horní poloviny u obra, propadlý hrudník
+    # nakaženého, vnější chitin a nezávislé hřbetní končetiny matky.
+    brute=druh=='obr';queen=druh=='kralovna'
+    skin=material('857063' if brute else '554c46' if queen else '918477')
+    scab=material('4b2621');raw=material('883e30');marrow=material('af9270')
+    nails=material('3a302a');shellMat=material('392c2b',.18)
+    cloth=material('413933' if brute else '342925' if queen else '373a35')
+    def stain(x,y,z,a):
+        c=mix(rgb(skin),rgb(raw),max(0,a-.46)*.56)
+        return mix(c,rgb(scab),min(1,-a*.5+rng.uniform(-.08,.14)))
+    def bulge(p,xyz,w,rot=(0,0,0)):
+        oval3(p,xyz,w,skin,14,9,rot)
+    def tendon(p,seq,w,m=marrow):
+        tube(p,[(*v,w*t) for v,t in zip(seq,[.45,1,.86,.54,.2])],m,6,rough=.14)
+    def spur(p,a,d,w,m=marrow):
+        x,y,z=a;dx,dy,dz=d
+        tube(p,[(x+dx*t,y+dy*t*t,z+dz*(t*1.35-.35*t*t),w*r,w*r*.75) for t,r in [(0,1.08),(.2,.86),(.64,.5),(1,.034)]],m,7,rough=.18)
+    R=1 if brute else .66 if queen else .53
+    L=.82 if brute or queen else .78
+    # Svislý řez hrudníkem. Krk vystupuje dopředu mezi trapézy.
+    tube(body,[(0,y,z,w*R,h*(.58+.42*R)) for y,z,w,h in [
+        (0,-.105,.19,.102),(.021,.012,.254,.169),(.013,.161,.21,.128),(.011,.231,.251,.14),
+        (.029,.386,.36,.19),(.03,.505,.391,.211),(.056,.636,.32,.182),(.015,.72,.193,.111),
+        (-.145,.735,.148,.104),(-.249,.724,.129,.097)]],skin,23)
+    for s in (-1,1):
+        for x,y,z,w,d,h,angle in [(.178,-.131,.504,.19,.098,.116,.22),(.172,.033,.636,.153,.149,.213,-.92),
+                                  (.221,.125,.451,.119,.119,.198,.45),(.206,-.014,.263,.071,.135,.137,.29)]:
+            bulge(body,(s*x*R,y*(R*.63+.37),z),(w*R,d*R,h*(R*.54+.46)),(0,angle*s,0))
+        for k in range(5):
+            z=.434-.038*k
+            bulge(body,(s*(.274-.021*k)*R,-.084,z),(.096*R,.057*R,.021 if not brute else .032),(.4,-s*.45,.45*s))
+        for k in range(3 if brute else 0):
+            bulge(body,(s*.075,-.12,.18+.081*k),(.081,.047,.061),(.03,-s*.18,.12))
+        bulge(body,(s*.079*R,-.122,.681),(.064*R,.212,.074),(.29,0,s*.14))
+    fuse(body,.012,2040,skin,stain)
+    for s in (-1,1):
+        tendon(body,[(s*.025,-.18,.54),(s*.14*R,-.18,.598),(s*.236*R,-.136,.613),(s*.309*R,-.079,.605)],.017)
+        for i in range(5):
+            h=.42-i*.042
+            tendon(body,[(s*.079*R,-.144,h-.042),(s*.22*R,-.143,h-.012),
+              (s*(.337-.019*i)*R,-.091,h+.028),(s*(.331-.013*i)*R,.032,h+.05)],.012,scab if i%2 else marrow)
+        for i in range(4):
+            x=s*(.096+i*.029)*R
+            tendon(body,[(x,-.185,.59),(x+s*.011,-.21,.505),(x+s*.026,-.209,.481),(x+s*.022,-.185,.421)],.005,scab)
+        for j in range(6 if queen or brute else 0):
+            x=s*(.286-.042*j)*R
+            z=.614+.081*sin(j*.64)
+            spur(body,(x,.074,z),(s*(.07+.02*j),.18+.08*sin(j*2.7),.12+.043*(j%3)),.06,shellMat if queen else marrow)
+    for k in range(10):
+        z=.186+.056*k
+        y=.141+.12*sin(pi*k/11)
+        bulge(body,(0,y,z),(.037,.042,.034))
+        if k>3:spur(body,(0,y,z),(0,.047+.012*k,.071),.026,nails)
+    # Otrhaný nepravidelný okraj zbytků oděvu.
+    for j in range(24):
+        a=j*pi/12
+        h=rng.uniform(.076,.224) if not queen else rng.uniform(.14,.46)
+        pts=[]
+        for k in (0,.43,1):
+            for q in (-.15,0,.15):
+                f=a+q+.03*k
+                pts.append((sin(f)*((.103+.157*R)+k*.041),cos(f)*(.169+.055*k),.066-k*(h+rng.uniform(-.031,.031))))
+        shell(body,pts,[(k,k+1,k+4,k+3) for k in (0,1,3,4)],cloth if j%7 else hide)
+    tube(body,[(0,0,z,w*R+.114,d) for z,w,d in [(.018,.161,.183),(.096,.153,.179),(.117,.14,.164)]],hide,24,rough=.04)
+    box(body,(.04,-.187,.069),(.103,.016,.063),rust,.004,(0,.15,.23))
+    if not brute and not queen:
+        # Zbytek promočeného kabátu visí z jediného ramene.
+        tube(body,[(.085,.024,.696,.05,.106),(.115,.014,.61,.112,.17),(.135,.021,.474,.108,.188),
+                   (.13,.032,.354,.08,.173),(.103,.003,.222,.079,.151),(.103,0,.041,.086,.16)],cloth,17,rough=.12)
+        for j in range(5):tendon(body,[(.046,-.139,.53),(.065,-.145,.41),(.039,-.126,.31),(.046,-.125,.17-j*.026)],.007,hide)
+    # Čelo, očnice, lícní kosti, čelist a propadlý nos.
+    bulge(skull,(0,.021,.059),(.124,.143,.152))
+    bulge(skull,(0,-.041,.008),(.111,.117,.086))
+    bulge(skull,(0,-.126,-.035),(.089,.078,.051))
+    for s in (-1,1):
+        bulge(skull,(s*.067,-.104,.086),(.071,.052,.026),(.24,-s*.16,.31*s))
+        bulge(skull,(s*.085,-.078,.011),(.051,.079,.034),(.25,s*.57,.21*s))
+        bulge(skull,(s*.101,-.017,-.027),(.032,.067,.082),(.38,s*.24,.09))
+        bulge(skull,(s*.124,.01,.03),(.028,.021,.058),(-.27,.087,.07))
+    bulge(skull,(0,-.15,.036),(.031,.038,.06),(.39,0,0))
+    fuse(skull,.0058,1350,skin,stain)
+    skull.scale=(1.15,)*3 if brute else (.79,1.11,1.18) if queen else (.729,.827,.94)
+    jaw.location=(0,-.034,-.045)
+    tube(jaw,[(0,y,z,w,h) for y,z,w,h in [(-.175,-.06,.037,.018),(-.152,-.057,.07,.033),
+         (-.12,-.054,.086,.035),(-.059,-.046,.102,.027),(.015,-.017,.099,.022)]],skin,16,rough=.08,axis=(0,1,0))
+    oval3(jaw,(0,-.094,-.018),(.081,.077,.022),scab)
+    oval3(skull,(0,-.112,-.074),(.084,.057,.061),coal)
+    for s in (-1,1):
+        oval3(skull,(s*.061,-.137,.047),(.046,.029,.03),nails,11,6,(0,-.29*s,.18*s))
+        iris(skull,s*.063,-.154,.047,.015,s,amber if not queen else eye)
+        oval3(skull,(s*.013,-.181,.001),(.009,.013,.022),coal,8,4,(.46,-s*.29,0))
+        tendon(skull,[(s*.017,-.159,.062),(s*.061,-.155,.083),(s*.114,-.115,.084),(s*.126,-.083,.099)],.005,scab)
+        for k in range(4):
+            x=s*(.097+.006*k)
+            tendon(skull,[(x,-.128,.009),(x,-.117,-.028),(x*.77,-.147,-.082),(x*.62,-.13,-.101)],.007,raw)
+        for k in range(8):
+            a=(k+.5)*.177
+            x=s*.085*sin(a);y=-.107-.088*cos(a)
+            h=.035+rng.uniform(-.012,.013)+(.033 if k==4 else 0)
+            spur(skull,(x,y,-.055),(x*.045,-.009,-h),.012,marrow)
+            spur(jaw,(x*.9,y+.035,-.039),(x*.025,-.009,h*.83),.011,horn)
+        if queen:
+            for k in range(4):
+                spur(skull,(s*(.064+.019*k),-.054+k*.03,.143),(.08*s,.14,.239-.038*k),.044,shellMat)
+            spur(jaw,(s*.071,-.081,-.033),(s*.053,-.158,.085),.036,nails)
+        else:
+            for k in range(3):
+                tendon(skull,[(s*(.021+.008*k),-.094,.161),(s*.057,-.123,.111),(s*.094,-.135,.078),(s*.109,-.121,.017)],.004,raw)
+    if queen:
+        for i in range(-2,3):
+            x=i*.037
+            tube(skull,[(x*.57,-.189,.071,.019),(x*.88,-.151,.118,.028),(x,-.079,.189,.04),
+              (x*1.46,.029,.277,.021),(x*1.56,.248,.313,.001)],shellMat,9,rough=.135)
+    elif not brute:
+        for i in range(48):
+            a=rng.uniform(-1.19,1.19);z=rng.uniform(.102,.194)
+            x=.126*sin(a)
+            tuft(skull,(x,.074*cos(a),z),(x*1.43,.226*cos(a),z-.221*rng.random()),.012,nails)
+        oval3(skull,(.063,-.168,.047),(.017,.014,.013),horn)
+    else:
+        for s in (-1,1):
+            spur(jaw,(s*.064,-.127,-.048),(s*.042,-.067,.126),.022,marrow)
+    bones=[];fans=[]
+    for s in (-1,1):
+        scale=R*(1.17 if brute and s==1 else 1)
+        upper,lower,palm,thigh,calf,foot=[node(n,root) for n in ('Paže','Loket','Dlaň','Kyčel','Koleno','Chodidlo')]
+        for ob,w,h in [(upper,.148*scale,.373),(lower,.131*scale,.397),(thigh,.15*R+.021,.423),(calf,.11*R+.014,.394)]:
+            tube(ob,[(0,.009*sin(t*4),-h*t,w*r,w*d) for t,r,d in [(-.18,.32,.32),(-.096,.76,.76),(.036,.96,.96),
+                (.26,1,1.01),(.49,.85,.82),(.67,.69,.66),(.86,.6,.54),(.99,.52,.52),(1.095,.26,.23)]],skin,14,rough=.06)
+            bulge(ob,(0,-w*.49,-h*.334),(w*.8,w*.67,h*.367),(.09,0,0))
+            bulge(ob,(w*.48*s,w*.16,-h*.25),(w*.64,w*.76,h*.42),(.18,s*.13,0))
+            fuse(ob,.008,580,skin,stain)
+            for k in (-1,0,1):
+                tendon(ob,[(k*w*.47,-w*.88,-h*.26),(k*w*.36,-w*1.05,-h*.38),(k*w*.43,-w*.74,-h*.564),
+                    (k*w*.27,-w*.596,-h*.747),(k*w*.32,-w*.51,-h*.974)],w*.066,scab if k else marrow)
+        if brute or queen:
+            for j in range(5):
+                spur(upper,(s*.086*scale,.003,.025-.047*j),(s*.136,.118,.185-.029*j),.052*scale,nails if queen else marrow)
+            for j in range(3):spur(lower,(s*.087*scale,.04,-.067*j),(s*.128,.081,.095),.028*scale,nails)
+        tube(palm,[(0,0,.024,.044,.054),(0,0,-.032,.067,.077),(0,0,-.088,.095,.064),(0,0,-.136,.081,.038)],skin,14,rough=.09)
+        palm.scale=(.63+.38*R,)*3
+        for j in range(-2,3):
+            x=j*.039;z=-.097+.017*abs(j)
+            h=.218-.025*abs(j) if j*s!=-2 else .126
+            tube(palm,[(x*.78,0,z,.026),(x*1.1,-.012,z-.052,.021),(x*1.23,-.032,z-h*.63,.019),
+                 (x*1.24,-.064,z-h*.91,.015),(x*1.16,-.089,z-h,.009)],skin,8,rough=.08)
+            spur(palm,(x*1.22,-.063,z-h*.91),(-.13*x,-.071,-.034),.016,nails)
+        tube(foot,[(0,y,z,w,h) for y,z,w,h in [(-.226,.036,.065,.029),(-.172,.043,.1,.041),(-.066,.066,.088,.058),(.017,.077,.076,.079),(.081,.053,.041,.041)]],cloth,12,rough=.07)
+        for k in range(4):spur(foot,((k-1.5)*.044,-.172,.037),(0,-.088,-.024),.023,nails)
+        bones.append((s,upper,lower,palm,thigh,calf,foot))
+        if queen:
+            for j in range(2):
+                start=node('Klepeto',body);end=node('Hrot',start)
+                start.location=(s*.146,.07,.54-.184*j)
+                tube(start,[(0,0,0,.074),(s*.12,.063,.193,.053),(s*.298,.11,.364,.038),(s*.422,.104,.451,.057)],shellMat,10,rough=.1)
+                end.location=(s*.418,.104,.447)
+                spur(end,(0,0,0),(s*.098,-.376,-.486),.065,marrow)
+                fans.append((s,j,start,end))
+    def pose(i):
+        run,t,atk,lift=rhythm(i)
+        level=L+.034*cos(2*t) if run else L+lift*.75
+        body.location=(.05*sin(t) if run else .016,-.127*atk,level)
+        body.rotation_euler=((.215 if brute else .104 if queen else .254)+atk*.253+(.055 if i==13 else 0),-.06+.046*sin(t),.133*cos(t) if run else -.09+atk*.341)
+        skull.location=(0,-.247-.071*atk,.715+.043*lift)
+        skull.rotation_euler=(-.206-.24*atk+.057*cos(t*2),.156 if not brute else -.062,.423 if i==19 else -.114*cos(t))
+        jaw.rotation_euler.x=.303+.092*sin(t)+(.6 if i in (14,15) else .29 if i==13 or queen else .08 if brute else .37)
+        for s,j,a,b in fans:
+            a.rotation_euler=(.18+.75*j+.085*sin(t+s),s*(.22*j+.13*cos(t)),s*.125)
+            b.rotation_euler=(.17-.82*atk,0,-s*.114)
+        for s,u,v,p,h,c,f in bones:
+            phase=t+pi*(s<0)
+            step=.266*cos(phase) if run else .094*s
+            rise=.149*max(0,sin(phase)) if run else 0
+            f.location=(s*(.141+.115*R),step-.027,.001+rise)
+            f.rotation_euler=(rise*1.45,0,s*.208)
+            hip=body.matrix_basis@Vector((s*(.062+.078*R),0,0))
+            ankle=Vector(f.location)+Vector((0,.01,.081))
+            vec=ankle-hip
+            n=Vector((s*.48,-1,0))
+            mid=hip+vec*.5+(n-n.project(vec)).normalized()*sqrt(max(.001,.409**2-vec.length_squared*.25))
+            for o,a,b,l in [(h,hip,mid,.423),(c,mid,ankle,.394)]:
+                o.location=a;o.rotation_euler=aim(a,b);o.scale.z=(b-a).length/l
+            shoulder=body.matrix_basis@Vector((s*.371*R,.013,.551))
+            swing=step*1.45+(.17 if not brute else 0)
+            wind=.99*atk if s==1 else -.31*atk
+            elbow=shoulder+Vector((s*(.173*R+.031),swing*.52-.31*wind,-.33+.076*wind)).normalized()*.377
+            wrist=elbow+Vector((s*.025,swing*.39-.206-.5*wind,-.321+.28*wind)).normalized()*.403
+            u.location=shoulder;u.rotation_euler=aim(shoulder,elbow)
+            v.location=elbow;v.rotation_euler=aim(elbow,wrist)
+            p.location=wrist;p.rotation_euler=(-.233-wind*.782,s*.217,s*1.14)
+    return pose
