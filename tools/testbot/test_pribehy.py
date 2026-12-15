@@ -42,13 +42,18 @@ class Pribehy(unittest.TestCase):
         self.js("openAllQuests();switchQuestTab('story')")
         self.page.locator('#quest-story [onclick="showStoryKarma()"]').tap()
         self.page.locator('.pr-choices button').first.tap()
-        before=self.js('getMoney()')
+        # Staré pozici chybí historie kapitol. První zapsaná kapitola proto
+        # spustí i úspěch Dobrodinec, který se vyhodnocuje v herním cyklu.
+        before,earned=self.js("""()=>[getMoney(),state.stats.totalMoneyEarned||0]""")
         self.page.locator('#modalContent [onclick*="executeFinalChoice"]').tap()
         self.assertEqual(self.js("""()=>{
-            executeFinalChoice('kory');
-            return [state.storyKarma.ending,getMoney(),countInventoryItems('ai_module'),
+            checkAchievements();
+            const cash=getMoney();
+            executeFinalChoice('kory');checkAchievements();
+            return [state.storyKarma.ending,state.stats.totalMoneyEarned,cash,getMoney(),
+                state.achievements.filter(id=>id==='quest_complete').length,countInventoryItems('ai_module'),
                 state.inv.some(i=>PPPribeh.parts.includes(i.id)) || !!state.world.questItems?.old_bunker];
-        }"""),['hope',before+500,4,False])
+        }"""),['hope',earned+500,before+800,before+800,1,4,False])
 
     def test_chybejici_dil(self):
         self.js("""()=>{
