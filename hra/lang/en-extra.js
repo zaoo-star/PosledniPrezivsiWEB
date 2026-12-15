@@ -2517,7 +2517,7 @@
       "Když ti dochází energie, odpočiň si ve spacáku. Od posledního spánku musí uplynout 24 skutečných hodin.": "When you’re low on energy, rest in your sleeping bag. You must wait 24 real hours between sleeps.",
       "Výbava → Spacák → Použít": "Gear → Sleeping bag → Use",
       "Po získání úrovně otevři strom schopností postavy. Přečti si účinek dostupné schopnosti a vyber, kam investuješ první bod. Společníci mají vlastní body.": "After leveling up, open your character’s skill tree. Read what the available skills do and spend your first point. Companions have their own points.",
-      "Otevři recept a zkontroluj potřebné suroviny. Chybějící materiál můžeš najít při průzkumu nebo získat rozebráním věcí. Dokonči výrobu jednoho předmětu.": "Open a recipe and check its requirements. Find missing materials by exploring or dismantling items. Finish crafting one item.",
+      "U některých receptů můžeš zvolit počet dávek. Zkontroluj spotřebu surovin i počet hotových kusů a klepni na Vyrobit. Materiál získáš při průzkumu nebo rozebráním věcí.": "Some recipes let you choose how many batches to make. Check the materials and total output, then tap Craft. Find materials by exploring or dismantling items.",
       "Výroba → recept → Vyrobit": "Crafting → recipe → Craft",
       "Na první cestě můžeš zdarma přijmout psa. „Odložit“ umožní další setkání. Další parťáky potkáš v pustině. Péči o ně si můžeš kdykoli projít v tomto průvodci.": "You can take in a dog for free on your first trip. Choose Later to meet it again. More companions await in the wasteland. You can review companion care here anytime.",
       "Mapa → setkání → Vzít k sobě": "Map → encounter → Take in",

@@ -55,7 +55,7 @@
       return hash;
     };
     return [s.activeTab, !!top, digest([s.money,s.resources,s.inv,s.equipped,s.char,s.base,
-      s.companions,s.world?.currentLocation,s.world?.traveling,s.settings,s.currentAction,s.craftFilter,window._logFilter,window._craftAmount]),
+      s.companions,s.world?.currentLocation,s.world?.traveling,s.settings,s.currentAction,s.craftFilter,window._logFilter,document.querySelector('#modal.show .pp-recipe')?.dataset.batches]),
       digest(root.innerText.replace(/\b\d+:\d+(?::\d+)?\b/g,'čas')),
       digest(elements.map(e=>[e.className,e.disabled,e.getAttribute('aria-pressed'),e.value])),
       digest([...document.querySelectorAll('.notification,.toast,[role=alert]')].map(label))];

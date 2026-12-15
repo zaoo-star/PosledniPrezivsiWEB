@@ -366,6 +366,30 @@ class Ukoly(unittest.TestCase):
             executeFinalChoice('kory');need(!PPPribeh.missingPart(),'po předání');
         }""")
 
+    def test_genesis_plny_batoh(self):
+        self.js("""()=>{
+            whereTo('hospital');
+            state.inv=[{...ITEMS.find(i=>i.id==='water'),count:120}];
+            updateCarryWeight();
+            need(state.carryWeight > state.maxCarryWeight,'batoh musí být přetížený');
+            need(!canAddItem(ITEMS.find(i=>i.id==='food')),'pořád platí limit na běžné předměty');
+            state.mainQuest={currentQuest:'find_document',completedQuests:[],questProgress:{},npcMet:[]};
+            state.world.questItems={};
+            const doc=QUEST_ITEMS.find(i=>i.id==='genesis_document');
+            state.world.groundLoot={hospital:[{...doc},{...doc},{id:'water',count:2}]};
+            updateQuestProgress('location','hospital');
+            need(triggerQuestItemCheck(),'dokumenty nebyly převzaty');
+            need(state.mainQuest.currentQuest==='third_component','příběh nepokračuje');
+            const money=getMoney();
+            need(!triggerQuestItemCheck() && getMoney()===money,'opakovaná odměna');
+            saveGame(true);
+            const st=saved();
+            need(st.inv.filter(i=>i.id===doc.id).length===1,'chybějící nebo duplicitní dokumenty');
+            need(st.mainQuest.completedQuests.filter(id=>id==='find_document').length===1,'úkol');
+            const rest=st.world.groundLoot.hospital;
+            need(rest.length===1 && rest[0].id==='water' && rest[0].count===2,'nesprávný obsah na zemi');
+        }""")
+
     def test_genesis(self):
         self.js("""()=>{
             const endings={kory:'dark',koudy:'hope',destroy:'neutral'};

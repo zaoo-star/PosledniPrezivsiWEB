@@ -246,11 +246,6 @@ async def prepare_toggle(c,match,name):
             c.step("Zkontrolovat přepnutí na jinou záložku úkolů")
             await p.locator('#modal.show .quest-tab:not(.active):visible').first.tap()
             await p.wait_for_timeout(150)
-    elif name=="craft" and handler.startswith("window._craftAmount=Math.max(1,"):
-        c.step("Před snížením množství nejdřív přidat jeden kus")
-        await p.locator("""#modal.show button[onclick^="window._craftAmount=Math.min("][onclick*="+1);"]""").first.tap()
-        await c.check("Počet i popisek ukazují dva kusy",
-                      "window._craftAmount===2 && document.getElementById('craftAmountDisplay').textContent==='2x'")
 
 
 async def walk(c, name, path, skip, children):
@@ -334,9 +329,16 @@ async def walk(c, name, path, skip, children):
                     && !saved.companions.some(x=>x.uniqueId===id);
             }""",moved[1]):
                 raise AssertionError("Společník chybí v uloženém stavu nebo se vyskytuje dvakrát")
-        if match["handler"].startswith("window._craftAmount=Math.max(1,"):
-            await c.check("Množství neklesne pod jeden kus",
-                          "window._craftAmount===1 && document.getElementById('craftAmountDisplay').textContent==='1x'")
+        if match["handler"].startswith("changeCraftAmount("):
+            await c.check("Souhlasí počet dávek, výsledek, materiál i dostupná tlačítka", """(()=>{
+                const panel=document.querySelector('#modal.show .pp-recipe');
+                const n=Number(panel.dataset.batches), max=Number(panel.dataset.max);
+                return n>=1 && n<=max && Number(panel.querySelector('#craftAmountDisplay').textContent)===n &&
+                    Number(panel.querySelector('#craftAmountTotal').textContent)===n*Number(panel.dataset.yield) &&
+                    [...panel.querySelectorAll('[data-cost]')].every(e=>Number(e.textContent)===n*Number(e.dataset.cost)) &&
+                    [...panel.querySelectorAll('.pp-batches button')].every(e=>
+                        e.disabled===(e.hasAttribute('data-minus') ? n===1 : n===max));
+            })()""")
         if match["handler"].startswith("window._logFilter='all'"):
             await c.check("Všechny záznamy deníku jsou opět zapnuté","window._logFilter==='all'")
         if match["handler"]=="setBulkFilter('all')":
