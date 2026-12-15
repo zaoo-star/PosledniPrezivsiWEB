@@ -5488,6 +5488,7 @@ body:has(#explore3DWrapper.fs) #scrollToTop{display:none!important}
         
         // Faction jména - přímo z FACTIONS
         function getFactionName(factionId) {
+            if (factionId === 'settlers') return window.PP_LANG === 'en' ? 'Settlers' : 'Osadníci';
             const faction = FACTIONS?.find(f => f.id === factionId);
             return faction?.name || factionId;
         }
@@ -14354,6 +14355,10 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
         ];
         
         const ACHIEVEMENTS = [
+            { id: 'horde_survivor', icon: '🏆',
+              name: window.PP_LANG === 'en' ? 'Against the horde' : 'Proti hordě',
+              desc: window.PP_LANG === 'en' ? 'Defend your settlement against the zombie horde.' : 'Ubraň osadu před hordou zombií.',
+              check: () => !!state.timedQuests?.some(q => q.id === 'escape_horde' && q.completed && !q.failed) },
             // Boj
             { id: 'first_blood', name: 'První krev', icon: '⚔️', desc: 'Zabij prvního nepřítele', check: () => state.stats.kills >= 1, reward: { xp: 20, money: 50 } },
             { id: 'warrior', name: 'Bojovník', icon: '🗡️', desc: 'Zabij 25 nepřátel', check: () => state.stats.kills >= 25, reward: { xp: 100, money: 200 } },
@@ -16001,41 +16006,96 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
             newCompanion = normalizeCompanion(newCompanion);
             
             // Počítej jen ŽIVÉ společníky (ne mrtvé)
-            const aliveCount = state.companions.filter(c => !c.isDead).length;
+            const aliveCount = state.companions.filter(c => !c.isDead && !c.inSettlement).length;
             if (aliveCount < getMaxCompanions()) {
                 // Místo je volné - rovnou přidej
                 state.companions.push(newCompanion);
                 notifySuccess('Nový společník!', `${newCompanion.name} se přidal k tobě!`);
                 addLog(`${newCompanion.icon || '👤'} ${newCompanion.name} se připojil!`, newCompanion.icon || '👤');
-                saveGame();
-                renderFull();
+                // U úkolu uloží odměnu a dokončení společně jeho obsluha.
+                if (source !== 'quest') {
+                    saveGame(true);
+                    renderFull();
+                }
                 return true;
             }
-            
-            // Plno - nabídni výměnu
-            showCompanionSwapModal(newCompanion, source);
+
+            // Výsledek úkolu by překryl výměnu. Nabídka patří k uložené postavě.
+            if (source === 'quest') {
+                const waiting = state.waitingCompanions ||= [];
+                if (waiting.some(c => c.uniqueId === newCompanion.uniqueId)) {
+                    newCompanion.uniqueId += '_' + Math.random().toString(36).slice(2);
+                }
+                waiting.push(newCompanion);
+                addLog(newCompanion.name + (window.PP_LANG === 'en'
+                    ? ' is waiting in Companions.' : ' čeká v nabídce Společníci.'), '👥');
+            } else {
+                showCompanionSwapModal(newCompanion, source);
+            }
             return false;
         }
-        
+
+        function companionOffers(only) {
+            const en = window.PP_LANG === 'en';
+            const room = state.companions.filter(c => !c.isDead && !c.inSettlement).length < getMaxCompanions();
+            return (state.waitingCompanions || []).map(c => {
+                if (only && c !== only) return '';
+                const label = room ? (en ? 'Recruit' : 'Přijmout') : (en ? 'Choose who to replace' : 'Vybrat, koho vyměnit');
+                return `<button class="btn" data-recruit="${escapeHtml(c.uniqueId)}" style="width:100%;min-height:44px;margin:6px 0;white-space:normal"
+                    onclick="openCompanionOffer(this.dataset.recruit)">${escapeHtml(c.name)} · ${label}</button>`;
+            }).join('');
+        }
+
+        function companionRewardNote(c) {
+            if (!c) return '';
+            if (state.companions.includes(c)) return '<p>' + escapeHtml(c.name) +
+                (window.PP_LANG === 'en' ? ' joined your team.' : ' je v tvé družině.') + '</p>';
+            return '<p>' + (window.PP_LANG === 'en'
+                ? 'Your team is full. You can decide later in Companions.'
+                : 'Družina je plná. Rozhodnout se můžeš i později v nabídce Společníci.') +
+                '</p>' + companionOffers(c);
+        }
+
+        function openCompanionOffer(id) {
+            const index = state.waitingCompanions?.findIndex(c => c.uniqueId === id) ?? -1;
+            const c = state.waitingCompanions?.[index];
+            if (!c) return;
+            closeModal();
+            if (state.companions.filter(x => !x.isDead && !x.inSettlement).length >= getMaxCompanions()) {
+                showCompanionSwapModal(c, 'quest');
+                return;
+            }
+            normalizeCompanion(c);
+            state.waitingCompanions.splice(index, 1);
+            state.companions.push(c);
+            saveGame(true);
+            notifySuccess(window.PP_LANG === 'en' ? 'Joined the team' : 'Posila v družině', c.name);
+            renderFull();
+        }
+
         function showCompanionSwapModal(newCompanion, source) {
+            const en = window.PP_LANG === 'en';
+            if (source !== 'hire') window.pendingHireCompanion = null;
+            window.pendingQuestSwap = source === 'quest';
             const newIcon = newCompanion.icon || '👤';
             const newName = newCompanion.name || 'Nový společník';
             
-            let companionsHtml = state.companions.map(comp => {
+            let companionsHtml = state.companions.filter(c => !c.isDead && !c.inSettlement).map(comp => {
                 const compIcon = comp.icon || COMPANIONS.find(c => c.id === comp.id)?.icon || '👤';
                 const compName = comp.name || COMPANIONS.find(c => c.id === comp.id)?.name || 'Společník';
                 const level = comp.level || 1;
                 const compUniqueId = comp.uniqueId || comp.id;
                 
                 return `
-                    <div onclick="swapCompanion('${compUniqueId}')" 
+                    <div role="button" tabindex="0" data-id="${escapeHtml(compUniqueId)}" onclick="swapCompanion(this.dataset.id)"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"
                          style="background: #2a2a2a; padding: 0.8rem; border-radius: 8px; margin-bottom: 0.5rem; cursor: pointer; border: 2px solid #444; transition: all 0.2s;"
                          onmouseover="this.style.borderColor='#c62828'; this.style.background='#3a2a2a';"
                          onmouseout="this.style.borderColor='#444'; this.style.background='#2a2a2a';">
                         <div style="display: flex; align-items: center; gap: 0.8rem;">
                             <div style="font-size: 2rem;">${compIcon}</div>
                             <div style="flex: 1;">
-                                <div style="font-weight: bold;">${compName}</div>
+                                <div style="font-weight: bold;">${escapeHtml(compName)}</div>
                                 <div style="font-size: 0.8rem; color: #888;">
                                     Level ${level} | ❤️ ${comp.hp}/${comp.maxHp} | ⚔️ ${getCompanionStat(comp, 'damage')} | 🛡️ ${getCompanionStat(comp, 'defense')}
                                 </div>
@@ -16049,51 +16109,56 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
             // Ulož nového společníka pro swap
             window.pendingNewCompanion = newCompanion;
             
-            showModal('👥 Výměna společníka', `
+            showModal(en ? 'Companion swap' : 'Výměna společníka', `
                 <div style="text-align: center; margin-bottom: 1rem;">
                     <div style="font-size: 3rem;">${newIcon}</div>
-                    <h3 style="margin: 0.5rem 0; color: #4caf50;">${newName}</h3>
-                    <p style="color: #888;">chce se k tobě připojit!</p>
+                    <h3 style="margin: 0.5rem 0; color: #4caf50;">${escapeHtml(newName)}</h3>
+                    <p style="color: #bbb;">${en ? 'Wants to join your team.' : 'Chce se k tobě připojit.'}</p>
                     <div style="background: #1a2a1a; padding: 0.5rem; border-radius: 6px; margin: 0.5rem 0; font-size: 0.85rem;">
                         ❤️ ${newCompanion.hp || newCompanion.maxHp} HP | ⚔️ ${newCompanion.damage} DMG | 🛡️ ${newCompanion.defense} DEF
                     </div>
                 </div>
                 
                 <div style="background: #2a1a1a; padding: 0.8rem; border-radius: 8px; margin-bottom: 1rem; border: 1px solid #c62828;">
-                    <p style="color: #ff9800; margin: 0 0 0.5rem 0; font-size: 0.9rem;">⚠️ Máš už maximum společníků (${getMaxCompanions()})!</p>
-                    <p style="color: #888; margin: 0; font-size: 0.85rem;">Vyber koho propustíš, aby se ${newName} mohl přidat:</p>
+                    <p style="color: #ff9800; margin: 0 0 0.5rem 0; font-size: 0.9rem;">${en ? 'Your team is full' : 'Družina je plná'} (${getMaxCompanions()})</p>
+                    <p style="color: #888; margin: 0; font-size: 0.85rem;">${en ? 'Choose a companion to dismiss permanently.' : 'Vyber společníka, kterého natrvalo propustíš.'}</p>
                 </div>
                 
                 <div style="max-height: 40vh; overflow-y: auto; -webkit-overflow-scrolling: touch;">
                     ${companionsHtml}
                 </div>
                 
+                ${source === 'quest' ? `<button class="btn" style="width:100%;min-height:44px" onclick="deferCompanionSwap()">${en ? 'Decide later' : 'Rozhodnout později'}</button>` : ''}
                 <button class="btn" onclick="cancelCompanionSwap()" style="width: 100%; margin-top: 1rem; background: #555;">
-                    ❌ Odmítnout ${newName}
+                    ${en ? 'Decline' : 'Odmítnout'} · ${escapeHtml(newName)}
                 </button>
             `);
         }
         
+        function deferCompanionSwap() {
+            window.pendingQuestSwap = false;
+            window.pendingHireCompanion = null;
+            window.pendingNewCompanion = null;
+            closeModal();
+        }
+
         function swapCompanion(oldCompanionId) {
-            const newCompanion = window.pendingNewCompanion;
-            if (!newCompanion) {
-                closeModal();
+            const next = window.pendingNewCompanion;
+            if (!next) return;
+            const oldIndex = state.companions.findIndex(c =>
+                !c.isDead && !c.inSettlement && String(c.uniqueId || c.id) === String(oldCompanionId));
+            const waitingIndex = state.waitingCompanions?.indexOf(next) ?? -1;
+            if (oldIndex < 0 || (window.pendingQuestSwap && waitingIndex < 0)) return;
+            const hire = window.pendingHireCompanion;
+            if (hire && (hire.companion !== next || state.companions.some(c => c.id === next.id && !c.isDead))) return;
+
+            // Nejdřív ověř obě postavy a cenu. Až potom vrať věci a vyměň člena.
+            const newCompanion = normalizeCompanion(next);
+            if (hire && hire.cost > 0 && !removeMoney(hire.cost)) {
+                notifyWarning(t('notifications', 'notEnoughMoney'), String(hire.cost));
                 return;
             }
-            
-            // Pokud je to placený swap (z hire), odečti peníze
-            if (window.pendingHireCompanion && window.pendingHireCompanion.companion === newCompanion) {
-                removeMoney(window.pendingHireCompanion.cost);
-                window.pendingHireCompanion = null;
-            }
-            
-            // Najdi a odeber starého společníka - hledej podle id nebo uniqueId
-            const oldIndex = state.companions.findIndex(c => c.id === oldCompanionId || c.uniqueId === oldCompanionId);
-            if (oldIndex === -1) {
-                closeModal();
-                return;
-            }
-            
+
             const oldCompanion = state.companions[oldIndex];
             const oldIcon = oldCompanion.icon || COMPANIONS.find(c => c.id === oldCompanion.id)?.icon || '👤';
             const oldName = oldCompanion.name || COMPANIONS.find(c => c.id === oldCompanion.id)?.name || 'Společník';
@@ -16121,37 +16186,32 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
             
             // Odeber starého
             window._lastCompanionDismissAt = Date.now();  // [FIX BUG #1] Explicit dismiss marker
-            state.companions.splice(oldIndex, 1);
+            state.companions.splice(oldIndex, 1, newCompanion);
+            if (waitingIndex >= 0) state.waitingCompanions.splice(waitingIndex, 1);
             addLog(`${oldIcon} ${oldName} odešel`, '👋');
-            
-            // Přidej nového s unikátním ID - normalizuj ho
-            newCompanion = normalizeCompanion(newCompanion);
-            state.companions.push(newCompanion);
             const newIcon = newCompanion.icon || '👤';
             const newName = newCompanion.name || 'Společník';
             
             notifySuccess('Výměna!', `${oldName} odešel, ${newName} se přidal!`);
             addLog(`${newIcon} ${newName} se připojil!`, newIcon);
             
-            window.pendingNewCompanion = null;
-            closeModal();
-            saveGame();
+            deferCompanionSwap();
+            saveGame(true);
             renderFull();
         }
-        
+
         function cancelCompanionSwap() {
-            // Pokud je to placený swap, neodečítej peníze
-            window.pendingHireCompanion = null;
-            const newCompanion = window.pendingNewCompanion;
-            if (newCompanion) {
-                const newName = newCompanion.name || 'Společník';
-                notifyWarning('Odmítnuto', `${newName} odešel.`);
-                addLog(`Odmítnut: ${newName}`, '👋');
-            }
-            window.pendingNewCompanion = null;
-            closeModal();
+            const c = window.pendingNewCompanion;
+            if (!c) return;
+            const idx = state.waitingCompanions?.indexOf(c) ?? -1;
+            if (idx >= 0) state.waitingCompanions.splice(idx, 1);
+            const name = c.name || (window.PP_LANG === 'en' ? 'Companion' : 'Společník');
+            notifyWarning(window.PP_LANG === 'en' ? 'Declined' : 'Odmítnuto', name);
+            addLog((window.PP_LANG === 'en' ? 'Declined · ' : 'Odmítnuto · ') + name, '👋');
+            deferCompanionSwap();
+            if (idx >= 0) saveGame(true);
         }
-        
+
         // === SPECIÁLNÍ SCHOPNOSTI POVOLÁNÍ ===
         const CLASS_ABILITIES = {
             scavenger: { name: 'Bystrý zrak', icon: '👁️', cooldown: 300, desc: 'Odhalí všechen loot na aktuálním hexu', action: 'revealLoot' },
@@ -16853,67 +16913,55 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             }
         };
         
+        const DAILY_QUEST_PERIOD = 24 * 60 * 60 * 1000;
+
         function generateDailyQuests() {
-            // Reset check - once per real day
+            const daily = state.dailyQuests ||= {};
             const now = Date.now();
-            const lastReset = state.dailyQuests.lastReset || 0;
-            const daysPassed = Math.floor((now - lastReset) / (24 * 60 * 60 * 1000));
-            
-            // Kontrola: pokud je moneyEarned příliš vysoké, progress nebyl resetován
-            const progressCorrupted = state.dailyQuests.progress?.moneyEarned > 10000 ||
-                                      state.dailyQuests.progress?.kills > 500 ||
-                                      state.dailyQuests.progress?.explored > 100;
-            
-            // OPRAVA: Pokud uplynul den, resetuj vše
-            if (daysPassed >= 1) {
-                console.log('📅 Nový den - generuji nové denní questy');
-                const shuffled = [...DAILY_QUEST_POOL].sort(() => Math.random() - 0.5);
-                state.dailyQuests.quests = shuffled.slice(0, 3);
-                state.dailyQuests.completed = [];
-                state.dailyQuests.lastReset = now;
-                state.dailyQuests.progress = {
-                    kills: 0, explored: 0, crafted: 0, moneyEarned: 0,
-                    travelled: 0, itemsFound: 0, cooked: 0, sold: 0,
-                    bought: 0, fedCompanion: 0, healed: 0, pvpWins: 0, gambled: 0
-                };
+            const last = Number(daily.lastReset || daily.lastRefresh);
+            const reset = !Number.isFinite(last) || last <= 0 || last > now || now - last >= DAILY_QUEST_PERIOD;
+            if (reset) {
+                daily.quests = [];
+                daily.completed = [];
+                daily.progress = {};
                 addLog('Nové denní úkoly dostupné!', '📋');
-            } 
-            // Pokud questy chybí ale den neuplynul - jen doplň questy, NERESETUJ completed!
-            else if (state.dailyQuests.quests.length === 0) {
-                console.log('⚠️ Questy chybí ale den neuplynul - doplňuji bez resetu');
-                const shuffled = [...DAILY_QUEST_POOL].sort(() => Math.random() - 0.5);
-                state.dailyQuests.quests = shuffled.slice(0, 3);
-                // NERESETUJ completed ani progress!
             }
-            // Pokud je progress corrupted - resetuj jen progress, ne completed
-            else if (progressCorrupted) {
-                console.warn('⚠️ Daily quest progress byl corrupted, resetuji progress...');
-                state.dailyQuests.progress = {
-                    kills: 0, explored: 0, crafted: 0, moneyEarned: 0,
-                    travelled: 0, itemsFound: 0, cooked: 0, sold: 0,
-                    bought: 0, fedCompanion: 0, healed: 0, pvpWins: 0, gambled: 0
-                };
-                // NERESETUJ completed - hráč by ztratil dokončené questy
-            } else {
-                // Odfiltruj neexistující questy (např. travel_distance ze starých savů)
-                const validQuestIds = DAILY_QUEST_POOL.map(q => q.id);
-                const invalidQuests = state.dailyQuests.quests.filter(q => !validQuestIds.includes(q.id));
-                if (invalidQuests.length > 0) {
-                    console.log('🧹 Odstraňuji neplatné questy:', invalidQuests.map(q => q.id));
-                    state.dailyQuests.quests = state.dailyQuests.quests.filter(q => validQuestIds.includes(q.id));
-                    // Pokud zbylo méně než 3 questy, doplň
-                    while (state.dailyQuests.quests.length < 3) {
-                        const availableQuests = DAILY_QUEST_POOL.filter(q => 
-                            !state.dailyQuests.quests.some(sq => sq.id === q.id)
-                        );
-                        if (availableQuests.length === 0) break;
-                        const randomQuest = availableQuests[Math.floor(Math.random() * availableQuests.length)];
-                        state.dailyQuests.quests.push(randomQuest);
-                    }
-                }
+            daily.lastReset = reset ? now : last;
+            if (!Array.isArray(daily.completed)) daily.completed = [];
+            if (!Array.isArray(daily.quests)) daily.quests = [];
+            if (!daily.progress || typeof daily.progress !== 'object') daily.progress = {};
+
+            // Vyšší výdělek ani dlouhá výprava nesmí smazat ostatní denní úkoly.
+            const keys = new Set(DAILY_QUEST_POOL.map(q => q.progressKey));
+            for (const key of keys) {
+                const value = Number(daily.progress[key]);
+                daily.progress[key] = Number.isFinite(value) && value >= 0 ? value : 0;
             }
+
+            // Do uložené hry patří jen data. Podmínky a odměny se čtou z aktuální definice.
+            const byId = new Map(DAILY_QUEST_POOL.map(q => [q.id, q]));
+            const ids = new Set(daily.quests.map(q => q?.id).filter(id => byId.has(id)));
+            const pool = DAILY_QUEST_POOL.filter(q => !ids.has(q.id) && !daily.completed.includes(q.id));
+            while (ids.size < 3 && pool.length) {
+                const [q] = pool.splice(Math.floor(Math.random() * pool.length), 1);
+                ids.add(q.id);
+            }
+            daily.quests = [...ids].map(id => {
+                const {check, reward, ...data} = byId.get(id);
+                return data;
+            });
+            return reset;
         }
-        
+
+        function refreshExpiredDailies() {
+            const last = state.dailyQuests?.lastReset;
+            if (last && Date.now() - last >= DAILY_QUEST_PERIOD) {
+                generateDailyQuests();
+                return true;
+            }
+            return false;
+        }
+
         // [HELPER] Bezpečná inkrementace daily quest counteru.
         // Použití: addDailyProgress('cooked', 1) - automaticky vytvoří strukturu pokud neexistuje
         // a okamžitě zavolá checkDailyQuests().
@@ -16930,13 +16978,16 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         window.addGeneralKarma = addGeneralKarma;
         function addDailyProgress(key, amount) {
             if (!key) return;
-            const amt = amount || 1;
+            const amt = Number(amount ?? 1);
+            if (!Number.isFinite(amt) || amt <= 0) return;
+            const renewed = refreshExpiredDailies();
             if (!state.dailyQuests) state.dailyQuests = {};
             if (!state.dailyQuests.progress) state.dailyQuests.progress = {};
             state.dailyQuests.progress[key] = (state.dailyQuests.progress[key] || 0) + amt;
             try { 
                 if (typeof checkDailyQuests === 'function') checkDailyQuests(); 
             } catch(e) { console.warn('checkDailyQuests error:', e); }
+            if (renewed) saveGame(true);
         }
         window.addDailyProgress = addDailyProgress;
         
@@ -16972,22 +17023,11 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                     
                     // Spočítej odměnu PŘED voláním (pro zobrazení)
                     const moneyBefore = getMoney();
-                    const levelBefore = state.char.level;
-                    const xpBefore = state.char.xp;
-                    
-                    // Zavolej reward funkci
-                    console.log('📜 Denní quest dokončen:', quest.name, '- volám reward()');
+                    const xpBefore = state.char.totalXP || 0;
                     originalQuest.reward();
-                    
                     const moneyGained = getMoney() - moneyBefore;
-                    // XP může být resetované při level upu, tak spočítej jinak
-                    let xpGained = 0;
-                    if (state.char.level > levelBefore) {
-                        xpGained = state.char.xp + (state.char.xpNeed || 350); // Přibližně
-                    } else {
-                        xpGained = Math.max(0, state.char.xp - xpBefore);
-                    }
-                    
+                    const xpGained = Math.max(0, (state.char.totalXP || 0) - xpBefore);
+
                     console.log('📜 Odměny:', moneyGained, '💰,', xpGained, 'XP');
                     
                     SoundSystem.play('quest_complete');
@@ -31683,6 +31723,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             if (!state.companions || state.companions.length === 0) {
                 // Nemám společníky - zobrazit náhled
                 showModal('👥 Společníci', `
+                    ${companionOffers()}
                     ${window.PPFieldGuide?.entry('team') || ''}
                     <p style="color: #999; text-align: center; margin-bottom: 1rem;">${compTexts.noCompanions}</p>
                     <p style="color: #4caf50; font-size: 0.8rem; text-align: center; margin-bottom: 1rem;">ℹ️ ${compTexts.companionInfo}</p>
@@ -31753,7 +31794,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 </div>
             ` : '';
             
-            showModal('👥 Tvoji společníci', (window.PPFieldGuide?.entry('team') || '') + (window.PPParta?.entry()||'') + synergiesHtml + _cSummaryHtml + `
+            showModal('👥 Tvoji společníci', companionOffers() + (window.PPFieldGuide?.entry('team') || '') + (window.PPParta?.entry()||'') + synergiesHtml + _cSummaryHtml + `
                 <div style="max-height: 60vh; overflow-y: auto; -webkit-overflow-scrolling: touch;">
                     ${state.companions.map(comp => {
                         // Oprav chybějící atributy přímo při renderování (pro staré save)
@@ -35906,14 +35947,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             
             state.skills_secondary.cooking = Math.min(10, (state.skills_secondary.cooking || 0) + 0.1);
             
-            // Daily quest progress - cooked
-            // [FIX] Bezpečná inkrementace - některým hráčům chyběla state.dailyQuests.progress
-            // Bez tohoto se úkol "Kuchař" nikdy nezapočítával.
-            if (!state.dailyQuests) state.dailyQuests = {};
-            if (!state.dailyQuests.progress) state.dailyQuests.progress = {};
-            state.dailyQuests.progress.cooked = (state.dailyQuests.progress.cooked || 0) + 1;
-            checkDailyQuests();
-            
+            addDailyProgress('cooked', 1);
+
             addLog('Uvařil jsi ' + recipe.name, recipe.icon);
             openCookingMenu();
         }
@@ -37515,6 +37550,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         }
         
         function openAllQuests() {
+            if (refreshExpiredDailies()) saveGame(true);
             const quest = getCurrentQuest();
             const completedStoryCount = state.mainQuest?.completedQuests?.length || 0;
             const dailyCompleted = state.dailyQuests.completed?.length || 0;
@@ -37948,8 +37984,9 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 <div class="quest-content" id="quest-faction">
                     <p style="color: #888; font-size: 0.8rem; margin-bottom: 0.8rem;">Tvé vztahy s frakcemi v pustině:</p>
                     
+                    ${getReputation('settlers') ? `<div class="quest-card">${getFactionName('settlers')} · ${getReputation('settlers')}</div>` : ''}
                     ${FACTIONS.map(function(faction) {
-                        const rep = state.factions?.[faction.id]?.reputation || 0;
+                        const rep = getReputation(faction.id);
                         const level = REPUTATION_LEVELS.find(l => rep >= l.min && rep <= l.max) || REPUTATION_LEVELS[2];
                         
                         return '<div class="quest-card" style="border-left: 3px solid ' + faction.color + ';">' +
@@ -57225,6 +57262,42 @@ const fieldArt=(()=>{
             }
         }
         
+        function applyQuestReputation(faction, amount) {
+            const before = getReputation(faction);
+            changeReputation(faction, amount);
+            const delta = getReputation(faction) - before;
+            return getFactionName(faction) + ' ' + (delta > 0 ? '+' : '') + delta;
+        }
+
+        function grantQuestItem(id) {
+            const categories = {
+                rare_item: i => ['rare','epic'].includes(i.rarity),
+                rare_weapon: i => i.type === 'weapon' && ['rare','epic'].includes(i.rarity),
+                rare_armor: i => i.type === 'armor' && ['rare','epic'].includes(i.rarity),
+                legendary_weapon: i => i.type === 'weapon' && i.rarity === 'legendary',
+                weapon: i => i.type === 'weapon' && i.rarity !== 'legendary',
+                ammo: i => i.type === 'ammo' && i.rarity !== 'legendary'
+            };
+            let item = ITEMS.find(i => i.id === id);
+            if (!item && categories[id]) {
+                const pool = ITEMS.filter(i => categories[id](i) && !['resource','quest'].includes(i.type) &&
+                    !isExclusiveItem(i) && !((i.unique || i.maxStack === 1) && state.inv.some(x => x.id === i.id)));
+                item = pool[Math.floor(Math.random() * pool.length)];
+            }
+            if (!item) return '';
+            const name = getItemName(item);
+            updateCarryWeight();
+            if (canAddItem(item, 1)) {
+                const added = addItemToInventory({...item}, 1, true);
+                if (added === true) return name;
+                if (added === 'ground') return name + (window.PP_LANG === 'en' ? ' · on the ground' : ' · na zemi');
+                return '';
+            }
+            // Jako u odměn za úspěchy uschovej předmět v úkrytu.
+            (state.baseItems ||= []).push({...item, count:1});
+            return name + (window.PP_LANG === 'en' ? ' · in shelter storage' : ' · ve skladu úkrytu');
+        }
+
         function applyEventOutcome(result) {
             let resultHtml = `<p style="margin-bottom: 1rem;">${result.text}</p>`;
             let rewards = [];
@@ -57246,11 +57319,8 @@ const fieldArt=(()=>{
                 }
                 if (result.reward.items) {
                     result.reward.items.forEach(itemId => {
-                        const item = ITEMS.find(i => i.id === itemId);
-                        if (item && canAddItem(item, 1)) {
-                            state.inv.push({...item, count: 1});
-                            rewards.push(`+${item.icon} ${item.name}`);
-                        }
+                        const item = grantQuestItem(itemId);
+                        if (item) rewards.push(item);
                     });
                 }
                 if (result.reward.resources) {
@@ -57261,9 +57331,7 @@ const fieldArt=(()=>{
                 }
                 if (result.reward.reputation) {
                     Object.entries(result.reward.reputation).forEach(([faction, amt]) => {
-                        if (!state.factionReputation) state.factionReputation = {};
-                        state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
-                        rewards.push(`${amt > 0 ? '+' : ''}${amt} rep (${faction})`);
+                        rewards.push(applyQuestReputation(faction, amt));
                     });
                 }
                 if (result.reward.unlockLocation) {
@@ -57289,9 +57357,7 @@ const fieldArt=(()=>{
                 }
                 if (result.penalty.reputation) {
                     Object.entries(result.penalty.reputation).forEach(([faction, amt]) => {
-                        if (!state.factionReputation) state.factionReputation = {};
-                        state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
-                        penalties.push(`${amt} rep (${faction})`);
+                        penalties.push(applyQuestReputation(faction, amt));
                     });
                 }
             }
@@ -57315,8 +57381,9 @@ const fieldArt=(()=>{
             `);
             
             state.dynamicEvents.currentEvent = null;
+            saveGame(true);
         }
-        
+
         function startDynamicEventCombat(combatData) {
             // Combat s více nepřáteli z dynamic events
             // [FIX v6.4.2] Eventové postavy (obchodník, strážný…) v ENEMIES nejsou → dřív fallback ENEMIES[0]
@@ -57372,18 +57439,21 @@ const fieldArt=(()=>{
             if (!state.timedQuests) return;
 
             const now = Date.now();
+            let expired = false;
             state.timedQuests.forEach(tq => {
                 if (tq.completed || tq.failed) return;
                 
                 // Kontrola času
                 if (now >= tq.endTime) {
                     tq.failed = true;
+                    expired = true;
                     const quest = TIMED_QUESTS.find(q => q.id === tq.id);
                     if (quest?.failureConsequence) {
                         applyTimedQuestFailure(quest);
                     }
                 }
             });
+            if (expired) saveGame(true);
             if (PPUkoly.running('deliver_medicine')) checkTimedQuestObjectives('item');
         }
         
@@ -57395,8 +57465,7 @@ const fieldArt=(()=>{
                 const p = quest.failureConsequence.penalty;
                 if (p.reputation) {
                     Object.entries(p.reputation).forEach(([faction, amt]) => {
-                        if (!state.factionReputation) state.factionReputation = {};
-                        state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
+                        applyQuestReputation(faction, amt);
                     });
                 }
                 if (p.karma) addGeneralKarma(p.karma);
@@ -57441,16 +57510,39 @@ const fieldArt=(()=>{
             const quest = TIMED_QUESTS.find(q => q.id === questId);
             
             tq.completed = true;
-            
-            // Aplikuj odměny
+            const en = window.PP_LANG === 'en';
+            const rewards = [];
+            let questCompanion;
             if (quest.reward) {
-                if (quest.reward.money) addMoney(quest.reward.money);
-                if (quest.reward.xp) addXP(quest.reward.xp);
-                if (quest.reward.reputation) {
-                    Object.entries(quest.reward.reputation).forEach(([faction, amt]) => {
-                        if (!state.factionReputation) state.factionReputation = {};
-                        state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
-                    });
+                const r = quest.reward;
+                if (r.money) {
+                    const credited = Math.min(r.money, Math.max(0, GAME_CONSTANTS.MAX_MONEY - (state.money || 0)));
+                    addMoney(r.money);
+                    rewards.push('+' + credited + (en ? ' coins' : ' peněz'));
+                }
+                if (r.xp) {
+                    const before = state.char.totalXP || 0;
+                    addXP(r.xp);
+                    rewards.push('+' + (state.char.totalXP - before) + ' XP');
+                }
+                if (r.karma) {
+                    addGeneralKarma(r.karma);
+                    rewards.push('Karma +' + r.karma);
+                }
+                for (const id of r.items || []) {
+                    const item = grantQuestItem(id);
+                    if (item) rewards.push(item);
+                }
+                for (const [faction, amount] of Object.entries(r.reputation || {})) {
+                    rewards.push(applyQuestReputation(faction, amount));
+                }
+                if (r.achievement) {
+                    checkAchievements();
+                    rewards.push((en ? 'Achievement · ' : 'Úspěch · ') + getAchievementName(r.achievement));
+                }
+                if (r.unlockNPC === 'grateful_healer' && hasMedicOffer()) {
+                    rewards.push(en ? 'One free medic is available in Settlers when you have room and no medic.'
+                        : 'V nabídce Osadníci můžeš jednou přijmout medika zdarma. Potřebuješ volné místo a v osadě ještě nesmí být jiný medik.');
                 }
                 // NOVÉ: Companion reward
                 if (quest.reward.companion) {
@@ -57476,11 +57568,12 @@ const fieldArt=(()=>{
                         canEquip: true,
                         inCombat: true
                     };
+                    questCompanion = newCompanion;
                     addCompanionWithSwap(newCompanion, 'quest');
                 }
             }
-            
-            addLog(`✅ Úkol splněn: ${quest.name}!`, '🏆');
+
+            addLog((en ? 'Quest completed · ' : 'Úkol splněn · ') + quest.name + ' · ' + rewards.join(', '), '🏆');
             saveGame(true);
             notifySuccess('Úkol splněn!', quest.name);
             
@@ -57492,14 +57585,15 @@ const fieldArt=(()=>{
                     <p style="color: #888;">Splnil jsi všechny cíle včas!</p>
                     <div style="background: #1a2a1a; padding: 0.8rem; border-radius: 6px; margin: 1rem 0;">
                         <p style="color: #4caf50; margin: 0;">
-                            🎁 Odměna: ${quest.reward.money || 0} 💰, ${quest.reward.xp || 0} XP
+                            ${rewards.map(escapeHtml).join('<br>')}
                         </p>
                     </div>
+                    ${companionRewardNote(questCompanion)}
                     <button class="btn" onclick="closeModal(); renderFull();" style="width: 100%;">✓ Výborně!</button>
                 </div>
             `);
         }
-        
+
         // Kontrola splnění cílů timed questů
         function checkTimedQuestObjectives(action, target, mission) {
             let changed = false;
@@ -58043,6 +58137,7 @@ const fieldArt=(()=>{
             dq.solved = true;
             
             if (suspect.isGuilty) {
+                let questCompanion;
                 // Správné obvinění!
                 addLog(`🎉 Případ vyřešen! ${suspect.name} byl vinen!`, '🔍');
                 
@@ -58051,8 +58146,7 @@ const fieldArt=(()=>{
                     if (quest.reward.xp) addXP(quest.reward.xp);
                     if (quest.reward.reputation) {
                         Object.entries(quest.reward.reputation).forEach(([faction, amt]) => {
-                            if (!state.factionReputation) state.factionReputation = {};
-                            state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
+                            applyQuestReputation(faction, amt);
                         });
                     }
                     if (quest.reward.title) {
@@ -58063,7 +58157,7 @@ const fieldArt=(()=>{
                     if (typeof quest.reward.karma === 'number') addGeneralKarma(quest.reward.karma);
                     if (quest.reward.companion && typeof addCompanionWithSwap === 'function') {
                         const _pn = ['Jana', 'Tomáš', 'Lenka', 'Martin', 'Eva', 'Jakub'];
-                        addCompanionWithSwap({
+                        questCompanion = {
                             id: 'survivor', uniqueId: 'companion_' + Date.now(),
                             name: _pn[Math.floor(Math.random() * _pn.length)], icon: '🧑', type: 'human',
                             hp: 60 + Math.floor(Math.random() * 20), maxHp: 80,
@@ -58072,7 +58166,8 @@ const fieldArt=(()=>{
                             equipped: { weapon: null, armor: null, helmet: null, gloves: null, boots: null },
                             loyalty: 80, ability: 'Vděčný rodič', abilityDesc: 'Přidal se k tobě z vděčnosti za záchranu dítěte',
                             canEquip: true, inCombat: true
-                        }, 'quest');
+                        };
+                        addCompanionWithSwap(questCompanion, 'quest');
                     }
                 }
                 
@@ -58085,7 +58180,7 @@ const fieldArt=(()=>{
                             <p style="color: #4caf50;">Odměna: ${quest.reward.money || 0} 💰, ${quest.reward.xp || 0} XP</p>
                             ${quest.reward.title ? `<p style="color: #ffd700;">🏅 Nový titul: ${quest.reward.title}</p>` : ''}
                             ${typeof quest.reward.karma === 'number' ? `<p style="color: #8bc34a;">☯️ Karma +${quest.reward.karma}</p>` : ''}
-                            ${quest.reward.companion ? `<p style="color: #4fc3f7;">🧑 Vděčný rodič se k tobě přidal jako společník</p>` : ''}
+                            ${companionRewardNote(questCompanion)}
                         </div>
                         <button class="btn" onclick="closeModal()" style="width: 100%;">✓ Výborně!</button>
                     </div>
@@ -58101,8 +58196,7 @@ const fieldArt=(()=>{
                     const p = quest.wrongAccusation.penalty;
                     if (p.reputation) {
                         Object.entries(p.reputation).forEach(([faction, amt]) => {
-                            if (!state.factionReputation) state.factionReputation = {};
-                            state.factionReputation[faction] = (state.factionReputation[faction] || 0) + amt;
+                            applyQuestReputation(faction, amt);
                         });
                     }
                     if (p.karma) addGeneralKarma(p.karma);
@@ -78639,6 +78733,7 @@ function openFullscreenMap() {
                 addGeneralKarma(quest.reward.karma);
             }
             
+            let questCompanion;
             // [FIX] Companion reward (find_survivor)
             if (quest.reward.companion && typeof addCompanionWithSwap === 'function') {
                 const companionNames = ['Max', 'Elena', 'Viktor', 'Anna', 'Karel', 'Marie', 'Pavel', 'Zuzana', 'Petr', 'Hana'];
@@ -78663,6 +78758,7 @@ function openFullscreenMap() {
                     canEquip: true,
                     inCombat: true
                 };
+                questCompanion = newCompanion;
                 addCompanionWithSwap(newCompanion, 'quest');
             }
             
@@ -78774,7 +78870,7 @@ function openFullscreenMap() {
                         ${quest.reward.karma_kory ? `<div style="color: ${quest.reward.karma_kory > 0 ? '#ff5722' : '#4caf50'};">🔥 Karma Kory: ${quest.reward.karma_kory > 0 ? '+' : ''}${quest.reward.karma_kory}</div>` : ''}
                         ${quest.reward.karma_koudy ? `<div style="color: ${quest.reward.karma_koudy > 0 ? '#2196f3' : '#ff5722'};">🔬 Karma Koudy: ${quest.reward.karma_koudy > 0 ? '+' : ''}${quest.reward.karma_koudy}</div>` : ''}
                         ${typeof quest.reward.karma === 'number' ? `<div style="color:#8bc34a;">☯️ Karma: +${quest.reward.karma}</div>` : ''}
-                        ${quest.reward.companion ? `<div style="color:#4fc3f7;">🧑 Nový společník se k tobě přidal</div>` : ''}
+                        ${companionRewardNote(questCompanion)}
                         ${quest.reward.medical_training ? `<div style="color:#81c784;">⚕️ Lékařský výcvik: +5 % k léčení</div>` : ''}
                         ${quest.reward.prophecy ? `<div style="color:#ce93d8;">🔮 Proroctví (+40 XP)</div>` : ''}
                         ${quest.reward.lore ? `<div style="color:#ffcc80;">📜 Kousek historie světa (+40 XP)</div>` : ''}
@@ -78983,7 +79079,14 @@ function openFullscreenMap() {
                 <button class="btn" onclick="showSettlersModal()" style="width: 100%; margin-top: 1rem; background: #555;">← Zpět</button>
             `);
         }
-        function hireSettler(typeId) {
+        // Jedna nabídka na postavu. Platí také pro dokončené zásilky ve starší hře.
+        function hasMedicOffer() {
+            return !state.settlement?.gratefulMedicHired &&
+                !!state.timedQuests?.some(q => q.id === 'deliver_medicine' && q.completed && !q.failed);
+        }
+
+        function hireSettler(typeId, freeMedic = false) {
+            if (freeMedic && (typeId !== 'medic_s' || !hasMedicOffer())) return;
             const type = SETTLER_TYPES.find(t => t.id === typeId);
             if (!type) return;
             if (!settlementHasRoom()) { _settlementFullModal(); return; }
@@ -79004,7 +79107,7 @@ function openFullscreenMap() {
                 }
             }
             
-            if (getMoney() < type.cost) {
+            if (!freeMedic && getMoney() < type.cost) {
                 showModal('💰 Nedostatek peněz', `
                     <div style="text-align: center;">
                         <p>Potřebuješ <strong>${type.cost} 💰</strong> pro najímání.</p>
@@ -79033,16 +79136,17 @@ function openFullscreenMap() {
                     <p style="color: #888; font-size: 0.9rem;">💡 Tip: Postav studnu (+6 vody) nebo najmi nosiče vody (+2 vody, spotřeba 0)</p>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 1rem;">
                         <button class="btn" onclick="showSettlersModal()" style="background: #555;">← Zpět</button>
-                        <button class="btn" onclick="closeModal(); forceHireSettler('${typeId}')" style="background: #c62828;">⚠️ Najmout přesto</button>
+                        <button class="btn" onclick="closeModal(); forceHireSettler('${typeId}', ${freeMedic})" style="background: #c62828;">⚠️ Najmout přesto</button>
                     </div>
                 `);
                 return;
             }
             
-            forceHireSettler(typeId);
+            forceHireSettler(typeId, freeMedic);
         }
         
-        function forceHireSettler(typeId) {
+        function forceHireSettler(typeId, freeMedic = false) {
+            if (freeMedic && (typeId !== 'medic_s' || !hasMedicOffer())) return;
             const type = SETTLER_TYPES.find(t => t.id === typeId);
             if (!type) return;
             
@@ -79052,10 +79156,11 @@ function openFullscreenMap() {
                 if (alreadyHas) return;
             }
             
-            if (getMoney() < type.cost) return;
+            if (!freeMedic && getMoney() < type.cost) return;
             if (!settlementHasRoom()) { _settlementFullModal(); return; }
             
-            removeMoney(type.cost);
+            if (freeMedic) state.settlement.gratefulMedicHired = true;
+            else if (type.cost && !removeMoney(type.cost)) return;
             
             // Generate random name
             const names = ['Jan', 'Marie', 'Petr', 'Anna', 'Karel', 'Eva', 'Tomáš', 'Lenka', 'Pavel', 'Hana', 'Jakub', 'Tereza', 'Martin', 'Lucie', 'David', 'Kateřina'];
@@ -79086,6 +79191,7 @@ function openFullscreenMap() {
             );
             addLog(`Najal jsi ${type.name}: ${randomName}`, '👥');
             checkAchievements();
+            saveGame(true);
             renderFull();
         }
         
@@ -83094,7 +83200,8 @@ function openFullscreenMap() {
             }
             html += '<div class="pp-grid">';
             SETTLER_TYPES.forEach(type => {
-                const hasMoney = currentMoney >= type.cost;
+                const freeMedic = type.id === 'medic_s' && hasMedicOffer();
+                const hasMoney = freeMedic || currentMoney >= type.cost;
                 const countOfType = state.settlement.settlers.filter(s => s.type === type.id).length;
                 const isUniqueAndOwned = type.unique && countOfType > 0;
                 const btnDisabled = !canHireMore || !hasMoney || isUniqueAndOwned;
@@ -83108,7 +83215,10 @@ function openFullscreenMap() {
                 if (isUniqueAndOwned) {
                     html += '<div style="color: #4caf50; font-size: 0.8rem; padding: 0.4rem;">✓ Máš</div>';
                 } else {
-                    html += '<button class="btn" onclick="hireSettler(\'' + type.id + '\')" ' + (btnDisabled ? 'disabled' : '') + ' style="width: 100%; font-size: 0.8rem; ' + (btnDisabled ? 'opacity: 0.5;' : '') + '">' + (window.PP_LANG === 'en' ? 'Hire' : 'Najmout') + ' 💰 ' + type.cost + '</button>';
+                    const price = freeMedic ? (window.PP_LANG === 'en' ? 'Recruit for free' : 'Přijmout zdarma')
+                        : (window.PP_LANG === 'en' ? 'Hire' : 'Najmout') + ' 💰 ' + type.cost;
+                    html += `<button class="btn" onclick="hireSettler('${type.id}', ${freeMedic})" ${btnDisabled ? 'disabled' : ''}
+                        style="width:100%;min-height:44px;font-size:.8rem;white-space:normal">${price}</button>`;
                 }
                 html += '</div>';
             });
@@ -103288,7 +103398,7 @@ body.pa-theme #paOverlay{display:block}
                     if (isInCombat() || modalOpen) {
                         // Během boje nebo obchodu ulož pro pozdější zobrazení
                         if (!state._pendingAchievements) state._pendingAchievements = [];
-                        state._pendingAchievements.push(ach);
+                        state._pendingAchievements.push({id:ach.id, name:ach.name, icon:ach.icon, desc:ach.desc, reward:ach.reward});
                         addLog(`🏆 Achievement: ${ach.name}${rewardText ? ' (' + rewardText + ')' : ''}`, '🏆');
                     } else {
                         showModal('🏆 ACHIEVEMENT!', `<div style="text-align: center;"><div style="font-size: 4rem;">${ach.icon}</div><h3>${ach.name}</h3><p>${ach.desc}</p>${rewardHtml}${closeBtnHtml}</div>`);

@@ -16,6 +16,11 @@ class Zdravi(unittest.TestCase):
         self.js("""() => {
             window.guestsDisabled = false;
             window.creatingNewCharacter = false;
+            // Vyhodnoť úspěchy za počáteční peníze před měřením léčby.
+            // Jinak může první časovač přidat 400 peněz a zvýšit úroveň během testu.
+            checkAchievements();
+            closeModal();
+            state.money = 2000;
             state.char.hp = 22;
             state.inv.push({...ITEMS.find(i=>i.id==='medkit'),count:2});
             window.infection = id => ({id, startTime:Date.now(), duration:86400000});
