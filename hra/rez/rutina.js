@@ -2,7 +2,7 @@
 // Poslední položka je noční směna nebo místo k odpočinku.
 window.PPRutina=(()=>{
     'use strict';
-    const {distance}=PPMestoPlan;
+    const {distance,unit}=PPMestoPlan;
     const jobs={
         ela:[['trh','search','Třídí jablka'],['kasna','work','Nabírá vodu'],['trh','work','Rovná zboží'],['trh','rest','Hlídá zavřený stánek']],
         rosa:[['pivo','chat','Vykládá karty'],['deska','scan','Čte nové nabídky'],['kasna','rest','Odpočívá u vody'],['pivo','chat','Věští nočním hostům']],
@@ -35,6 +35,23 @@ window.PPRutina=(()=>{
             p.activity='scan';p.doing=night()?'Rozhlíží se ve tmě':'Rozhlíží se';
         }
     }
+    // Rezervujeme místo k zastavení, nikoli celou cestu. Kolemjdoucí mohou projít.
+    const destination=p=>p.path.at(-1)||p.to||p.cell;
+    function spots(m,p,free,site){
+        const others=[destination(m.hero)];
+        for(const q of m.people)if(q!==p)others.push(m.target===q?q.to||q.cell:destination(q));
+        // V izometrii potřebují lidé stojící za sebou více místa pro hlavu a jmenovku.
+        const ranked=[];
+        for(const t of free){
+            if(others.includes(t))continue;
+            let gap=2;
+            for(const q of others)gap=Math.min(gap,((q.x-t.x)/84)**2+((q.y-t.y)/72)**2);
+            const front=!site||t.y>=site.y;
+            const score=Math.min(gap,1.35)+(front?.72:0)+(t!==p.cell?.24:0)+m.rand()*.29;
+            ranked.push({t,score});
+        }
+        return ranked.sort((a,b)=>b.score-a.score).map(o=>o.t);
+    }
     function choose(m,p,busy){
         const list=jobs[p.id],late=night(),rain=PPTeren.wet();
         let task;
@@ -49,8 +66,10 @@ window.PPRutina=(()=>{
         }
         p.speed=p.pace;
         if(rain&&!late&&p.turn%3!==1){
-            const roofs=['pivo','dilna','hotel','chram','doktor'].map(k=>m.byId[k]).filter(q=>q&&!q.gone);
-            const roof=roofs.sort((a,b)=>distance(a,p.cell)-distance(b,p.cell))[0];
+            const roofs=['pivo','dilna','hotel','chram','doktor','zamek','lek','vlak','zapad','vychod','sever','jih']
+                .map(k=>m.byId[k]).filter(q=>q&&!q.gone);
+            const cost=b=>distance(b,p.cell)+4*m.people.filter(q=>q!==p&&b.entries.includes(destination(q))).length;
+            const roof=roofs.sort((a,b)=>cost(a)-cost(b))[0];
             task=[roof?.id,'rest','Schovává se před deštěm'];
         }else if(late&&p.id==='jan'){
             task=[['zamek','kasna','deska','trh'][p.turn%4],'scan','Drží noční hlídku'];
@@ -67,19 +86,16 @@ window.PPRutina=(()=>{
         let path;
         if(valid){
             const free=site.entries.filter(t=>!busy.has(t)&&!t.bridge);
-            // Přístup zepředu udržuje lidi viditelné i u velkých domů.
-            const front=free.filter(t=>t.y>=site.y);
-            const choices=front.length?front:free;
+            const choices=spots(m,p,free,site);
             if(choices.length){
-                const start=Math.floor(m.rand()*choices.length);
-                path=m.path(p.cell,[choices[start]],busy);
-                if(!path||path.length>distance(p.cell,choices[start])+5)path=m.path(p.cell,free,busy);
+                path=m.path(p.cell,[choices[0]],busy);
+                if(!path||path.length>distance(p.cell,choices[0])+5)path=m.path(p.cell,choices,busy);
             }
         }
         if(!path){
-            const local=p.route.filter(t=>!busy.has(t)&&!t.blocked);
-            if(local.length)path=m.path(p.cell,[local[Math.floor(m.rand()*local.length)]],busy);
-            if(!path)path=m.path(p.cell,p.cell.next.filter(t=>!busy.has(t)),busy);
+            const local=spots(m,p,p.route.filter(t=>!busy.has(t)&&!t.blocked));
+            if(local.length)path=m.path(p.cell,[local[0]],busy);
+            if(!path)path=m.path(p.cell,spots(m,p,p.cell.next.filter(t=>!busy.has(t))),busy);
             if(task[0])task=[null,'scan','Rozhlíží se po okolí'];
         }
         p.job=task;p.path=path||[];
@@ -100,7 +116,7 @@ window.PPRutina=(()=>{
         rosa:['Chceš znát svůj osud?','Radši až zítra.'],vitek:['Drží ten zámek?','Jako nový!']
     };
     function visible(m,p){
-        return Math.abs(p.x-m.camera.x)*m.z<m.w/2-65&&Math.abs(p.y-m.camera.y-44)*m.z<m.h/2-65;
+        return Math.abs(p.x-m.camera.x)*m.z<m.w/2-65&&Math.abs(p.y-m.camera.y-44*unit)*m.z<m.h/2-65;
     }
     function talk(m,now){
         if(m.mode||m.target||m.call?.until>now||now<m.chatAfter||now<m.nextCall)return;
@@ -114,7 +130,8 @@ window.PPRutina=(()=>{
         const nearby=m.people.filter(p=>!p.to&&!p.alarm&&!p.cell.bridge&&p.activity!=='alert'&&
             !(p.chatUntil>now)&&visible(m,p));
         for(const a of nearby){
-            const b=nearby.find(p=>p!==a&&a.cell.next.includes(p.cell));
+            const b=nearby.find(p=>p!==a&&p.x!==a.x&&Math.abs(p.x-a.x)<=126&&
+                (a.cell.next.includes(p.cell)||a.cell.next.some(t=>t.next.includes(p.cell))));
             if(!b)continue;
             const [first,second]=replies[b.id]&&!replies[a.id]?[b,a]:[a,b];
             const [q,r]=m.props.some(o=>o.gone&&o.tiles?.some(t=>distance(t,a.cell)<6))?['Vidíš ty trosky?','Tudy už nechoď.']:
@@ -161,7 +178,7 @@ window.PPRutina=(()=>{
             }
             if(m.target===p){p.frame=0;p.chat=0;continue;}
             // Na úzkém mostě je někdy jediná cesta přímo přes stanoviště.
-            if(h.path[0]===p.cell&&!p.alarm){
+            if((h.path[0]===p.cell||h.path[1]===p.cell)&&!p.alarm){
                 const free=p.cell.next.filter(t=>!busy.has(t)&&!diagonals.has(crossing(p.cell,t)));
                 if(free.length){
                     p.path=[free[0]];p.wait=p.chat=0;p.job=[null,'scan','Rozhlíží se'];

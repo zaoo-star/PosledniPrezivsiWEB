@@ -1,6 +1,8 @@
 // Bučovice po pádu. Souřadnice platí pouze uvnitř této lokace.
 window.PPMestoPlan=(()=>{
     'use strict';
+    // Širší ulice bez změny souřadnic uložených stop, mostů a cest.
+    const unit=.68;
     const N=39, key=(i,j)=>j*N+i;
     const project=(i,j)=>({x:42*(i-j),y:21*(i+j)});
     const distance=(a,b)=>Math.max(Math.abs(a.i-b.i),Math.abs(a.j-b.j));
@@ -54,13 +56,13 @@ window.PPMestoPlan=(()=>{
             if(id){sites.push(p);byId[id]=p;}
             return p;
         }
-        place(12,12,4,4,'zamek',390,'zamek','Zámek','Pod arkádami nocují pocestní. Do omítky u vrat někdo vyrývá jména těch, kteří se vrátili.','karma','Moje karma');
+        place(11,11,4,4,'zamek',390,'zamek','Zámek','Pod arkádami nocují pocestní. Do omítky u vrat někdo vyrývá jména těch, kteří se vrátili.','karma','Moje karma');
         place(17,17,1,1,'kasna',90,'kasna','Kašna','Po letech zase teče. Na dně se místo mincí třpytí víčka od lahví.');
-        place(14,18,2,2,'market',192,'trh','Tržiště','Pod plachtami se smlouvá o všem od léků po nářadí.','trh','Obchodovat');
-        place(18,14,2,2,'tavern',207,'pivo','Hospoda','U Starého Bunkru. Zpoza dveří voní polévka a je slyšet cinkání půllitrů.','pivo');
-        place(21,17,1,1,'deska',72,'deska','Nástěnka','Na prknech visí dnešní nabídky odměn.','deska','Přečíst');
+        place(13,18,2,2,'market',192,'trh','Tržiště','Pod plachtami se smlouvá o všem od léků po nářadí.','trh','Obchodovat');
+        place(18,13,2,2,'tavern',207,'pivo','Hospoda','U Starého Bunkru. Zpoza dveří voní polévka a je slyšet cinkání půllitrů.','pivo');
+        place(22,17,1,1,'deska',72,'deska','Nástěnka','Na prknech visí dnešní nabídky odměn.','deska','Přečíst');
         place(16,22,3,3,'barracks',254,'hotel','Hotel','Nová Naděje. V oknech svítí lampy, v recepci visí pár volných klíčů.','hotel','Zeptat se na nocleh');
-        place(21,20,2,2,'infirmary',191,'doktor','Léčitel','Za bílými dveřmi je městská ordinace.','doktor','Do ordinace');
+        place(22,20,2,2,'infirmary',191,'doktor','Léčitel','Za bílými dveřmi je městská ordinace.','doktor','Do ordinace');
         place(20,10,2,2,'workshop',190,'dilna','Dílna','Na ponku leží opravené nářadí a bedna součástek.','dilna','Prohlédnout nářadí');
         place(25,15,2,2,'medbay',195,'lek','Lékárna','Ze staré ošetřovny je dnes malá výdejna léků.','lek','Prohlédnout zboží');
         place(9,14,2,2,'chapel',204,'chram','Kostel','Za těžkými dveřmi je ticho. Tady můžeš změnit své povolání.','chram','Převtělení');
@@ -70,17 +72,18 @@ window.PPMestoPlan=(()=>{
         place(30,5,3,3,'industrial_complex',265,'vychod','Vícemilice','Z komínů stoupá kouř. Většinu strojů už tu rozebrali na díly.');
         place(30,23,3,3,'nadrazi',265,'vlak','Nádraží','Hodiny na peróně stojí. Po trati dnes jezdí jen ruční drezína.');
         place(32,32,3,3,'farmland',242,'jih','Kloboučky','Za řekou se znovu zvedá obilí. Na poli hlídá strašák v uniformě.');
-        for(const [i,j,art,n=2] of [
+        // Při přesunu vedlejšího domu zachováme číslo původní parcely pro uložené škody.
+        for(const [i,j,art,n=2,plot] of [
             [2,8,'barracks'],[5,10,'farmland'],[9,4,'garden'],[11,7,'barracks'],[15,5,'tower'],
             [3,16,'farmland'],[6,17,'barracks'],[7,22,'well',1],[10,25,'garden'],
-            [13,25,'kitchen'],[7,28,'storage'],[2,25,'barracks'],[7,33,'farmland'],[3,35,'tower'],
+            [2,1,'kitchen',2,988],[7,28,'storage'],[2,25,'barracks'],[7,33,'farmland'],[3,35,'tower'],
             [12,30,'tower'],[8,35,'barracks'],[15,9,'kitchen'],[19,5,'barracks'],[23,8,'forge'],
-            [26,5,'storage'],[27,10,'barracks'],[33,10,'foundry'],[34,3,'generator'],[35,7,'tower'],
-            [23,13,'forge'],[29,13,'tower'],[24,19,'well',1],[19,24,'firepit',1],[14,20,'kitchen'],
+            [26,5,'storage'],[27,0,'barracks',2,417],[33,10,'foundry'],[34,3,'generator'],[35,7,'tower'],
+            [21,1,'forge',2,530],[29,13,'tower'],[24,19,'well',1],[19,24,'firepit',1],[1,20,'kitchen',2,794],
             [22,30,'barracks'],[25,28,'storage'],[19,34,'tower'],[23,34,'barracks'],[28,35,'farmland'],
             [34,27,'garden'],[35,18,'tower'],[32,20,'storage'],[36,34,'barracks'],[29,30,'well',1],
             [17,36,'storage'],[15,37,'tower',1],[36,15,'tower',1],[26,33,'garden'],[36,23,'water']
-        ])place(i,j,n,n,art,n===1?98:art==='tower'?190:174);
+        ])place(i,j,n,n,art,n===1?98:art==='tower'?190:174).plot=plot;
         const actor=(i,j,dir)=>({cell:cell(i,j),...project(i,j),dir,frame:0,path:[],to:null,progress:0});
         const hero=actor(18,19,4);
         const reserved=new Set([hero.cell]);
@@ -92,19 +95,19 @@ window.PPMestoPlan=(()=>{
                 wait:people.length%3*700+500,stop:0,speed:390+people.length%4*32};
             people.push(p);byId[id]=p;
         }
-        local('ela','Ela','Trhovkyně',0,[[16,19],[16,18],[18,18],[17,20]],
+        local('ela','Ela','Trhovkyně',0,[[15,19],[15,18],[18,18],[17,20]],
             'Přivoň si k těm jablkům. První letošní, včera ještě visela na stromě.','Odkud je vozíš?',
             'Z Maref. Košíky pak berou zpátky na poštu. Dopis teď voní po jablkách i dva týdny.','zapad','trh');
-        local('rosa','Rosa','Kartářka',4,[[19,17],[20,15],[18,16],[19,19]],
+        local('rosa','Rosa','Kartářka',4,[[19,16],[20,15],[18,16],[19,19]],
             'Tebe už jsem viděla. Na kartě, co mi ráno vypadla pod stůl.','A co na té kartě bylo?',
             'Cesta a za ní otevřené dveře. Další kartu otočíš ty. Mám je v hospodě, pojď dál.','pivo','rosa');
-        local('jan','Jan','Ponocný',3,[[20,20],[20,17],[19,16],[17,16],[16,17],[18,20]],
+        local('jan','Jan','Ponocný',3,[[15,14],[20,17],[19,16],[17,16],[16,17],[18,20]],
             'Slyšíš ty hodiny? Každou celou jim musím trochu pomoct.','Kolik je na věži?',
             'Pořád za pět dvanáct. Ale když zatáhnu za drát, zvoní po celém náměstí.','zamek');
-        local('otakar','Ota','Hostinský',1,[[20,14],[18,13],[17,15],[20,16]],
+        local('otakar','Ota','Hostinský',1,[[20,14],[18,12],[17,15],[20,16]],
             'Polívka je dneska hustá. Když v ní stojí lžíce, hosti se vracejí.','Proč U Starého Bunkru?',
             'Pod výčepem býval kryt. Děda tam přečkal nejhorší zimu a na jaře už čepoval.','pivo','pivo');
-        local('milena','Milena','Ošetřovatelka',2,[[21,19],[23,19],[25,18],[24,17]],
+        local('milena','Milena','Ošetřovatelka',2,[[24,17],[21,19],[25,18],[23,19]],
             'Nejdřív si sedni, než mi řekneš, že ti nic není.','Kde berete léky?',
             'Co nevypěstujeme, doveze karavana. Posledně nám místo obvazů poslali celé svatební šaty. Už jsou nastříhané.','lek','doktor');
         local('karla','Karla','Zahradnice',5,[[12,21],[14,23],[12,24],[9,21]],
@@ -113,10 +116,10 @@ window.PPMestoPlan=(()=>{
         local('vitek','Vítek','Zámečník',1,[[20,12],[23,11],[22,9],[24,12]],
             'Jestli ti vržou boty, zkus tkaničky. Olej ti na ně nedám.','Co máš na ponku?',
             'Staré kolečko z hodin. Na věž nepasuje, ale do hrací skříňky padlo jak ulité.','dilna','dilna');
-        local('lea','Lea','Recepční',0,[[19,22],[19,23],[17,21],[15,23]],
+        local('lea','Lea','Recepční',0,[[18,21],[19,23],[17,21],[15,23]],
             'Máme pokoj s výhledem na řeku. Pokud ti nevadí, že od rána kvákají žáby.','A pokoj do zahrady?',
             'Ten má na parapetu hnízdo a pár velmi časných zpěváků. Já bych brala ty žáby.','hotel','hotel');
-        local('urban','Urban','Kostelník',1,[[11,15],[10,17],[8,15],[11,12]],
+        local('urban','Urban','Kostelník',1,[[11,15],[10,17],[8,15],[10,11]],
             'Vrata jsou otevřená, jen je musíš trochu nadzvednout.','Kdo opravil střechu?',
             'Půlka Černčína. Zbytek vařil dole guláš a hlídal žebřík.','chram');
         local('sara','Sára','Pošťačka',5,[[7,30],[8,27],[6,27],[4,32]],
@@ -139,33 +142,28 @@ window.PPMestoPlan=(()=>{
             'Ten uprostřed. První prkna jsme přinesli z perónu. Zespodu je pořád vidět žlutá čára.','vlak');
         let seed=732;
         function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-        // Dekorace nesmějí odříznout ani jedinou volnou ulici.
-        function clearPassage(t){
-            const seen=new Set([t,hero.cell]),queue=[hero.cell];
-            for(let k=0;k<queue.length;k++){
-                const {i,j}=queue[k];
-                for(const n of [cell(i-1,j),cell(i+1,j),cell(i,j-1),cell(i,j+1)]){
-                    if(!n||n.blocked||seen.has(n))continue;
-                    seen.add(n);queue.push(n);
-                }
-            }
-            return cells.every(n=>n.blocked||seen.has(n));
+        // Pevné parcely udržují výzdobu na stejném místě i po změně tras NPC.
+        // Číslo je původní index pole, dvojice znamená přesun na volné pole.
+        const scenery=[
+            [49,87,156,381,393,[648,459],701,[803,21],853,906,991,1245,1475],
+            [180,352,368,[489,106],573,588,699,748,975,982,1044,1410],
+            [5,33,124,131,193,292,460,[634,168],814,900,1013,1031,1131,1258,1324,1390],
+            [192,294,392,420,589,774,936,970,979,1002,1020,1030,1372,1429,1431,1434,1437,1466],
+            [13,29,77,78,84,105,123,133,138,181,229,251,259,287,358,391,478,510,629,630,742,789,826,862,890,930,981,1050,1057,1067,1083,1084,1085,1132,1173,1249,1269,1351,1426,1435,1472,1515],
+            [195,233,237,246,299,422,429,[442,704],517,590,[956,144],1142,1168,1275,1285,1357,1438,1517],
+            [4,11,24,30,92,126,132,157,198,243,273,362,419,549,622,631,741,937,1029,1048,1089,1155,1163,1244,1260,1274,1355],
+        ];
+        function furnishing(parcel,art,size){
+            const [plot,at]=Array.isArray(parcel)?parcel:[parcel,parcel];
+            const t=cells[at];
+            if(reserved.has(t)||t.river)throw Error('Chyba parcely '+plot);
+            place(t.i,t.j,1,1,art,size).plot=plot;
         }
-        for(const t of cells){
-            if(t.blocked||t.road||t.plaza||t.river||reserved.has(t))continue;
-            const r=rand();
-            if(r<.26){
-                const art=r<.04?6:r<.074?5:r<.11?3:r<.19?4:Math.floor(rand()*3);
-                const size=(art>=5?.7:.65)+rand()*.32;
-                if(clearPassage(t))place(t.i,t.j,1,1,art,size);
-            }
-        }
-        // Na křižovatkách jsou lampy, mezi nimi podél cest stromy.
-        for(const [i,j] of [[15,16],[17,14],[21,16],[16,21],[12,19],[22,18],[20,23],[22,14],[9,17],[27,14],
-            [6,29],[9,8],[29,5],[29,26],[31,32],[22,23],[30,15],[15,30],[17,34],[26,25],[34,17]]){
-            const t=cell(i,j);
-            if(t&&!t.blocked&&!reserved.has(t)&&clearPassage(t))place(i,j,1,1,'lampa',88);
-        }
+        scenery.forEach((parcels,art)=>{
+            for(const parcel of parcels)furnishing(parcel,art,(art>=5?.7:.65)+rand()*.32);
+        });
+        const lamps=[[639,677],563,[645,567],[835,833],[753,945],[724,495],917,568,672,321,224,1043,1279,[919,994],615,1185,1343,1001,697];
+        for(const parcel of lamps)furnishing(parcel,'lampa',88);
         const steps=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
         function rebuild(){
             for(const t of cells)if(t.building?.gone){
@@ -200,5 +198,5 @@ window.PPMestoPlan=(()=>{
         rebuild();
         return {cells,sites,props,people,byId,hero,cell,path,around,rand,rebuild};
     }
-    return {N,project,distance,district,create,services};
+    return {N,unit,project,distance,district,create,services};
 })();

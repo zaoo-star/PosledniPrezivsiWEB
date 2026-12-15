@@ -1089,6 +1089,8 @@ async def meeting(c):
 
 
 async def city(c):
+    # Tento scénář nakupuje u Ely. V noci je trh zavřený.
+    await c.page.clock.set_fixed_time("2026-12-14T11:00:00+01:00")
     await prepare(c)
     p=c.page
     c.step("Bučovice, kontrola cest, chůze a rozhovorů v ulicích")

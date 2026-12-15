@@ -272,6 +272,36 @@ class Zivot(unittest.TestCase):
         self.assertGreaterEqual(data[1],12)
         self.assertGreaterEqual(sum(n>=2 for n in data[2]),13)
 
+    def test_odstupy_u_vchodu(self):
+        self.mesto()
+        data=self.js("""() => {
+            const {unit}=PPMestoPlan;
+            const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
+            const {trh,pivo,kasna,zamek}=m.byId;
+            if(distance(trh,kasna)<280||distance(pivo,kasna)<280||distance(zamek,kasna)<240)
+                throw Error('Úzké náměstí');
+            const result=[];
+            let t=0;
+            for(const [hour,weather] of [[12,'sunny'],[13,'rain'],[22,'clear']]){
+                state.time.hours=hour;state.weather.current=weather;
+                let crowded=0,total=0;
+                for(let i=0;i<2400;i++,t+=60){
+                    runCity(t);
+                    if(i<300||i%5)continue;
+                    const resting=m.people.filter(p=>!p.to&&!p.path.length);
+                    for(const p of resting){
+                        total++;
+                        if(resting.some(q=>q!==p&&distance(p,q)<80))crowded++;
+                    }
+                }
+                result.push([weather,crowded,total]);
+            }
+            return result;
+        }""")
+        for weather,near,total in data:
+            self.assertGreater(total,1000,weather)
+            self.assertLess(near/total,.09,weather)
+
     def test_noc_hluk_a_osloveni(self):
         self.mesto()
         info=self.js("""() => {

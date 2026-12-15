@@ -19,13 +19,7 @@ window.PPSatna=(()=>{
         const hash=Array.from(id).reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,0);
         return ['#7c3b25','#61765d','#876640','#49587a','#694530','#806655','#77483a'][hash%7];
     }
-    function outfit(){
-        const e=state.equipped||{},g=state.char.gender==='female'?'z':'m';
-        const power=key(e.powerArmor),body=power||key(e.armor),helm=power||key(e.helmet);
-        const glove=power||key(e.gloves),boot=power||key(e.boots),item=key(e.weapon);
-        const signature=[g,power,body,helm,glove,boot,item].join('|');
-        if(signature===previous)return gear;
-        previous=signature;frames.clear();
+    function shape(g,power,body,helm){
         const cut=power||/heavy|titan|tank|exo|plating|nano|plate|chitin|steel|zero/.test(body)?'plat':
             /hazmat|rad_|flame|alchemist|winter/.test(body)?'oblek':
             /vest|combat|scout|camo|riot|armored|stalker|assassin|medic|armor_set|_set_/.test(body)?'vesta':body?'kuze':'kosile';
@@ -33,6 +27,33 @@ window.PPSatna=(()=>{
             /hard_hat|engineer/.test(helm)?5:/gas_mask|scavenger|welding/.test(helm)?6:
             /rad_|alchemist|assassin|psychic|stalker/.test(helm)?8:/tank|demolition/.test(helm)?9:
             /motorcycle|tactical|ballistic|berserker|raider/.test(helm)?7:4;
+        return {cut,head};
+    }
+    const companions=new WeakMap();
+    function companion(defaults,e){
+        if(!defaults||!e)return defaults;
+        const {g,role}=defaults,power=key(e.powerArmor);
+        const body=power||key(e.armor),helm=power||key(e.helmet);
+        const glove=power||key(e.gloves),boot=power||key(e.boots);
+        if(!body&&!helm&&!glove&&!boot)return defaults;
+        const signature=[role,power,body,helm,glove,boot].join('|');
+        const last=companions.get(e);
+        if(last?.signature===signature)return last;
+        const {cut,head}=shape(g,power,body,helm);
+        const kit={...defaults,signature,body,mesh:body?cut+'-'+g:defaults.mesh,
+            head:helm?head:defaults.head,helm:helm||defaults.helm,
+            glove:glove||defaults.glove,boot:boot||defaults.boot};
+        companions.set(e,kit);
+        return kit;
+    }
+    function outfit(){
+        const e=state.equipped||{},g=state.char.gender==='female'?'z':'m';
+        const power=key(e.powerArmor),body=power||key(e.armor),helm=power||key(e.helmet);
+        const glove=power||key(e.gloves),boot=power||key(e.boots),item=key(e.weapon);
+        const signature=[g,power,body,helm,glove,boot,item].join('|');
+        if(signature===previous)return gear;
+        previous=signature;frames.clear();
+        const {cut,head}=shape(g,power,body,helm);
         gear={signature,g,body,helm,glove,boot,head,cut,item,icon:null,prop:item?profile(item):null};
         if(item&&/^[a-z0-9_-]+$/i.test(item)){
             const im=gear.icon=new Image();
@@ -205,5 +226,5 @@ window.PPSatna=(()=>{
             if(!ok.every(Boolean))layers(load,kit);
         });
     }
-    return {draw,live,attach,color,preload,outfit};
+    return {draw,live,attach,color,preload,outfit,companion};
 })();

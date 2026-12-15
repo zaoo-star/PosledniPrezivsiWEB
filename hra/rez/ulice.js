@@ -2,8 +2,8 @@
 // Do uložené hry patří jen zásahy a stopy, nikdy obyvatelé, grafika ani cesty.
 window.PPUlice=(()=>{
     'use strict';
-    const D=PPSkody,{distance,project}=PPMestoPlan;
-    const key=p=>p.route?'n'+p.id:p.id?'b'+p.id:'t'+p.tiles[0].id;
+    const D=PPSkody,{distance,project,unit}=PPMestoPlan;
+    const key=p=>p.route?'n'+p.id:p.id?'b'+p.id:'t'+(p.plot??p.tiles[0].id);
     const hp=p=>p.route?1:p.art==='zamek'?4:p.tiles.length>1?3:
         typeof p.art==='string'&&!['lampa','deska','firepit'].includes(p.art)?2:1;
     const tile=p=>p.route?[p.progress>=.5&&p.to||p.cell]:p.tiles;
@@ -251,7 +251,7 @@ window.PPUlice=(()=>{
                 g.lineTo(a.x+42*z,a.y);g.lineTo(a.x,a.y+21*z);g.closePath();
                 g.fillStyle='#ff4d163e';g.fill();g.strokeStyle='#ff915aaf';g.stroke();
             }
-            const a=center(m.hero.x,m.hero.y-38),t=s.p||s.at,b=center(t.x,t.y-(s.p?27:0));
+            const a=center(m.hero.x,m.hero.y-38*unit),t=s.p||s.at,b=center(t.x,t.y-(s.p?27*unit:0));
             g.setLineDash([6,4]);g.strokeStyle=s.reason?'#ed6760':'#ffe6a3';g.lineWidth=1.7;
             g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();g.restore();
             PPOkoli.marker(g,{...b,scale:z},true,false,now);

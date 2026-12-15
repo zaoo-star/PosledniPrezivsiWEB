@@ -40,9 +40,10 @@ window.PPDetail=(()=>{
         const t=clamp(u,0,1),v=1-t;
         return t+(end?.74*t*t*v:0)-(start?.74*t*v*v:0);
     }
-    function distance(G,a,x,y){
+    function distance(G,a,x,y,cs){
         const c=G.center(a.x,a.y);
-        return (c.x-x)**2+.49*(c.y-c.cw*.49-y)**2;
+        const mid=cs?(cs.les?0:c.rh*.28)-_cv2Height(a,c.cw,cs)*.5:-c.cw*.49;
+        return (c.x-x)**2+.49*(c.y+mid-y)**2;
     }
     function impact(g,t,h,weight){
         if(t<0||t>=1||eco()||reduce.matches)return;

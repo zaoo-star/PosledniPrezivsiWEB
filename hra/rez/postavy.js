@@ -193,8 +193,16 @@
     }
     const types=Object.keys(roster);
     for(const key of types)group.add(new Option(key,key));
-    let clock=0,mode=new URLSearchParams(location.search).has('zivot')?'life':'walk',last=0,t0=0,spin=false,stopped=false,dir=1.36,hand=null;
+    let clock=0,mode=new URLSearchParams(location.search).has('zivot')?'life':'walk',last=0,t0=0,spin=false,stopped=false,dir=1.36,zoom=1,span=0;
+    const compare=$('#compare'),reference={},hero={mesh:'kosile-m',head:0,g:'m',signature:'reference'};
+    let pair=new URLSearchParams(location.search).has('meritko');
     let subject,kit,m,ready=false,dirty=true;
+    function layout(){
+        compare.setAttribute('aria-pressed',String(pair));
+        document.body.classList.toggle('pair',pair);
+    }
+    compare.onclick=()=>{pair=!pair;layout();change();};
+    layout();
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     function choose(key,pos){
         group.value=key;
@@ -214,12 +222,16 @@
         $('#title').textContent=title;
         $('#type').textContent=caption=detail?(personal?'Aktuální výstroj':group.value):
             group.value+' · '+(actor.selectedIndex+1)+' / '+actor.length;
+        zoom=1;
         const who=subject={};
         kit=extra&&typeof extra==='object'?extra:null;
         m=kit?{name:id}:extra?{name:extra}:PPTvorove.model(id);
+        if(!m.scale)m=PPTvorove.profile(m.name,PPTvorove.townScale[id]||1);
+        const personalKit=!!kit;
+        kit??=PPTvorove.outfit(m.name);
         const special=['had','ryba','cerv','dron','vran','netopyr'].includes(m.name);
-        $('[data-step=life]').hidden=!!kit||special;
-        if(mode==='life'&&(kit||special))action('walk');
+        $('[data-step=life]').hidden=personalKit||special;
+        if(mode==='life'&&(personalKit||special))action('walk');
         activities=['stroj','vez','pavouk'].includes(m.name)?['scan','alert']:
             ['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra'].includes(m.name)?['sniff','scan','walk','rest']:
             group.value==='Bučovice'?['work','chat','search','scan','rest']:['search','scan','rest','walk'];
@@ -228,12 +240,15 @@
         info.hidden=false;info.textContent='Načítám model…';
         ready=false;g.clearRect(0,0,cv.width,cv.height);
         if(!window.PPTela?.supported)return warn();
-        const keys=[m.name];
+        const keys=[kit?.mesh||m.name];
         if(kit){
             keys.push('hlava'+kit.head);
-            if(kit.boot)keys.push('boty-'+kit.g,'ruce-'+kit.g);
+            if(kit.head>1)keys.push(kit.g==='z'?'hlava1':'hlava0');
+            if(kit.boot)keys.push('boty-'+kit.g);
+            if(kit.glove)keys.push('ruce-'+kit.g);
         }
-        const ok=await Promise.all(keys.map(id=>PPTela.request(id)));
+        if(pair)keys.push(hero.mesh,'hlava0');
+        const ok=await Promise.all([...new Set(keys)].map(id=>PPTela.request(id)));
         if(who!==subject)return;
         if(!ok.every(Boolean))return warn();
         ready=true;info.hidden=true;dirty=true;t0=clock;
@@ -267,20 +282,7 @@
         cv.width=Math.round(cv.clientWidth*r);cv.height=Math.round(cv.clientHeight*r);
         dirty=true;
     }
-    function draw(){
-        const w=cv.width,h=cv.height;
-        if(!w||!h)return;
-        const air=['vran','dron','netopyr'].includes(m.name);
-        const animal=['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra','ryba','pavouk','had','stroj','vez'].includes(m.name);
-        // Celý rozsah při otočení a pohybu, včetně vztyčených křídel,
-        // rohů, zdviženého ocasu a nohou v popředí. Kamera během kroku nemění měřítko.
-        const tall=['hydra','kocka','stroj','vez'].includes(m.name);
-        const offset=air?.53:tall?.38:m.name==='pavouk'?.19:animal?.31:.46;
-        const limit=air?.57:tall?.62:animal?.71:.66;
-        const unit=Math.min(w*(air?.44:animal?.46:.57),h*limit);
-        const y=h*.5+unit*offset;
-        const radius=Math.min(.402*w,unit*.68);
-        g.clearRect(0,0,w,h);g.save();g.translate(w/2,y);
+    function plate(radius,air,animal){
         g.save();g.scale(radius,radius*.32);
         const sh=g.createRadialGradient(0,0,.03,0,0,1.08);
         sh.addColorStop(0,'#1b140bdb');sh.addColorStop(.82,'#e5ad5c14');sh.addColorStop(1,'#e5ad5c00');
@@ -294,6 +296,47 @@
         const shadow=g.createRadialGradient(0,0,0,0,0,1);
         shadow.addColorStop(0,'#080504ed');shadow.addColorStop(1,'#10080300');
         g.fillStyle=shadow;g.fillRect(-1,-1,2,2);g.restore();
+    }
+    // Oba modely stojí na stejné základně. Kamera se řídí větší siluetou,
+    // měřítko je stejné jako při vykreslování hry a nemění se s krokem ani směrem.
+    function comparison(w,h,step,heading,tint,air,animal){
+        const r=Math.max(.174,m.width*.71,air?m.scale*.8:0),gap=.196;
+        const top=Math.max(1.02,m.top);
+        const height=Math.min(w*.915/(.56+gap+2*r),w*.55,h*(h<w?.62:.677)/top);
+        const left=w*.5-height*(r+.5*gap),right=w*.5+height*(.28+.5*gap);
+        const y=h*.491+height*(.397*top);
+        const base=height*2.06/2.03;
+        const anchor=.5*(left+right);
+        g.save();g.translate(anchor,y-height*.4);g.scale(zoom,zoom);g.translate(-anchor,height*.4-y);
+        const x1=left,x2=right;
+        g.lineWidth=Math.max(.8,w/600);g.strokeStyle='#e6c08573';
+        g.beginPath();g.moveTo(x1,y);g.lineTo(x2,y);g.stroke();
+        g.save();g.translate(x1,y);plate(height*.28,false,false);
+        const a=PPTela.draw(g,reference,{name:hero.mesh},.72,step.walk==null?{}:{walk:step.walk},height,clock,hero);
+        g.restore();g.save();g.translate(x2,y);plate(height*r,air,animal);
+        if(tint){g.shadowColor=tint;g.shadowBlur=height*.035;}
+        if(m.flight)g.translate(0,-base*m.flight);
+        const b=PPTela.draw(g,subject,m,heading,kit?PPTvorove.gesture(step,clock):step,
+            kit?height:base,clock,kit);
+        g.restore();g.restore();
+        dirty=!(a&&b);
+    }
+    function draw(){
+        const w=cv.width,h=cv.height;
+        if(!w||!h)return;
+        const air=['vran','dron','netopyr'].includes(m.name);
+        const animal=['pes','divoky','vlk','bestie','krysa','kocka','jester','zaba','medved','hydra','ryba','pavouk','had','stroj','vez'].includes(m.name);
+        // Celý rozsah při otočení a pohybu, včetně vztyčených křídel,
+        // rohů, zdviženého ocasu a nohou v popředí. Kamera během kroku nemění měřítko.
+        const tall=['hydra','kocka','stroj','vez'].includes(m.name);
+        const offset=air?.53:tall?.38:m.name==='pavouk'?.19:animal?.31:.46;
+        const limit=air?.57:tall?.62:animal?.71:.66;
+        const unit=zoom*Math.min(w*(air?.44:animal?.46:.57),h*limit);
+        g.clearRect(0,0,w,h);
+        if(!pair){
+            g.save();g.translate(w/2,h*.5+unit*offset);
+            plate(Math.min(.402*w,unit*.68),air,animal);
+        }
         const t=clock-t0,step={};
         if(mode==='life'){
             const act=activities[Math.floor(t/2630)%activities.length];
@@ -308,9 +351,10 @@
         }
         if(m.name==='vez'&&mode==='walk')step.look=t%3200>1800;
         const tint=({led:'#91d9ff',blesk:'#58dcff',zar:'#ff6b12',jed:'#bbec55',duch:'#b6efee'})[m.effect];
-        if(tint){g.shadowColor=tint;g.shadowBlur=unit*.06;}
         const heading=m.name==='vez'&&mode==='walk'?dir+Math.sin(t*.002)*.92:dir;
-        const ok=PPTela.draw(g,subject,{name:m.name,color:m.color},heading,step,unit,clock,kit);
+        if(pair)return comparison(w,h,step,heading,tint,air,animal);
+        if(tint){g.shadowColor=tint;g.shadowBlur=unit*.06;}
+        const ok=PPTela.draw(g,subject,{name:m.name,color:m.color},heading,kit?PPTvorove.gesture(step,clock):step,unit,clock,kit);
         g.restore();dirty=!ok;
     }
     function animate(now){
@@ -327,12 +371,38 @@
     modes.forEach(b=>b.onclick=()=>action(b.dataset.step));
     rotate.onclick=()=>{auto(!spin);if(spin)pause(false);};
     play.onclick=()=>pause(!stopped);
+    const points=new Map();
+    function magnify(ratio){
+        zoom=Math.max(1,Math.min(2.6,zoom*ratio));dirty=true;
+    }
+    function gap(){
+        const [a,b]=points.values();
+        return Math.max(12,Math.hypot(a.x-b.x,a.y-b.y));
+    }
+    // Po gestu na modelu nesmí prohlížeč potlačit příští klepnutí do nabídky.
+    cv.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
     cv.onpointerdown=e=>{
-        auto(false);hand={x:e.clientX,dir};cv.setPointerCapture(e.pointerId);
+        if(points.size===2)return;
+        auto(false);points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        cv.setPointerCapture(e.pointerId);
+        if(points.size===2)span=gap();
     };
-    cv.onpointermove=e=>{if(hand)turn(hand.dir+8*(e.clientX-hand.x)/cv.clientWidth);};
-    cv.onlostpointercapture=()=>{hand=null;};
+    cv.onpointermove=e=>{
+        const p=points.get(e.pointerId);
+        if(!p)return;
+        const dx=e.clientX-p.x;p.x=e.clientX;p.y=e.clientY;
+        if(points.size===2){
+            const next=gap();
+            magnify(next/span);span=next;
+        }else turn(dir+8*dx/(cv.clientWidth*Math.sqrt(zoom)));
+    };
+    cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>points.delete(e.pointerId);
+    cv.ondblclick=()=>{zoom=zoom>1?1:1.55;dirty=true;};
+    cv.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0012));};
     cv.onkeydown=e=>{
+        if(e.key==='+'||e.key==='-'||e.key==='0'){
+            e.preventDefault();magnify(e.key==='0'?1/zoom:e.key==='+'?1.15:1/1.15);
+        }
         if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
             e.preventDefault();auto(false);turn(dir+(e.key==='ArrowRight'?.25:-.25));
         }

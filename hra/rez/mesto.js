@@ -1,7 +1,7 @@
 // Městská procházka používá vlastní dočasný stav. Inventář, dialogy a ceny spravuje původní hra.
 window.PPMesto=(()=>{
     'use strict';
-    const {create,services,district,distance}=PPMestoPlan;
+    const {create,services,district,distance,unit}=PPMestoPlan;
     const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
     const here=()=>state.world?.currentLocation==='bucovice'&&!state.world.traveling&&state.char?.hp>0&&!state.isSleeping;
     const modal=()=>!!(document.getElementById('modal')?.classList.contains('show')||document.getElementById('npcModalOverlay')||document.getElementById('postApoModalOverlay'));
@@ -58,7 +58,8 @@ window.PPMesto=(()=>{
         const {canvas:c}=m,w=c.clientWidth,h=c.clientHeight;
         if(!w||!h)return;
         const dpr=clamp(window.devicePixelRatio,1,2);
-        if(first)m.z=clamp(Math.min(w/555,h/730),.65,1.05);
+        if(!first&&m.w===w&&m.h===h&&m.dpr===dpr)return;
+        if(first)m.z=clamp(Math.min(w/555,h/730),.65,1.05)/unit;
         m.w=w;m.h=h;m.dpr=dpr;
         c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
     }
@@ -191,7 +192,14 @@ window.PPMesto=(()=>{
         }else ends=[ground];
         const occupied=new Set();
         for(const n of m.people){occupied.add(n.cell);if(n.to)occupied.add(n.to);}
-        const path=m.path(base,ends,occupied)||m.path(base,ends);
+        // Při rozhovoru upřednostni volné místo vedle postavy.
+        const side=p?.route?ends.filter(t=>t.x!==(p.to||p.cell).x):[];
+        const free=(side.length?m.path(base,side,occupied):null)||m.path(base,ends,occupied);
+        // Kolemjdoucí umí uhnout. Kvůli chvilkovému zdržení neobcházet celý blok.
+        const direct=m.path(base,ends,p?.route?new Set([p.to||p.cell]):undefined);
+        // V úzké uličce musí mít každý, kdo stojí v cestě, volný krok stranou.
+        const canPass=t=>!occupied.has(t)||t.next.some(q=>q!==base&&!occupied.has(q)&&!direct.includes(q));
+        const path=!free||(direct&&free.length>direct.length+2&&direct.every(canPass))?direct:free;
         if(!path){note(m,'Sem cesta nevede');return;}
         hide(m);m.reply=m.call=null;m.target=p;m.traffic=0;m.walk=true;m.end=path.at(-1)||base;
         if(!m.follow)center(m);
@@ -212,18 +220,21 @@ window.PPMesto=(()=>{
         if(!a.to&&a.path.length){
             a.to=a.path.shift();a.from=a.dir;a.heading=facing(a.cell,a.to,a.dir);
             const straight=a.to.x===a.cell.x||a.to.y===a.cell.y;
-            a.duration=(a.speed||292)*(straight?1.32:1);
+            // Jeden krok po síti není jeden dvojkrok animace. Útěk zůstává svižný.
+            const hurry=a.alarm||a.activity==='alert'||a.escape||(a.pace&&a.speed<a.pace*.7);
+            const pace=hurry?1.13:1.46;
+            a.duration=(a.speed||300)*(straight?1.38:1)*pace;
         }
         if(!a.to)return;
         const before=a.progress,k=Math.min(1,before+dt/a.duration);
         a.progress=k;
         const span=Math.hypot(a.cell.x-a.to.x,1.9*(a.cell.y-a.to.y));
-        a.stride=((a.stride||0)+(k-before)*span/(a.speed?54:64))%1;
+        a.stride=((a.stride||0)+(k-before)*span/(unit*132))%1;
         a.dir=turn(a.from,a.heading,k);
         a.x=a.cell.x+(a.to.x-a.cell.x)*k;a.y=a.cell.y+(a.to.y-a.cell.y)*k;
-        a.frame=1+Math.min(11,Math.floor(k*12));
+        a.frame=1+Math.floor(a.stride*12);
         if(k>=1){
-            a.cell=a.to;a.to=null;a.progress=0;a.frame=a.path.length?1:0;
+            a.cell=a.to;a.to=null;a.progress=0;if(!a.path.length)a.frame=0;
         }
     }
     const calls={
@@ -267,11 +278,13 @@ window.PPMesto=(()=>{
         if(elapsed<25)return;
         m.since=now;
         if(modal()||document.hidden){m.paused=true;return;}
+        // Po pomalém snímku dohnat pohyb v krátkých krocích, po návratu z pozadí nepřeskakovat.
+        const delta=m.paused?0:Math.min(elapsed,200);
         if(m.paused){m.paused=false;size(m,false);}
         if(now>m.expire&&m.toast.textContent)m.toast.textContent='';
-        if(!m.mode||m.mode==='dialog')update(m,Math.min(elapsed,80));
+        for(let ms=delta;ms>0&&(!m.mode||m.mode==='dialog');ms-=60)update(m,Math.min(ms,60));
         m.fleeing=m.fleeing.filter(p=>{
-            step(p,Math.min(elapsed,80));
+            step(p,delta);
             return p.to||p.path.length;
         });
         const name=district(m.mode==='dialog'&&m.person&&!m.person.route?m.person:m.hero.cell);
@@ -298,7 +311,7 @@ window.PPMesto=(()=>{
         const c=m.canvas,pts=new Map();
         let start,len;
         const span=()=>{const [a,b]=pts.values();return Math.hypot(a.x-b.x,a.y-b.y);};
-        const zoom=z=>{m.z=clamp(z,.53,1.63);};
+        const zoom=z=>{m.z=clamp(z,.53,1.63/unit);};
         function hits(x,y){
             const found=m.targets.filter(t=>Math.abs(x-t.x)<=Math.max(t.w/2,17)&&Math.abs(y-t.y)<=Math.max(t.h/2,17));
             const weight=t=>(t.label?0:t.p.route?100:300)+Math.hypot(x-t.x,y-t.y);

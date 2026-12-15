@@ -69,6 +69,28 @@ class Modely(unittest.TestCase):
             }
         }""")
 
+    def test_spolecnik_a_prevlek(self):
+        self.plocha()
+        self.js("""async()=>{
+            const hero=PPSatna.outfit(),before=JSON.stringify(hero);
+            const c={id:'maya_companion',uniqueId:'test-123',equipped:{}};
+            state.companions=[c];
+            const unit={isCompanion:true,companionId:c.uniqueId};
+            const defaults=PPTvorove.outfit('zena');
+            if(PPTvorove.outfit('zena',unit)!==defaults)throw Error('Základní vzhled');
+            Object.assign(c.equipped,{armor:{id:'heavy'},helmet:{id:'cap'},gloves:{id:'leather'}});
+            const dressed=PPTvorove.outfit('zena',unit);
+            if(dressed.mesh!=='plat-z'||dressed.head!==3||!dressed.glove)throw Error('Výstroj společníka');
+            await PPTela.request('hlava1');
+            await snimky(dressed.mesh,dressed);
+            c.equipped.armor.id='combat';delete c.equipped.helmet;
+            const changed=PPTvorove.outfit('zena',{...unit,equipped:c.equipped});
+            if(changed.mesh!=='vesta-z'||changed.head!==1)throw Error('Změna v boji');
+            if(PPSatna.outfit()!==hero||JSON.stringify(hero)!==before||PPTvorove.outfit('zena')!==defaults)
+                throw Error('Změnila se výstroj jiného člověka');
+            if(PPTvorove.outfit('pes',unit))throw Error('Lidský oděv na zvířeti');
+        }""")
+
     def test_bez_webgl(self):
         self.js("""()=>{
             const get=HTMLCanvasElement.prototype.getContext;
@@ -110,6 +132,54 @@ class Modely(unittest.TestCase):
         self.page.wait_for_function("vidim.has('kosile-m mapa') && vidim.has('lapka mapa')")
         self.js("""()=>{E.running=false;E.inCombat=true;start3DCombat(E.enemies[0]);}""")
         self.page.wait_for_function("vidim.has('kosile-m boj') && vidim.has('lapka boj')")
+
+    def test_meritko(self):
+        self.plocha()
+        self.js("""async()=>{
+            const hero={isPlayer:true},dog={isCompanion:true,companionId:'dog'};
+            const ratios=u=>[{}, {les:{}}].flatMap(cs=>[45,90,150].map(w=>_cv2Height(u,w,cs)/_cv2Height(hero,w,cs)));
+            const size=u=>{
+                const all=ratios(u);
+                if(!all.every(v=>Number.isFinite(v)&&v>0&&Math.abs(v-all[0])<1e-6))throw Error('Měřítko při přiblížení');
+                return all[0];
+            };
+            for(const companionId of CV2_COMP_ART)size({isCompanion:true,companionId});
+            for(const enemy of ENEMIES)size({enemyId:enemy.id});
+            const cat=size({isCompanion:true,companionId:'cat'}),wolf=size({isCompanion:true,companionId:'wolf'});
+            if(!(cat<size(dog)&&size(dog)<wolf&&wolf<1&&size({enemyId:'mutant_giant'})>1.3))
+                throw Error('Porovnání výšek');
+            if(size({enemyId:'rat'})>=size({enemyId:'giant_rat'}))throw Error('Krysy');
+            await Promise.all(['pes','kosile-m','hlava0'].map(PPTela.request));
+            const canvas=document.createElement('canvas'),g=canvas.getContext('2d',{willReadFrequently:true});
+            canvas.width=canvas.height=256;
+            const kit={g:'m',mesh:'kosile-m',head:0};
+            function pixels(who,m,step){
+                g.setTransform(1,0,0,1,128,203);g.clearRect(-128,-203,256,256);
+                if(!PPTela.draw(g,{},m,2,step,_cv2Base(who,160,{les:{}}),1000,who===hero?kit:null))throw Error(m.name);
+                const image=g.getImageData(0,0,256,256).data;
+                let lo=256,hi=0;
+                for(let i=3;i<image.length;i+=4)if(image[i]>161){lo=Math.min(lo,i>>10);hi=Math.max(hi,i>>10);}
+                return hi-lo;
+            }
+            for(const action of [{},{walk:.4},{guard:true}]){
+                const ratio=pixels(dog,PPTvorove.unit(dog),action)/pixels(hero,{name:'kosile-m'},action);
+                if(!(ratio>.35&&ratio<.58))throw Error('Pes vůči hráči '+ratio);
+            }
+        }""")
+
+    def test_porovnani_v_atlasu(self):
+        p=self.page
+        p.goto((base.HRA / 'rez/postavy.html').as_uri()+'?meritko#dog')
+        p.wait_for_function("document.querySelector('#info').hidden")
+        self.assertEqual(p.locator('#compare').get_attribute('aria-pressed'),'true')
+        self.assertEqual(p.locator('#actor').input_value(),'dog')
+        p.locator('#compare').tap()
+        self.assertEqual(p.locator('#compare').get_attribute('aria-pressed'),'false')
+        p.locator('#actor').select_option(value='cat')
+        p.locator('#compare').tap()
+        p.wait_for_function("document.querySelector('#info').hidden")
+        self.assertEqual(p.locator('#actor').input_value(),'cat')
+        self.assertEqual(p.locator('#compare').get_attribute('aria-pressed'),'true')
 
     def test_atlas(self):
         self.plocha()

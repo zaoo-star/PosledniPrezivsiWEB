@@ -131,6 +131,39 @@ class Ulice(unittest.TestCase):
         b=self.page.locator('.bc-view canvas').bounding_box()
         self.page.touchscreen.tap(b['x']+a[0],b['y']+a[1])
 
+    def test_osvetleni_namesti(self):
+        values=self.js("""()=>{
+            const g=M.g,radial=g.createRadialGradient,rows=[];
+            const pole=M.cell(14,17).building;
+            // Měříme skutečné parametry světla u jedné lampy, nikoli odlesky vody a ohně.
+            if(pole.art!=='lampa')throw Error('Chybí lampa');
+            M.camera={x:pole.x,y:pole.y};
+            const start=performance.now();
+            try{
+                for(const hour of [13,19,22]){
+                    state.time.hours=hour;state.time.mins=0;
+                    const frames=[];
+                    for(let i=0;i<12;i++){
+                        const sources=[];
+                        g.createRadialGradient=function(...v){
+                            if(v[0]===21&&v[1]===13-pole.size)sources.push([this.globalAlpha,v[5]]);
+                            return radial.apply(this,v);
+                        };
+                        PPMestoArt.draw(M,start+137*i);
+                        frames.push(JSON.stringify(sources));
+                    }
+                    if(new Set(frames).size!==1)throw Error('Kolísání světla '+hour);
+                    rows.push(JSON.parse(frames[0]));
+                }
+            }finally{g.createRadialGradient=radial;}
+            return rows;
+        }""")
+        day,dusk,night=values
+        self.assertEqual(day,[])
+        self.assertTrue(dusk and night)
+        self.assertGreater(dusk[0][0],0)
+        self.assertLess(dusk[0][0],night[0][0])
+
     def test_zriceni_cesta_a_obnova(self):
         self.button('mirit').locator('img').tap()
         for i in range(3):

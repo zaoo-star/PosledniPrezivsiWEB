@@ -100,7 +100,7 @@ window.PPSetkani = (() => {
                 </div>
             </div>
             <div class="sk-body">${profile?'':`<div class="sk-title">${txt(pageTitle)}</div>`}</div>`;
-        box.style.setProperty('--scene','url('+scenery(npc)+')');
+        box.style.setProperty('--scene','url("'+new URL(scenery(npc),document.baseURI).href+'")');
         const body = box.querySelector('.sk-body');
         function close() {
             overlay.remove();

@@ -69,11 +69,13 @@ def save(name,frames,out,rig=None):
         normal=matrix.to_3x3().inverted_safe().transposed()
         inv=rest[parent].inverted_safe()
         tolocal=rest[parent].to_3x3().transposed()
+        coat=mesh.attributes.get('srst')
         for v in mesh.vertices:
             p=matrix@v.co
             n=(normal@v.normal).normalized()
             verts.append(p);norms.append(n)
-            info.append((bone,inv@p,(tolocal@n).normalized(),rgb,metal,emit))
+            color=bytes(round(c*255) for c in coat.data[v.index].color[:3]) if coat else rgb
+            info.append((bone,inv@p,(tolocal@n).normalized(),color,metal,emit))
         ob.to_mesh_clear()
     assert 0<len(bones)<=56 and len(verts)<65536 and len(tris)<65536
     # Měkké kontaktní stínování v záhybech a na styku dílů.

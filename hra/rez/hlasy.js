@@ -235,7 +235,7 @@ window.PPHlasy=(()=>{
         let speaker;
         for(const {who,x,y} of figures){
             const a=G.point(x,y);
-            const head=a.y-(who?(PPTvorove.model(who.enemyId)?.scale>1.1?104:88):77)*G.z;
+            const head=a.y-(who?PPTvorove.unit(who).top*PPTeren.other+30:77)*G.z;
             if(who===line.who)speaker=[a.x,head,a.y];
             else others.push([a.x-24*G.z,head,a.x+24*G.z,a.y+6]);
         }
@@ -249,8 +249,8 @@ window.PPHlasy=(()=>{
         let speaker;
         for(const {u,p,dying} of list){
             if(dying)continue;
-            const c=G.center(p.fx,p.fy),h=_cv2Height(u,c.cw);
-            const feet=c.y+c.rh*.28+(cs.terrain?.[u.y]?.[u.x]?.type==='crater'?(G.z||1)*5:0);
+            const c=G.center(p.fx,p.fy),h=_cv2Height(u,c.cw,cs);
+            const feet=c.y+(cs.les?0:c.rh*.28)+(cs.terrain?.[u.y]?.[u.x]?.type==='crater'?(G.z||1)*5:0);
             let head=feet-h*1.02-17;
             if(floats.some(f=>f.u===u))head=Math.min(head,c.y-c.cw*1.45-40);
             if(u===line.who)speaker=[c.x,head,feet];

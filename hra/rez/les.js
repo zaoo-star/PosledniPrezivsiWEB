@@ -45,7 +45,7 @@ window.PPLes = (() => {
             }
             const image=new Image();
             image.onload=()=>{ve2Kick();_cv2Kick();};
-            image.src='rez/'+(k.startsWith('les-')?k:'osada/'+k)+'.webp?v='+(/^les-(dum-|vraky)/.test(k)?5:/^les-(kosile|kuze|vesta|plat|oblek|boty|ruce|hlavy)/.test(k)?3:['les-zem','les-objekty'].includes(k)?2:1);
+            image.src='rez/'+(k.startsWith('les-')?k:'osada/'+k)+'.webp?v='+(k.startsWith('les-tvor-')?'bestiar3':/^les-(dum-|vraky)/.test(k)?5:/^les-(kosile|kuze|vesta|plat|oblek|boty|ruce|hlavy)/.test(k)?3:['les-zem','les-objekty'].includes(k)?2:1);
             caches.set(k,image);
         }
         const img=caches.get(k);
@@ -1140,8 +1140,9 @@ window.PPLes = (() => {
                         const f=progress(o,performance.now());
                         const a=f<1?mix(pos(o.move.from),pos(o.cell),f):pos(o.cell);
                         const c=G.point(a.x,a.y);
-                        const tall=o.enemyId||o.kind==='Skříň',height=Math.max(37,(tall?73:51)*G.z);
-                        if(Math.abs(p.x-c.x)<Math.max(20,24*G.z)&&p.y>=c.y-height&&p.y<c.y+Math.max(7,10*G.z)){
+                        const model=o.enemyId?PPTvorove.unit(o):null;
+                        const height=Math.max(40,(model?model.top*PPTeren.other+13:o.kind==='Skříň'?73:51)*G.z);
+                        if(Math.abs(p.x-c.x)<Math.max(22,(model?Math.min(34,model.width*30):24)*G.z)&&p.y>=c.y-height&&p.y<c.y+Math.max(7,10*G.z)){
                             const d=(p.x-c.x)**2+(.69*(p.y-c.y+height*.4))**2;
                             if(d<score){score=d;closest=o.cell;}
                         }
@@ -1585,16 +1586,19 @@ window.PPLes = (() => {
                 const a=f===1?pos(e.cell):mix(pos(e.move.from),pos(e.cell),f);
                 const x=a.x,y=a.y+(pit(e.cell)?5*f:0)+(f<1&&pit(e.move.from)?5*(1-f):0);
                 figures.push({x,y,who:e,paint:()=>{
-                    PPPatina.shadow(g,x,y,60);
-                    PPDetail.ring(g,x,y,true,0,now);
+                    const model=PPTvorove.unit(e);
+                    PPTvorove.shadow(g,x,y,PPTeren.other,model);
+                    const ring=clamp(model.width/.66,.56,1.25);
+                    g.save();g.translate(x,y);g.scale(ring,ring);
+                    PPDetail.ring(g,0,0,true,0,now);g.restore();
                     g.save();g.translate(x,y);
                     if(!PPTvorove.patrol(g,e,f,PPTeren.other,now,cs?null:minds?.activity(e))){
                         if(f<1&&pos(e.move.from).x>x)g.scale(-1,1);
-                        image(g,_cv2Img('enemy_'+e.enemyId),0,3-Math.abs(Math.sin(f*12))*3,57);
+                        image(g,_cv2Img('enemy_'+e.enemyId),0,3-Math.abs(Math.sin(f*12))*3,PPTeren.other*model.top);
                     }
                     g.restore();
                     if(!cs)labels.push(()=>{
-                        const h=PPTvorove.model(e.enemyId)?.scale>1.1?79:63;
+                        const h=model.top*PPTeren.other+7;
                         const bait=viewE?.bait,lured=bait&&now<bait.until&&bait.pack.has(e);
                         badge(g,x,y-h,lured?(dist(e.cell,bait.cell)<=1&&!e.move?'Žere maso':'Jde za masem'):e.name,lured?'#ffde8a':'#ff9877');
                     });

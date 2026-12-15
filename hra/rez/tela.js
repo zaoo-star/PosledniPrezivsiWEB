@@ -31,6 +31,7 @@ window.PPTela=(()=>{
     out vec2 texcoord;
     out vec3 fabricLight;
     uniform mat4 bone[56];
+    uniform float finish;
     uniform vec4 view;
     uniform float studio;
     uniform vec2 lens;
@@ -71,6 +72,8 @@ window.PPTela=(()=>{
         float edge=pow(1.-clamp(dot(n,eye),0.,1.),3.);
         shade+=vec3(.23,.36,.46)*edge*max(0.,n.x)*occlusion;
         pos=point/8192.;
+        // Kůže končetin je v souřadnicích článku dlouhého jednu jednotku.
+        if(finish==1.&&lengths.z<.48)pos=vec3(pos.x,pos.z*sqrt(lengths.z),pos.y);
         texcoord=uv;
         float lambert=max(0.,dot(n,normalize(vec3(-.5,-.88,.6))));
         fabricLight=vec3(.69,.73,.79)+vec3(.45,.395,.30)*lambert+vec3(.29,.19,.085)*rim+vec3(.06,.085,.12)*edge;
@@ -84,6 +87,7 @@ window.PPTela=(()=>{
     in vec3 fabricLight;
     uniform sampler2D skinMap;
     uniform vec3 lids;
+    uniform float finish;
     uniform vec4 tint;
     out vec4 pixel;
     void main(){
@@ -99,6 +103,32 @@ window.PPTela=(()=>{
         float grain=fract((p.x+p.y)*p.z);
         float dust=smoothstep(.35,1.,abs(sin(pos.z*89.+pos.y*14.)))*grain;
         vec3 base=shade*(.93+.126*grain)+vec3(.052,.031,.011)*dust;
+        if(finish>0.){
+            // Vzor sleduje kost i při změně směru. Mipmapy slučují jemné chlupy v dálce.
+            vec2 uv0=vec2(pos.x+pos.z*.67,pos.y+pos.z*.32);
+            vec2 uv1=vec2(pos.z-pos.x*.36,pos.y+pos.x*.55);
+            vec4 field=texture(skinMap,uv0*.96,-.41);
+            vec4 detail=texture(skinMap,uv1*1.74,-.32);
+            float frost=(field.g-.5)*.51+(detail.g-.5)*.34;
+            if(finish<1.5){
+                float hair=(field.r-.5)*.49+(detail.r-.5)*.24;
+                base*=.94+hair+frost*.72;
+                base+=vec3(.142,.116,.085)*max(hair,0.);
+            }else if(finish<2.5){
+                float d=field.g*.7+detail.g*.3;
+                float pattern=smoothstep(.57,.642,d);
+                float border=smoothstep(.506,.596,d)-pattern;
+                base*=.86+border*.38-pattern*.59+(detail.b-.5)*.56;
+                base+=vec3(.18,.19,.146)*smoothstep(.76,.96,field.b);
+            }else if(finish<3.5){
+                float oxide=smoothstep(.55,.74,field.g+.18*(detail.g-.5));
+                base=mix(base,base*vec3(.98,.55,.31),oxide*.75);
+                base=base*(.91+frost)+vec3(.32,.288,.231)*smoothstep(.59,.91,field.a);
+            }else{
+                base*=.85+frost+(detail.b-.5)*.56;
+                base+=vec3(.085,.021,.006)*smoothstep(.58,.8,field.g);
+            }
+        }
         if(texcoord.x>.0001){
             vec4 source=texture(skinMap,texcoord,-.34);
             vec3 ink=source.rgb*(.985+.03*grain);
@@ -154,8 +184,8 @@ window.PPTela=(()=>{
         if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
         gl.useProgram(prog);program=prog;
         gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
-        uniform={};blank=bindSurface(null);surfaces.clear();
-        for(const k of ['bone','view','tint','studio','lens','lids'])uniform[k]=gl.getUniformLocation(program,k);
+        uniform={};blank=bindSurface(null);surfaces.clear();swatch=null;
+        for(const k of ['bone','view','tint','studio','lens','lids','finish'])uniform[k]=gl.getUniformLocation(program,k);
         return true;
     }
     const surfaces=new Map();
@@ -172,6 +202,44 @@ window.PPTela=(()=>{
         }else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
         return tex;
     }
+    // Jediná sdílená dlaždice 128 × 128 pro srst, kůži a zvětralý kov.
+    // Všechny čtyři kanály připravíme až při prvním setkání s tvorem.
+    let swatch;
+    function materials(){
+        if(swatch)return swatch;
+        const n=128,noise=new Float32Array(n*n),pixels=new Uint8Array(n*n*4);
+        let seed=127;
+        for(let i=0;i<noise.length;i++){
+            seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+            noise[i]=seed/4294967296;
+        }
+        const field=(x,y,n=128)=>noise[((y&(n-1))<<7)+(x&(n-1))];
+        function sample(x,y,n){
+            const u=Math.floor(x),v=Math.floor(y),a=x-u,b=y-v;
+            return (field(u,v,n)*(1-a)+field(u+1,v,n)*a)*(1-b)+
+                (field(u,v+1,n)*(1-a)+field(u+1,v+1,n)*a)*b;
+        }
+        for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+            const i=(y*n+x)*4,d=sample(x/8,y/8,16),k=sample(x/4,y/4,32);
+            const stripe=x+2.6*d+1.4*k;
+            const v=Math.floor(stripe);
+            pixels[i]=255*sample(v,y/8,128);
+            pixels[i+1]=255*(.54*d+.3*k+.16*sample(x/2,y/2,64));
+            pixels[i+2]=255*field(x,y);
+            pixels[i+3]=field(x+y,y>>3)>.946?255:24;
+        }
+        swatch=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,swatch);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        return swatch;
+    }
+    function finishOf(id){
+        if(/^(pes|vlk|bestie|divoky|krysa|kocka|medved|vran)$/.test(id))return 1;
+        if(/^(zaba|jester|hydra|had|ryba|pavouk|netopyr|cerv)$/.test(id))return 2;
+        if(/^(stroj|vez|dron)$/.test(id))return 3;
+        return /^(obr|chodec|kralovna)$/.test(id)?4:0;
+    }
     function surface(no){
         if(!no||soft)return Promise.resolve(null);
         if(!surfaces.has(no)){
@@ -186,7 +254,7 @@ window.PPTela=(()=>{
         const group=pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
-            s.src=new URL('modely-'+group+'.js?v='+'poutnik2',base);
+            s.src=new URL('modely-'+group+'.js?v='+'bestiar3',base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -227,7 +295,8 @@ window.PPTela=(()=>{
             const buf=await new Response(stream).arrayBuffer();
             if(!init())return false;
             const m=upload(buf);
-            m.texture=await surface(new Uint8Array(buf,10,2)[0]);
+            m.finish=finishOf(id);
+            m.texture=m.finish&&!soft?materials():await surface(new Uint8Array(buf,10,2)[0]);
             models.set(id,m);
             // Malá společná paměť i při častém přecházení mezi oblastmi.
             if(models.size>24){
@@ -353,6 +422,7 @@ window.PPTela=(()=>{
         const tint=color?parseInt(color.slice(1),16):0;
         if(soft)return soft.part(m,tint,color?alpha:0);
         gl.bindTexture(gl.TEXTURE_2D,m.texture||blank);
+        gl.uniform1f(uniform.finish,m.finish||0);
         gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
         gl.uniformMatrix4fv(uniform.bone,false,m.mat);
         gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);

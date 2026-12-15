@@ -59,7 +59,7 @@ def limb(joints,thick,colors):
         m=colors[i]
         a=node('Článek',root)
         ell(a,(0,0,0),(thick[i],thick[i],thick[i]),m)
-        cone(a,(0,0,-.5),1,thick[i+1],thick[i],m)
+        cone(a,(0,0,-.5),1,thick[i+1],thick[i],m)['stretch']=True
         chain.append(a)
     return chain
 def bend(chain,joints):
@@ -67,7 +67,7 @@ def bend(chain,joints):
         a.location=x
         a.rotation_euler=aim(x,y)
         for obj0 in a.children:
-            if len(obj0.data.vertices)<(32 if realtime else 70):
+            if obj0.get('stretch'):
                 obj0.location.z=-.5*(Vector(x)-Vector(y)).length
                 obj0.scale.z=-2*obj0.location.z
 def rhythm(i):
@@ -77,160 +77,11 @@ def rhythm(i):
     attack={14:-.32,15:1,16:.49,17:-.6}.get(i,0)
     lift={13:-.08,14:-.14,15:.08,16:-.06,17:.05,18:.036,19:.01}.get(i,0)
     return run,t,attack,lift
+# Sdílené transformace původní scény a tvarované sítě bestiáře.
+detail=runpy.run_path(str(folder/'bestiar.py'),init_globals={k:v for k,v in globals().items() if not k.startswith('_')})
 def beast():
-    coat1,coat2,coat3={
-        'medved':('48342a','2c211c','ae8759'),'hydra':('40523c','282e28','836039'),
-        'pes':('89512e','372c25','d7af6a'),'divoky':('8a5741','4b2a1e','ab8361'),
-        'vlk':('6b6b63','2f3230','c9b594'),'bestie':('584738','36352f','937555'),
-        'krysa':('685041','43352d','a4705b'),'kocka':('434140','242427','d1b695'),
-        'jester':('736240','374134','cca25c'),'zaba':('4e5e3b','2b3c2b','ae9d5a')
-    }[druh]
-    fur,dark,pale=map(material,(coat1,coat2,coat3))
-    bear=druh=='medved'
-    hydra=druh=='hydra'
-    rat=druh=='krysa'
-    frog=druh=='zaba'
-    rept=druh=='jester'
-    cat=druh=='kocka'
-    mutate=druh in ('bestie','jester','zaba','hydra')
-    pet=druh in ('kocka','pes')
-    height=.43 if rat or frog else .84 if bear else .73
-    width=.388 if bear else .34 if rat or frog else .28 if mutate else .21
-    ell(body,(0,.02,0),(width,.62,width*1.05),fur)
-    ell(body,(0,.32,.045),(width*1.14,.36,width*1.04),fur)
-    ell(body,(0,-.285,.04),(width*1.13,.345,.31),fur)
-    ell(body,(0,-.416,-.045),(width*.9,.21,.24),pale)
-    ell(body,(0,-.02,width*.55),(width*.88,.56,.165),dark)
-    ell(body,(0,-.417,.176),(.222,.21,.302),fur,(.54,0,0))
-    if not rat and not frog:
-        for i in range(7):
-            y=-.51+i*.139
-            for s in (-1,1):
-                segment(body,(s*.075,y,.22),(s*(.14+.04*cos(i)),y+.16,.39+.083*cos(i*.54)),.093,dark,.024)
-    if mutate:
-        for i in range(7):
-            y=-.42+i*.133
-            segment(body,(0,y,.19),(0,y+.15,.59-.034*i),.111,bone if i%2 else rust,.032)
-            for s in [-1,1]:
-                ell(body,(s*width*.85,y,.115),(.066,.06,.056),algae if i%2 else blood)
-    if pet:
-        cone(body,(0,-.451,.266),.091,.251,.235,red,1,(.54,0,0))
-        box(body,(0,-.669,.168),(.111,.04,.14),gold)
-        if not cat:
-            for s in [-1,1]:
-                box(body,(s*.226,.06,.029),(.127,.313,.248),bag,.052)
-                box(body,(s*.239,.06,.088),(.14,.326,.124),trim,.032)
-                for y in [-.034,.146]:box(body,(s*.25,y,.032),(.141,.032,.254),bark)
-            for y in [-.038,.146]:ell(body,(0,y,.015),(.243,.042,.299),bark)
-    if druh=='divoky':
-        for s in [-1,1]:
-            for i in range(3):ell(body,(s*.211,-.4+.081*i,.02),(.023,.026,.153),blood,(.32,0,s*.14))
-    if bear:
-        ell(body,(0,-.24,.197),(.394,.44,.376),fur)
-        ell(body,(0,-.442,.285),(.363,.252,.281),dark)
-        skull.scale=(1.34,1.05,1.31)
-    necks=[]
-    if hydra:
-        for s in (-1,1):
-            n=node('Krk',body);n.location=(s*.168,-.16,.135)
-            necks.append((s,n))
-            segment(n,(0,0,0),(s*.312,-.234,.59),.174,dark,.72)
-            ell(n,(s*.303,-.22,.61),(.198,.212,.211),fur)
-            ell(n,(s*.303,-.393,.554),(.152,.204,.123),pale)
-            for q in (-1,1):
-                ell(n,(s*.303+q*.079,-.406,.665),(.044,.045,.042),eye)
-                segment(n,(s*.303+q*.056,-.18,.732),(s*.303+q*.15,-.037,.994),.074,bone,.057)
-                segment(n,(s*.303+q*.079,-.533,.516),(s*.303+q*.098,-.563,.339),.047,bone,.02)
-    wide=.331 if frog else .215 if mutate or cat else .18
-    muzzle=.238 if cat or frog else .395
-    ell(skull,(0,0,0),(wide,.203,.182),fur)
-    ell(skull,(0,-.14,-.024),(wide*.79,muzzle-.097,.097),pale if rat else fur)
-    ell(skull,(0,-muzzle+.048,-.02),(wide*.59,.079,.062),dark if frog else black)
-    ell(jaw,(0,-muzzle*.46,-.004),(wide*.64,muzzle*.46,.055),pale)
-    ell(jaw,(0,-muzzle*.47,.029),(wide*.63,muzzle*.455,.034),blood)
-    for s in [-1,1]:
-        ell(skull,(s*wide*.64,-.145,.048),(.067,.064,.057),black)
-        ell(skull,(s*wide*.69,-.189,.048),(.034,.031,.028),eye if not pet else gold)
-        ell(skull,(s*wide*.6,-.135,.098),(.084,.082,.043),dark,(0,-.3*s,0))
-        if bear:
-            ell(skull,(s*.15,.021,.154),(.062,.04,.074),dark)
-        elif rat:
-            ell(skull,(s*.178,.045,.129),(.135,.057,.135),pale,(-.29,.21,s*.34))
-            ell(skull,(s*.191,.003,.138),(.082,.036,.105),blood)
-        elif not frog:
-            segment(skull,(s*.117,.04,.066),(s*.195,.093,.37 if not rept else .286),.113,dark if not rept else bone,.032)
-            segment(skull,(s*.119,-.011,.088),(s*.18,.023,.278),.072,pale,.011)
-        for i in range(3 if mutate else 1):
-            segment(skull,(s*wide*.53,-muzzle+.094+.066*i,-.063),(s*wide*.5,-muzzle+.069+.066*i,-.18),.031,bone,.095)
-        for i in range(3):
-            segment(skull,(s*wide*.71,.01,-.02*i),(s*wide*1.27,.17,-.084-i*.067),.078,dark if i==0 else pale,.065)
-    ends=[]
-    for j in range(0 if frog and realtime else 1 if bear else 5):
-        a=node('Ocas',ends[-1] if ends else body)
-        a.location=(0,.166,0) if j else (0,.501,.068)
-        size=.073 if bear else .038 if rat else .062 if cat else .181*(1-j*.19) if rept else .082+.034*sin(j*.91)
-        ell(a,(0,.083,0),(size,.131,size),pale if rat or j==4 else dark)
-        ends.append(a)
-    for s in [-1,1]:
-        for front in [-1,1]:
-            leg=limb(range(4),[.168,.136,.096,.081] if bear else [.116,.076,.044,.035],[fur,dark,pale])
-            ell(leg[0],(0,0,-.087),(.115,.151,.201),fur)
-            paw=node('Tlapa',root)
-            ell(paw,(0,-.03,.024),(.078,.106,.064),pale if pet else dark)
-            for j in (-1,0,1):segment(paw,(j*.044,-.072,.043),(j*.05,-.164,.004),.026,bone,.12)
-            legs.append((s,front,leg,paw))
-    def update(i):
-        run,t,atk,lift=rhythm(i)
-        dip=.052*cos(2*t) if run else 0
-        leap=frog and run and realtime
-        if leap:
-            # Krátký dřep, odraz oběma zadními a dopad nejprve na přední.
-            phase=(i-1)/12
-            air=max(0,min(1,(phase-.14)/.65))
-            flight=4*air*(1-air)
-            dip=.385*flight-.078*max(0,cos(t+.21))
-        elif run and realtime:
-            dip*=.46 if bear else .63 if cat or rat else .84
-        body.location=(0,-atk*.132,height+dip+lift)
-        body.rotation_euler=(.057*cos(t) if run else .19*atk,0,.06*sin(t))
-        if leap:body.rotation_euler=(-.32*sin(air*2*pi),0,0)
-        skull.location=(0,-.588-.097*atk,.148 if rat or frog else .317-.09*atk)
-        skull.rotation_euler=(.13+.14*sin(2*t)-.25*atk,0,.48 if i==19 else -.2 if i==18 else 0)
-        jaw.location=(0,-.014,-.102)
-        jaw.rotation_euler.x=.65 if i in (14,15) else .18+.07*sin(t) if run or i==13 else 0
-        for s,n in necks:n.rotation_euler=(.26*sin(t+s)+atk*.83,0,s*.27*cos(t+s if realtime and run else i))
-        for j,o in enumerate(ends):
-            if realtime and run:
-                o.rotation_euler=(1.03 if j==0 and cat else -.39 if not j and not rat else -.09 if cat else .05,0,.24*sin(t-.71*j))
-                continue
-            o.rotation_euler=(1.03 if j==0 and cat else -.39 if not j and not rat else -.09 if cat else .05,.0,.2*sin(t-.71*j+i*.13) if j else .29*sin(i*.36))
-        for s,front,leg,paw in legs:
-            q=t+(0 if s==front else pi)+(.43 if front>0 else 0)
-            if run and realtime:
-                # Kočka našlapuje téměř současně na stejnou stranu,
-                # medvěd přenáší váhu pomaleji, psi střídají diagonální páry.
-                offset=2.24 if cat else 1.49 if bear else .91 if rept else .25
-                q=t+(0 if s==front else pi)+(offset if front>0 else 0)
-            step=max(0,-sin(q)) if run else 0
-            x=s*(width-.022)
-            y=front*.371-atk*.136
-            tip=(x+s*.061,y-(.293*cos(q) if run else .048*s)-(.16*atk if front<0 else 0),.043+.213*step)
-            knee=(x+s*.047,y-front*.145-.134*cos(q)*run,height*.55+.099*step+lift*.32)
-            if leap:
-                contact=max(0,min(1,(phase-(.08 if front<0 else .17))/.65))
-                jump=4*contact*(1-contact)
-                stretch=.18*sin(air*pi)*(1 if front>0 else -1)
-                tip=(x+s*.11,y-.048*s+stretch,.043+.344*jump)
-                knee=(x+s*.131,y-front*.172+stretch*.44,.214+.428*jump)
-            elif run and realtime:
-                phase=(q/pi)%2
-                slide=(phase*2-1) if phase<=1 else cos((phase-1)*pi)
-                tip=(tip[0],y+.293*slide,.043+(.117 if cat else .156)*step)
-            heel=(tip[0],tip[1]+.067+.093*(front==1),tip[2]+.11)
-            bend(leg,[(x,y,body.location.z),knee,heel,tip])
-            paw.location=tip
-            paw.rotation_euler.x=.36*step
-    return update
+    return detail['amphibian' if druh=='zaba' else 'quadruped']()
+
 def portrait_details():
     # Při rozhovoru jsou hlavy zhruba čtyřikrát větší než na mapě.
     # Jemné rysy, barva pleti a světlo proto mají vlastní průchod.
@@ -468,27 +319,21 @@ def biped():
     head.scale=(.862,)*3
     if dead or brute:
         tissue=material('928362' if dead else '877046' if druh=='obr' else '685340')
-        ell(head,(0,-.013,0),(.183,.183,.212),tissue)
-        ell(head,(0,-.122,-.096),(.142,.116,.107),tissue)
-        ell(head,(0,-.219,-.111),(.113,.041,.067),shadow)
-        for j in range(-2,3):segment(head,(j*.035,-.258,-.079),(j*.039,-.262,-.14),.015,bone,.31)
+        detail['revenant'](tissue,dead,brute)
         for s in (-1,1):
-            ell(head,(s*.081,-.166,.021),(.063,.043,.071),shadow)
-            ell(head,(s*.077,-.203,.024),(.032,.026,.032),eye if dead else algae)
-            ell(head,(s*.082,-.141,.088),(.112,.067,.041),tissue,(0,-s*.32,.02))
             for j in range(3):ell(trunk,(s*(.164-.019*j),-.156,.48-.098*j),(.063,.059,.042),blood)
             if brute:
                 ell(trunk,(s*.24,-.062,.492),(.162,.21,.182),tissue)
                 for j in range(4):
-                    segment(trunk,(s*.27,.04+j*.067,.532-j*.068),(s*(.57+.042*sin(j)),.16+.121*j,.99-.083*j),.125,bone,.02)
+                    detail['spine'](trunk,(s*.27,.04+j*.067,.532-j*.068),(s*(.51+.042*sin(j)),.16+.121*j,.883-.083*j),.106,bone)
                 if druh=='kralovna':
                     for j in range(3):
-                        segment(head,(s*.105,.036,.097),(s*(.22+.114*j),.16+j*.05,.62-.06*j),.132,iron,.015)
+                        detail['spine'](head,(s*.105,.036,.097),(s*(.22+.092*j),.16+j*.05,.56-.06*j),.09,iron)
         for s,hip,shin,foot,arm,fore in rig:
             if brute:
                 ell(arm,(s*.061,0,-.16),(.155,.168,.251),tissue)
                 ell(fore,(0,-.01,-.169),(.135,.142,.25),tissue)
-                for j in (-1,0,1):segment(fore,(j*.074,-.068,-.32),(j*.091,-.186,-.59),.045,bone,.036)
+                for j in (-1,0,1):detail['spine'](fore,(j*.074,-.068,-.32),(j*.091,-.186,-.55),.042,bone)
             else:
                 ell(fore,(0,-.012,-.309),(.092,.096,.142),tissue)
                 for j in range(2):cone(fore,(0,0,-.08-.063*j),.053,.118,.116,blood if j==0 else tissue)
@@ -597,6 +442,7 @@ if human:render(biped())
 def crawler():
     spider=druh=='pavouk'
     turret=druh=='vez'
+    pads={}
     if spider:
         ell(body,(0,.29,.097),(.448,.519,.374),cloth)
         ell(body,(0,-.243,.056),(.356,.417,.289),hide)
@@ -625,9 +471,14 @@ def crawler():
             for j in range(4 if spider else 2):
                 leg=limb(range(4),[.076,.069,.055,.004] if spider else [.139,.145,.093,.069],[hide,iron,bark] if spider else [steel,rust,iron])
                 if not spider:
-                    box(leg[-1],(0,-.035,-.04),(.218,.279,.152),black,.042)
+                    pad=pads[s,j]=node('Došlap',root)
+                    box(pad,(0,-.035,.037),(.23,.275,.126),black,.039)
+                    box(pad,(0,-.026,.111),(.174,.182,.097),iron,.028)
+                    for k in (-1,1):
+                        box(pad,(k*.057,-.134,.038),(.096,.146,.094),steel,.026)
                     box(leg[1],(s*.134,0,-.016),(.052,.13,.081),glass)
                 legs.append((s,j,leg))
+    detail['arachnid' if spider else 'mechanics']()
     def update(i):
         run,t,atk,lift=rhythm(i)
         z=.45 if spider else .64
@@ -639,29 +490,20 @@ def crawler():
             q=t+pi*((j+(s<0))%2)
             step=max(0,-sin(q)) if run else 0
             k=1-.29*y*y
-            bend(leg,[(s*.234,y*.43,body.location.z),(s*.57*k,y*.72,z+.38+.096*step),(s*.89*k,y-.121*cos(q)*run,z*.94+.12*step),(s*1.04*k,y*1.22-.26*cos(q)*run,.037+.221*step)])
+            toe=(s*1.04*k,y*1.22-.26*cos(q)*run,.037+.221*step)
+            if not spider:pads[s,j].location=toe
+            bend(leg,[(s*.234,y*.43,body.location.z),(s*.57*k,y*.72,z+.38+.096*step),(s*.89*k,y-.121*cos(q)*run,z*.94+.12*step),toe])
     return update
 def winged():
     bat=druh=='netopyr'
     wings=[]
-    plum=material('31242b' if bat else '1c2226',.18)
-    edge=material('613333' if bat else '495563',.22)
-    ell(body,(0,.01,0),(.163,.308,.162),plum)
-    ell(skull,(0,-.26,.108),(.124,.161,.14),plum)
-    segment(skull,(0,-.33,.092),(0,-.68 if not bat else -.48,.051),.082,hide,.044)
-    for s in [-1,1]:
-        ell(skull,(s*.095,-.342,.146),(.033,.039,.036),eye if bat else gold)
-        if bat:segment(skull,(s*.069,-.229,.136),(s*.126,-.192,.389),.084,edge,.035)
+    for s in (-1,1):
         wing=node('Křídlo',body)
         wing.location=(s*.104,-.053,0)
         wing2=node('Letky',wing)
         wing2.location=(s*.487,-.112,0)
         wings.append((s,wing,wing2))
-        ell(wing,(s*.215,-.029,.025),(.314,.226,.069),plum,(0,0,-.163*s))
-        for j in range(9):
-            segment(wing2,(s*.003,.014+j*.029,0),(s*(.671-.052*j),-.132+.081*j,.007),.091,edge if j%2 else plum,.079 if bat else .31)
-        for j in range(3):
-            segment(body,(s*.032,.17,.04),(s*(.113-.044*j),.65,.083),.079,plum,.64)
+    detail['plumage'](wings,bat)
     def update(i):
         run,t,atk,lift=rhythm(i)
         body.location=(0,-.233*atk,.95-.101*cos(t*2)+lift-.23*atk)
@@ -718,6 +560,7 @@ def drone():
         segment(body,(s*.21,.19,.172),(s*.31,.22,.71),.029,iron,.4)
         ell(body,(s*.31,.22,.71),(.043,.043,.045),eye)
         box(body,(s*.213,-.021,-.207),(.143,.338,.191),rust)
+    detail['mechanics']()
     def update(i):
         run,t,atk,lift=rhythm(i)
         body.location=(0,-atk*.187,.845+.072*cos(t*2)+lift)

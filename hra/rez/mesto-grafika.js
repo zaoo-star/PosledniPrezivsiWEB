@@ -1,7 +1,7 @@
 // Podklad a městské památky se připraví pouze při vstupu do města.
 window.PPMestoArt=(()=>{
     'use strict';
-    const {N,project}=PPMestoPlan;
+    const {N,project,unit}=PPMestoPlan;
     function buffer(w,h){
         const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d');
     }
@@ -330,18 +330,27 @@ window.PPMestoArt=(()=>{
             line(g,'#876548',4,a,Y-55,a+49,Y-39);
         }
     }
-    function cables(g,now){
+    // Každé světlo se kreslí jednou. Intenzitu určuje jen místní čas.
+    function evening(){
+        const h=(state.time?.hours??12)+(state.time?.mins||0)/60;
+        const u=Math.min(1,Math.max(0,(h-18)/2,(7-h)/2));
+        return u*u*(3-2*u);
+    }
+    function cables(g,m,lit){
         for(const side of [-1,1]){
             for(let j=0;j<2;j++){
-                let px=28*side,py=502;
+                const pole=m.cell(side===1?17:14,side===1?14:17).building;
+                if(!pole||pole.gone||m.byId.zamek.gone)continue;
+                let px=36*side,py=496;
                 for(let k=1;k<=25;k++){
-                    const u=k/25,x=side*(28+u*193),y=502+72*u+Math.sin(Math.PI*u)*(29+j*12);
+                    const u=k/25,x=side*(36+u*90),y=496+u*(pole.y-pole.size*unit-496)+Math.sin(Math.PI*u)*(18+j*6);
                     line(g,j?'#251d18':'#14130fe8',j?1.13:2.1,px,py,x,y);
                     if(j===0&&k%7===1){
-                        const sway=Math.sin(now*.0018+k)*2.1;
+                        const sway=side*.45;
                         line(g,'#171412',1.2,x,y,x+sway,y+8);oval(g,x+sway,y+9,3,4,'#312719');
-                        if(k===15){
-                            oval(g,x+sway,y+11,1.9,3,'#ffe5ae');light(g,x+sway,y+9,15,'#ffa7338f');
+                        if(lit&&k===15){
+                            g.save();g.globalAlpha=lit;
+                            oval(g,x+sway,y+11,1.9,3,'#ffe5ae');light(g,x+sway,y+9,15,'#ffa7338f');g.restore();
                         }
                     }
                     px=x;py=y;
@@ -349,19 +358,26 @@ window.PPMestoArt=(()=>{
             }
         }
     }
-    function lamp(g,x,y,h,now){
+    function lamp(g,x,y,h,lit){
         g.save();g.translate(x,y);g.transform(1,0,Math.sin(x+y)*.091,1,0,0);
-        const lit=Math.abs(x+y)%5>0&&(Math.sin(now*.00078+x)>.08||Math.sin(now*.012+y)<.67);
+        if(lit){
+            g.save();g.globalAlpha*=lit;g.translate(19,0);g.scale(1,.46);
+            light(g,0,0,84,'#ffb23b54');g.restore();
+        }
         oval(g,0,0,9,4,'#27211b');
         line(g,'#1d1915',7,0,0,0,-h);line(g,'#82715d',1.7,-2,-1,-2,-h);
         for(let k=0;k<4;k++)line(g,'#64442f',3.3,-4,-12-k*5,4,-11-k*5);
         line(g,'#201e1a',4,-9,-h+6,21,-h,21,-h+7);
         poly(g,'#332820',11,-h+11,17,-h+4,25,-h+3,31,-h+11);
-        oval(g,21,12-h,9,2,lit?'#e4be75':'#1e1814');
-        oval(g,21,14-h,3,4,lit?'#ffe9b6':'#4a4337');
+        oval(g,21,12-h,9,2,'#443424');
+        oval(g,21,14-h,3,4,'#877c67');
         line(g,'#24221f',1.5,-8,6-h,1,23-h,-10,42-h,-4,52-h);
-        if(lit)light(g,21,13-h,32,'#ffb75984');
-        g.restore();return lit;
+        if(lit){
+            g.globalAlpha*=lit;
+            light(g,21,13-h,57,'#ffaf448c');
+            oval(g,21,12-h,9,2,'#e4be75');oval(g,21,14-h,3,4,'#ffe9b6');
+        }
+        g.restore();
     }
     function fountain(g,x,y,now){
         g.save();g.translate(x,y);
@@ -446,11 +462,17 @@ window.PPMestoArt=(()=>{
         const {g,camera:cam,hero,people,z,w,h,dpr}=m,{load,player}=PPLes.art;
         const left=cam.x-w/2/z,top=cam.y-h/2/z;
         const inView=(p,d=150)=>p.x>left-d&&p.x<left+w/z+d&&p.y>top-100&&p.y<top+h/z+260;
-        const hour=state.time?.hours??12,night=hour<6||hour>19,dusk=hour===6||hour===19;
+        const lit=evening();
+        const blend=1-Math.exp(-Math.max(0,now-(m.lastDraw??now-800))/105);
+        m.lastDraw=now;
+        // Stejný převod kolem paty objektu pro grafiku, stíny i dotykové cíle.
+        function anchor(x,y){
+            g.save();g.translate(x*(1-unit),y*(1-unit));g.scale(unit,unit);
+        }
         const targets=m.targets=[];
         function box(p,width,height){
             const x=(p.x-left)*z,y=(p.y-top)*z;
-            targets.push({p,x,y:y-height*z*.45,w:width*z,h:height*z});
+            targets.push({p,x,y:y-height*unit*z*.45,w:width*unit*z,h:height*unit*z});
         }
         g.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
         g.fillStyle='#18160e';g.fillRect(left-1,top-1,w/z+2,h/z+2);
@@ -464,16 +486,21 @@ window.PPMestoArt=(()=>{
         PPUlice.ground(m,now,inView);
         const items=[...m.outside,...m.props,hero,...people].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
-        const lights=[],labels=[];
+        const labels=[];
         for(const p of items){
             const {art,x,y,size}=p;
+            anchor(x,y);
             if(art!==undefined){
                 const small=typeof art==='number'||['deska','lampa','kasna'].includes(art);
                 const W=small?(size<2?60:size):size;
                 oval(g,x+W*.15,y,W*.46,W*.14,'#170f0866');
                 if(!small)PPObloha.shadow(g,x,y,W*.61);
                 if(!small)oval(g,x,y+5,W*.36,W*.12,'#130c0954');
-            }else PPPatina.shadow(g,x,y,66);
+            }else{
+                const scale=PPTvorove.townScale[p.id]||1;
+                g.translate(x,y);g.scale(scale,scale);PPPatina.shadow(g,0,0,66);
+            }
+            g.restore();
         }
         for(const t of [hero.to,...hero.path])if(t){
             oval(g,t.x,t.y,5,3,'#30280f');oval(g,t.x,t.y,3.8,2,'#ffec93');
@@ -486,7 +513,8 @@ window.PPMestoArt=(()=>{
         const atlas=load('les-objekty'),citizens=load('les-obcane'),fire=load('les-ohen'),fx=window.PPPopel;
         function person(p){
             const {x,y}=p;
-            const you=p===hero,human=you?57:55;
+            const you=p===hero,scale=PPTvorove.townScale[p.id]||1,human=PPTeren.person*scale;
+            anchor(x,y);
             if(you||p===m.target){
                 g.strokeStyle=you?'#ccff67':'#5fffee';g.lineWidth=2;
                 g.beginPath();g.ellipse(x,y,20,9,0,0,Math.PI*2);g.stroke();
@@ -502,12 +530,14 @@ window.PPMestoArt=(()=>{
                 g.restore();
                 if(!drawn&&citizens){
                     const flip=p.dir>4,row=p.style*5+(flip?8-p.dir:p.dir);
-                    g.save();g.translate(x,y);if(flip)g.scale(-1,1);
+                    g.save();g.translate(x,y);g.scale(flip?-scale:scale,scale);
                     g.drawImage(citizens,p.frame*100,row*120,100,120,-32,-68,64,76.8);g.restore();
-                }else if(!drawn)player(g,x,y,55,p.dir,p.frame);
-                if(p.escape)return;
-                labels.push({p,height:human+13,person:true});box(p,45,human+10);
+                }else if(!drawn)player(g,x,y,human,p.dir,p.frame);
+                if(!p.escape){
+                    labels.push({p,height:human+10,person:true});box(p,48,human+10);
+                }
             }
+            g.restore();
         }
         // Postava hráče i oslovený člověk zůstávají čitelní pod stromy.
         const caller=m.call?.until>now&&!state.settings?.disableExploreSpeech?m.call.p:null;
@@ -520,10 +550,14 @@ window.PPMestoArt=(()=>{
                 continue;
             }
             const big=typeof art==='string'&&s>100;
-            const covers=a=>y+(art==='zamek'?32:0)>a.y&&y-a.y<(big?s*.59:art<=4?s*168:0)&&Math.abs(x-a.x)<(big?s*.43:44);
+            const covers=a=>y+(art==='zamek'?32*unit:0)>a.y&&y-a.y<unit*(big?s*.6:art<=4?s*168:0)&&Math.abs(x-a.x)<unit*(big?s*.44:44);
             const fade=foreground.some(covers);
             if(big&&!fade)for(const q of people)if(covers(q))hidden.add(q);
-            if(fade)g.globalAlpha=.31;
+            anchor(x,y);
+            const opacity=fade?.34:1;
+            p.opacity=(p.opacity??1)+(opacity-(p.opacity??1))*blend;
+            if(Math.abs(opacity-p.opacity)<.002)p.opacity=opacity;
+            g.globalAlpha=p.opacity;
             let height=s*.75;
             if(typeof art==='number'){
                 const variant=p.variant;
@@ -542,7 +576,7 @@ window.PPMestoArt=(()=>{
             }else if(art==='kasna'){
                 fountain(g,x,y,now);height=91;
             }else if(art==='lampa'){
-                if(lamp(g,x,y,s,now))lights.push([x+21,y-s+13,72]);height=s;
+                lamp(g,x,y,s,lit);height=s;
             }else if(art==='deska'){
                 for(const a of [-23,23])line(g,'#382214',6,x+a,y,x+a,y-66);
                 g.fillStyle='#583b25';g.fillRect(x-30,y-64,60,44);
@@ -558,7 +592,7 @@ window.PPMestoArt=(()=>{
                     kitchen:1,forge:5,barracks:p.id?8:(x%84?3:14)};
                 const n=unique[art];
                 if(ruins&&n!=null){
-                    PPLes.art.ruin(g,ruins,n,x,y,Math.max(s,245));
+                    PPLes.art.ruin(g,ruins,n,x,y,Math.max(s,p.id?236:207));
                     if(fire&&[1,8,9,12].includes(n))fx.smoke(g,fire,x-s*.171,y-s*(n===8?.677:.512),s*.002,now/1000+Math.abs(x)*.008,true);
                 }else{
                     const im=load(art==='nadrazi'?'university':art);
@@ -574,18 +608,13 @@ window.PPMestoArt=(()=>{
                     if(['foundry','forge','industrial_complex'].includes(art))fx.smoke(g,fire,x+s*.1,y-s*.55,s*.004,now/1000+Math.abs(x)*.01,true);
                 }
                 height=s*(n===15?.36:n===8||n===13?.61:n!=null?.47:.64);
-                if(['tavern','market','barracks','infirmary','kitchen','forge','firepit','nadrazi'].includes(art))
-                    lights.push([x-s*.08,y-s*.19,s*.44]);
             }
-            g.globalAlpha=1;
-            if(night&&p.id&&!p.gone&&!fade&&['hotel','pivo','doktor','dilna','vlak'].includes(p.id)){
-                const on=p.id==='doktor'||p.id==='hotel'||p.id==='pivo'&&hour>18||hour===5;
-                if(on){
-                    const u=x-s*.09,v=y-s*.2;
-                    light(g,u,v,26,'#ffb45286');g.fillStyle='#ffdc8d';g.fillRect(u-4,v-5,3,7);g.fillRect(u+1,v-5,3,7);
-                }
+            if(lit&&['tavern','market','barracks','infirmary','kitchen','forge','firepit','nadrazi'].includes(art)){
+                g.globalAlpha=p.opacity*lit;
+                light(g,x-s*.08,y-s*.19,s*.36,'#ffac4052');
             }
-            if(p.damage)PPUlice.cracks(g,p,height);
+            if(p.damage){g.globalAlpha=p.opacity;PPUlice.cracks(g,p,height);}
+            g.restore();
             if(m.mode==='aim'&&p.tiles){
                 if(typeof art==='number'){
                     const tall=p.variant===1||p.variant>=4&&art<5;
@@ -597,18 +626,10 @@ window.PPMestoArt=(()=>{
                 labels.push({p,height:height+10,person:false,fade});
             }
         }
-        if(inView({x:0,y:585},250))cables(g,now);
-        if(dusk){
-            g.fillStyle=night?'#12204440':'#bb672723';g.fillRect(left-1,top-1,w/z+2,h/z+2);
-        }
-        g.globalCompositeOperation='screen';
-        for(const [x,y,r] of lights){
-            light(g,x,y,r*(night?1:.64),night?'#ffae467e':'#ffb83b44');light(g,x,y,r*.21,'#ffb63e9a');
-        }
-        g.globalCompositeOperation='source-over';
-        PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,lights);
+        if(inView({x:0,y:585},180))cables(g,m,lit);
+        PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,[]);
         fx?.air(g,{left,top,w,h,z},'obec',now);
-        PPObloha.sky(g,{left,top,w,h,z},'obec',now,hero,hero.dir,null,lights);
+        PPObloha.sky(g,{left,top,w,h,z},'obec',now,hero,hero.dir,null,[]);
         for(const p of m.fleeing){
             g.save();
             if(!p.path.length)g.globalAlpha=1-p.progress;
@@ -624,12 +645,12 @@ window.PPMestoArt=(()=>{
         labels.sort((a,b)=>priority(a)-priority(b));
         g.font='500 13px "PA Oswald",sans-serif';g.textAlign='center';g.textBaseline='middle';
         for(const {p,height,person,fade} of labels){
-            if(hidden.has(p)||fade&&p!==m.target||z<.60&&person&&p!==m.target)continue;
-            const x=(p.x-left)*z,y=(p.y-height-top)*z-7;
+            if(hidden.has(p)||fade&&p!==m.target||z*unit<.55&&person&&p!==m.target&&p!==caller)continue;
+            const x=(p.x-left)*z,y=(p.y-height*unit-top)*z-7;
             const speaking=caller===p;
             const text=speaking?m.call.text:p.name,bw=g.measureText(text).width+14;
             if(y<12||y>h-12||x<bw/2+1||x>w-bw/2-1||used.some(a=>Math.abs(a.y-y)<25&&Math.abs(a.x-x)<(bw+a.w)/2+4))continue;
-            if(Math.abs(x-(hero.x-left)*z)<bw/2+17&&y>(hero.y-top-78)*z&&y<(hero.y-top+13)*z)continue;
+            if(Math.abs(x-(hero.x-left)*z)<bw/2+17&&y>(hero.y-top-78*unit)*z&&y<(hero.y-top+13)*z)continue;
             used.push({x,y,w:bw});targets.push({p,x,y,w:bw+6,h:33,label:true});
             const col=speaking?'#13201a':person?'#99ecdd':'#ffda88';
             if(!speaking&&p!==m.target){
@@ -643,5 +664,5 @@ window.PPMestoArt=(()=>{
         }
         PPUlice.overlay(m,now,left,top);
     }
-    return {init,draw,drawPlan,refreshPlan};
+    return {init,draw,drawPlan,refreshPlan,evening};
 })();
