@@ -112,7 +112,7 @@ class Kontrola(unittest.TestCase):
             state.settlement.settlers=['farmer','water_carrier','trader_s'].map((type,i)=>({
                 type,skillLevel:3,name:'Obyvatel '+i
             }));
-            state.settlement.buildings=['farmland'];
+            state.settlement.buildings=['garden','water','farmland'];
             state.inv=[{bonus:'food'},{bonus:'water',type:'tool'}];
             state.settlement.specialization=SETTLEMENT_SPECIALIZATIONS.find(s=>s.bonus.foodBonus).id;
         }""")
@@ -266,6 +266,245 @@ class Kontrola(unittest.TestCase):
         j("closeModal();state.inv=[{...ITEMS.find(i=>i.id==='radio')}];showToolOptionsByIndex(0)")
         self.assertIn('Naladit rádio'.upper(),self.modal().upper())
 
+    def supplies(self, lang='en'):
+        j = self.start(lang)
+        j("""()=>{
+            window.it=(id,count=1,extra={})=>({...ITEMS.find(i=>i.id===id),count,...extra});
+            state.companions=[];state.equipped={};state.char.classId='survivor';state.char.attrs.str=5;
+            state.base=['market','workshop'];state.money=3000;
+            state.inv=[it('bandage',4),it('water',3),it('water',1,{_partial:true,value:25}),
+                it('worn_jacket',1,{durability:38,maxDurability:100})];
+            state.stashes={shelter:[it('water',2),it('food',10),it('worn_jacket',1,{durability:51,maxDurability:100})],
+                old_orchard:[it('water',1)]};
+            state.resources.cloth=45;state.resources.wood=48;
+            window.atHome=()=>{state.world.currentLocation='shelter';state.world.traveling=false};
+            atHome();renderFull();closeModal();updateCarryWeight();saveGame(true);
+        }""")
+        return j
+
+    def reload_saved(self):
+        self.p.reload(timeout=90000)
+        self.js('window.guestsDisabled=false;window.creatingNewCharacter=false;loadGame();closeModal()')
+
+    def test_stash_reload(self):
+        j = self.supplies()
+        j('openStashMenu("put")')
+        self.assertIn('Opened',self.modal())
+        self.p.locator('.pp-cache-row').nth(2).locator('button').last.tap()
+        self.assertEqual(j("saved().stashes.shelter.map(i=>i.value)"), [50,35,None,25])
+        j('showAllStashes()')
+        self.assertIn('You are here', self.modal())
+        self.p.locator('.pp-cache-group').first.locator('.pp-cache-row').nth(2).locator('button').last.tap()
+        self.assertEqual(j("saved().inv.filter(i=>i.id==='worn_jacket').map(i=>i.durability)"), [38,51])
+        self.assertTrue(j("takeFromStashByKey('shelter',2)"))
+        self.reload_saved()
+        self.assertEqual(j("state.inv.filter(i=>i.id==='water').map(i=>[i.count,i.value]).sort()"),[[1,25],[3,50]])
+        self.assertEqual(j("state.inv.filter(i=>i.id==='worn_jacket').map(i=>i.durability).sort()"),[38,51])
+        self.assertEqual(j("state.stashes.shelter[0].count"),2)
+
+    def test_stash_limits(self):
+        j = self.supplies('cs')
+        j('state.inv=[it("water",97)];openStashMenu()')
+        self.assertIn('MÍSTNÍ SKRÝŠ',self.modal().upper())
+        self.assertTrue(j("""[...document.querySelectorAll('.pp-cache button')].every(b=>
+            b.getBoundingClientRect().height>=44&&b.scrollWidth<=b.clientWidth+1)"""))
+        self.p.locator('.pp-cache-row').first.locator('button').first.tap()
+        qty = self.p.locator('#stashQtyInput')
+        submit = self.p.locator('#stashConfirm')
+        for bad in ['0','-1','1.5','3','']:
+            qty.fill(bad)
+            self.assertTrue(submit.is_disabled())
+        self.p.locator('[onclick="adjustStashQty(Infinity)"]').tap()
+        self.assertIn('49,5 kg / 50 kg',self.modal())
+        submit.tap()
+        self.assertEqual(j('[saved().inv[0].count,saved().stashes.shelter[0].id]'),[99,'food'])
+        self.assertFalse(j("takeFromStashByKey('old_orchard',0)"))
+        self.assertFalse(j('takeFromStash(0,1)'))
+        self.assertFalse(j('putInStash(0,-1)'))
+        self.assertFalse(j('putInStash(0,0)'))
+        self.assertFalse(j('putInStash(0,1.3)'))
+        j('openStashMenu("put");showStashQuantity("put",0,99);state.world.currentLocation="old_orchard"')
+        self.p.locator('#stashConfirm').tap()
+        self.assertEqual(j("state.inv[0].count"),99)
+        self.assertEqual(j("state.stashes.old_orchard[0].count"),1)
+        j('atHome();state.world.traveling=true')
+        self.assertFalse(j("putInStash(0,1)"))
+        self.assertFalse(j("takeFromStashByKey('shelter',0)"))
+
+    def test_stack_properties(self):
+        j = self.supplies()
+        j("""()=>{
+            state.inv=[it('water',4,{secondary:{energy:4},fromCaravan:true,obtainedDay:2}),it('water',2),it('water',1,{obtainedDay:1})];
+            splitStack(0,2);
+        }""")
+        self.assertEqual(j('[state.inv[3].secondary.energy,state.inv[3].fromCaravan,state.inv[3].obtainedDay]'),[4,True,2])
+        self.reload_saved()
+        self.assertEqual(j("state.inv.filter(i=>i.id==='water').length"),4)
+        j('mergeInventoryStacks()')
+        self.assertEqual(j("state.inv.filter(i=>i.id==='water').length"),3)
+        self.assertEqual(j("state.inv.find(i=>i.fromCaravan).count"),4)
+        self.assertEqual(j("state.inv.find(i=>i.obtainedDay===1).count"),1)
+
+    def test_purchase_confirm(self):
+        j = self.supplies()
+        price = j("""()=>{
+            const w=it("water");state.money=calculateItemPrice(w.price,w.rarity);
+            showBuyDialog("water");return state.money;
+        }""")
+        self.assertIn("Unit price",self.modal())
+        self.assertGreater(price,0)
+        self.assertEqual(j('[currentBuyMax,state.inv[1].count]'),[1,3])
+        self.assertIn("0.5 kg",self.modal())
+        self.p.locator('#modalContent button[onclick^="buyItem(window.currentBuyItem"]').tap()
+        self.assertEqual(j("""[saved().money,saved().inv.filter(i=>i.id==='water'&&!i._partial)
+              .reduce((n,i)=>n+i.count,0),saved().inv.find(i=>i._partial).value]"""),[0,4,25])
+        j('showBuyDialog("water")')
+        self.assertIn('Missing coins',self.modal())
+        self.assertTrue(self.p.locator('#modalContent button[onclick^="buyItem(window.currentBuyItem"]').is_disabled())
+
+    def test_buy_limits(self):
+        j = self.supplies('cs')
+        j("""()=>{
+            showBuyDialog('water');buyItem('water',1,currentBuyPrice+1);
+            buyItem('water',-1);buyItem('water',1.5);
+            buyItem('compass',2);showBuyDialog('compass')
+        }""")
+        self.assertEqual(j('[currentBuyMax,state.money,state.inv.length]'),[1,3000,4])
+        j('buyItem("compass",1);showBuyDialog("compass")')
+        self.assertIn('Jeden kus už máš',self.modal())
+        self.assertEqual(j('saved().inv.filter(i=>i.id==="compass").length'),1)
+        self.assertEqual(j('currentBuyMax'),0)
+
+    def test_sale_confirm(self):
+        j = self.supplies()
+        price = j("""()=>{
+            state.money=30;getShopMoney();const unit=saleUnit(state.inv[0]);
+            state.shopMoney.shelter.money=unit*2;showSellDialogByIndex(0);return unit;
+        }""")
+        self.assertIn('Trader can afford 2×',self.modal())
+        self.p.locator('#modalContent button[onclick="changeSellAmountByIndex(1)"]').tap()
+        self.assertIn('2× · 0.4 kg',self.modal())
+        self.p.locator('#modalContent button[onclick="confirmShopSale()"]').tap()
+        j('confirmShopSale()')
+        self.assertEqual(j("""[saved().inv[0].count,saved().money,saved().shopMoney.shelter.money,
+                          state.inv[0].count,state.money]"""),[2,30+2*price,0,2,30+2*price])
+        j('showSellDialogByIndex(0)')
+        self.assertIn("Trader can afford 0×",self.modal())
+        self.assertTrue(self.p.locator('#modalContent button[onclick="confirmShopSale()"]').is_disabled())
+
+    def test_sale_changes(self):
+        j = self.supplies('cs')
+        j("""()=>{
+            state.money=30;showSellDialogByIndex(0);state.inv.shift();confirmShopSale();
+            showSellDialogByIndex(0);state.lockedItems=['water'];confirmShopSale();
+            state.lockedItems=[];showSellDialogByIndex(0);state.shopMoney.shelter.money=0;confirmShopSale();
+        }""")
+        self.assertEqual(j('[state.money,state.inv[0].id,state.inv[0].count]'),[30,'water',3])
+        price=j("""()=>{
+            state.inv=[it('worn_jacket'),it('worn_jacket')];
+            const unit=saleUnit(state.inv[0]);
+            state.shopMoney.shelter.money=unit;bulkSellByIndices('0,1');return unit;
+        }""")
+        self.assertIn('Obchodník zaplatí nejvýše za 1×',self.modal())
+        self.p.locator('#modalContent button[onclick="confirmShopSale()"]').tap()
+        self.assertEqual(j('[saved().money,saved().inv.length,getShopMoney()]'),[30+price,1,0])
+
+    def test_split_dialog(self):
+        j = self.supplies('cs')
+        j('showSplitStackDialog(0)')
+        self.assertIn('2× · 0,4 kg',self.modal())
+        field = self.p.locator('#splitAmount')
+        for bad in ['0','4','1.5','']:
+            field.fill(bad)
+            self.assertTrue(self.p.locator('#confirmSplit').is_disabled())
+        field.fill('1')
+        self.assertIn('3× · 0,6 kg',self.modal())
+        self.p.locator('#confirmSplit').tap()
+        self.assertEqual(j('[saved().inv[0].count,saved().inv[4].count]'),[3,1])
+        j('showSplitStackDialog(0);state.inv.shift();confirmSplitStack()')
+        self.assertEqual(j('[state.inv[0].id,state.inv[0].count,state.inv.length]'),['water',3,4])
+
+    def test_tool_capacity(self):
+        j = self.supplies()
+        j("""()=>{
+            state.inv=[it('water',98)];Object.assign(state.resources,{metal:30,glass:10,rope:5,leather:20});
+            showCraftDetail('pickaxe');
+        }""")
+        text = self.modal()
+        self.assertIn('3 kg',text)
+        self.assertIn('Over capacity by 2 kg',text)
+        self.assertTrue(self.p.locator('.pp-recipe>.btn').first.is_disabled())
+        j("craftItem('pickaxe')")
+        self.assertEqual(j('[state.inv.length,state.resources.metal]'),[1,30])
+        j("closeModal();showCraftDetail('compass')")
+        text = self.modal()
+        self.assertIn('49.3 kg / 50 kg',text)
+        self.assertIn('+12 XP',text)
+        self.p.locator('.pp-recipe button[onclick^="craftItem("]').tap()
+        self.assertAlmostEqual(j('calculateCurrentWeight()'),49.3)
+        j("closeModal();showCraftDetail('compass')")
+        self.assertIn('YOU ALREADY HAVE ONE',self.modal().upper())
+        j("closeModal();showCraftDetail('backpack')")
+        self.assertIn('50.3 kg / 70 kg',self.modal())
+        self.p.locator('.pp-recipe button[onclick^="craftItem("]').tap()
+        self.assertEqual(j('[calculateCurrentWeight(),state.maxCarryWeight]'),[50.3,70])
+        self.reload_saved()
+        self.assertEqual(j("state.inv.find(i=>i.id==='compass').weight"),0.3)
+
+    def test_trade_achievement(self):
+        j = self.supplies()
+        j("state.stats.itemsSold=9;state.money=30;showSellDialogByIndex(0);confirmShopSale()")
+        self.assertEqual(j("[saved().stats.itemsSold,saved().achievements.includes('trader_novice')]"),[10,True])
+
+    def test_resource_sale(self):
+        j = self.supplies()
+        price = j("""()=>{
+            state.money=30;state.resources.wood=8;
+            state.dailyQuests={progress:{},completed:[],lastReset:Date.now(),quests:[]};
+            getShopMoney();const unit=saleUnit(shopResource('wood'));
+            state.shopMoney.shelter.money=unit*3;
+            showSellResourceDialog('wood');return unit;
+        }""")
+        text=self.modal()
+        self.assertIn('Trader can afford 3×',text)
+        self.assertIn('Weight per item 0 kg',text)
+        self.p.locator('#modalContent button[onclick="changeSellAmountByIndex(Infinity)"]').tap()
+        j('state.resources.wood=2;confirmShopSale();sellResource("wood",-1);sellResource("wood",3)')
+        self.assertEqual(j('[state.resources.wood,state.money,getShopMoney()]'),[2,30,3*price])
+        j('showSellResourceDialog("wood")')
+        self.p.locator('#modalContent button[onclick="changeSellAmountByIndex(1)"]').tap()
+        self.p.locator('#modalContent button[onclick="confirmShopSale()"]').tap()
+        self.assertEqual(j("""[saved().resources.wood,saved().money,getShopMoney(),
+            saved().dailyQuests.progress.sold,saved().stats.itemsSold]"""),[0,30+2*price,price,2,2])
+
+    def test_shop_filters(self):
+        j = self.supplies()
+        self.p.set_default_timeout(22000)
+        j('openShop()')
+        self.assertIn('BUY',self.modal().upper())
+        buy = self.p.locator('#shopBuySection')
+        buy.locator('[data-shop-filter="tool"]').tap()
+        self.p.locator('#shopSearchInput').fill('water bottle')
+        self.assertEqual(buy.locator('.pp-market:visible').count(),0)
+        buy.locator('[data-shop-filter="all"]').tap()
+        self.assertIn('Water Bottle',buy.locator('.pp-market:visible').first.inner_text())
+        self.p.locator('#shopTabSell').tap()
+        sell = self.p.locator('#shopSellSection')
+        sell.locator('[data-shop-filter="consumable"]').tap()
+        self.p.locator('#sellSearchInput').fill('bandage')
+        sell.locator('.pp-sort button').nth(1).tap()
+        self.assertEqual(sell.locator('.pp-market:visible').count(),1)
+        self.assertIn('Bandage',sell.locator('.pp-market:visible').inner_text())
+        self.p.locator('#sellSearchInput').fill('')
+        sell.locator('[data-shop-filter="resource"]').tap()
+        self.assertIn('Wood',sell.inner_text())
+        sell.locator('button[onclick^="showSellResourceDialog("]').first.tap()
+        self.assertIn('SELL RESOURCES',self.modal().upper())
+        self.assertEqual(j("document.getElementById('modalContent').scrollTop"),0)
+        self.assertEqual(self.p.locator('#modalContent .scroll-arrow-btn:visible').count(),0)
+        j("closeModal();state.inv=[];openShop();switchShopTab('sell')")
+        self.assertIn('Wood',sell.inner_text())
+
     def check_ambush(self,lang):
         j = self.start(lang)
         j('state.companions=[];handleCombatEvent(1)')
@@ -296,10 +535,12 @@ class Kontrola(unittest.TestCase):
             state.dungeon={active:'ancient_vault',floor:5,loot:['unique_artifact','legendary'],newlyCleared:1,cleared:{}};
             exitDungeon();
         }""")
-        self.p.wait_for_timeout(400)
+        rewards = 'Dungeon rewards' if lang=='en' else 'Kořist z podzemí'
+        self.p.locator('#modal.show #modalContent h2').filter(has_text=rewards).wait_for()
         self.assertEqual(j("state.inv.map(i=>i.id)"), ['radio','unique_artifact'])
+        self.p.locator('#modalContent button[onclick="closeModal()"]').filter(has_text='OK').tap()
         j("""()=>{
-            closeModal(); state.char.gender='female';state.companions=[];
+            state.char.gender='female';state.companions=[];
             const npc='mysterious_woman';
             state.npcRelations={[npc]:{trust:100,gifts:0}};
             state.world.currentLocation=PPVztahy.spot(PPVztahy.find(npc));
@@ -349,6 +590,8 @@ class Kontrola(unittest.TestCase):
         problems = j("""()=>{
             const products=CRAFTING.map(recipe=>{
                 const {weight,count}=craftOutput(recipe,1,true);
+                const ref=ITEMS.find(i=>i.id===recipe.id);
+                if (recipe.result.type==='tool' && ref?.weight!=null && weight!==(recipe.result.weight??ref.weight)) throw Error(recipe.id);
                 return {...recipe.result,id:recipe.result.itemId||recipe.id,weight,count};
             });
             const all=[...ITEMS,...products];
