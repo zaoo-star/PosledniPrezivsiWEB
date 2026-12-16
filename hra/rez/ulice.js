@@ -171,14 +171,24 @@ window.PPUlice=(()=>{
         const {at,p,wave}=check,from=m.hero;
         m.shot=m.options=null;m.shotBox.hidden=true;
         const data=m.damage;
-        if(!m.sim)m.sim=PPFyzika.create([]);
+        if(!m.sim){
+            m.sim=PPFyzika.create([]);
+            if(m.sim)for(const obj of m.objects){
+                if(obj.gone||obj.tiles.length<4||['bridge','farmland','garden'].includes(obj.art))continue;
+                const span=obj.size*unit/33,[x,y]=PPFyzika.worldPos(obj.x,obj.y-obj.size*unit*.18);
+                m.sim.fixed(obj,[x,y,span*.19],[span*.616,span*.616,span*.38],Math.PI*.25);
+            }
+        }
         const objects=wave?wave.objects:p?[p]:[];
         for(const q of objects){
             q.damage=data.hits[key(q)]=wave?hp(q):q.damage+1;
             q.gone=q.damage>=hp(q);
             if(q.route){flee(m,q);continue;}
             const size=q.tiles.length>1?1.4:.85;
-            m.sim?.prop({i:kind(q),x:q.x,y:q.y,s:size},!q.gone,!!wave);
+            if(q.gone)m.sim?.forget(q);
+            const building=q.tiles.length>=4&&typeof q.art==='string'&&!['bridge','farmland','garden'].includes(q.art);
+            if(q.gone&&building)m.sim?.facade(q,unit,!!wave);
+            else m.sim?.prop({i:kind(q),x:q.x,y:q.y,s:size},!q.gone,!!wave);
             if(wave){
                 data.fires[key(q)]=Date.now()+17000;
                 m.fireTiles.set(q,data.fires[key(q)]);

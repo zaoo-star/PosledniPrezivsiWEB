@@ -54,13 +54,13 @@ window.PPOsada = (() => {
         frame.addEventListener('cancel', e => {e.preventDefault(); close()});
         const view = document.createElement('iframe');
         view.title = button.textContent;
-        view.src = 'rez/osada.html?v=chuze1';
+        view.src = 'rez/osada.html?v=svet1';
         // Dokončuje pouze processBuildQueue ve hře. Do pohledu se posílá jen změna.
         let key='';
         const sync=force=>{
             if(!view.isConnected)return;
             const s=state.settlement||{};
-            const next=JSON.stringify([state.base,s.buildings,s.settlers?.map(x=>[x.name,x.type,x.happiness,!!tired(x)]),s.name,s.level,state.buildQueue,s.lots,s.streetStyle,state.time.hours]);
+            const next=JSON.stringify([state.base,s.buildings,s.settlers?.map(x=>[x.name,x.type,x.happiness,!!tired(x)]),s.name,s.level,state.buildQueue,s.lots,s.streetStyle,state.time.hours,state.weather?.current]);
             if(!force&&key===next)return;
             key=next;
             view.contentWindow.postMessage({type:'town-state',host:snapshot()},location.protocol==='file:'?'*':location.origin);

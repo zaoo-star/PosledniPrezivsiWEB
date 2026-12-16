@@ -245,6 +245,37 @@ window.PPFyzika=(()=>{
                 }
             }
         }
+        // Městská zástavba používá menší měřítko než dvorce. Rozpad vychází z půdorysu
+        // konkrétní parcely, aby se střecha při pádu opřela o nosníky i sousední stavbu.
+        function facade(p,unit,blast){
+            const width=p.size*unit,span=width/scale,market=p.art==='market';
+            const tower=p.art==='tower',high=tower||p.art==='zamek'||p.id==='hotel';
+            const [x,y]=worldPos(p.x,p.y-.18*width);
+            const edge=span*(tower?.32:.626),ht=span*(high?.554:.343);
+            const random=rnd(13+Math.abs(Math.floor(p.x*53+p.y*219)));
+            const n=low?2:3,levels=high&&!low?2:1;
+            const kind=market||tower?'timber':p.art==='workshop'?'sheet':p.art==='zamek'?'stone':'brick';
+            const base=-Math.PI*.25;
+            for(let i=0;i<4;i++){
+                const a=base+i*Math.PI*.5,c=Math.cos(a),s=Math.sin(a);
+                for(let j=0;j<n;j++)for(let row=0;row<levels;row++){
+                    const u=((j+.5)/n-.5)*edge,v=edge*.48;
+                    const column=market||tower;
+                    const section=column?.14:edge*.92/n;
+                    const force=(.45+random()*1.14)*(blast?2.16:1);
+                    const torque=1.36+(random()-.5)*3;
+                    add(kind,[.16,section,ht*.91/levels],[x+c*v-s*u,y+s*v+c*u,ht*(row+.5)/levels],
+                        [0,0,a],[c*force,s*force,.22+random()*.51],[-s*torque,c*torque,random()-.5]);
+                }
+            }
+            const c=Math.cos(base),s=Math.sin(base);
+            for(const sign of [-1,1])for(let i=0;i<n;i++){
+                const u=sign*edge*.27,v=((i+.5)/n-.5)*edge;
+                add(high?'tile':market?'timber':'sheet',[edge*.54,edge*.96/n,.11],
+                    [x+c*u-s*v,y+s*u+c*v,ht+edge*.089+.12],[0,sign*.238,base],
+                    [c*u*.38,s*u*.38,random()*.28],[random()-.5,random()*2-1,random()-.5]);
+            }
+        }
         function prop(p,chip=false,blast=false){
             const [x,y]=worldPos(p.x,p.y),i=p.i,k=p.s||1,angle=p.flip?Math.PI/4:-Math.PI/4;
             const kind=i===16||i===32?'brick':i===35?'rubber':i===5?'stone':
@@ -288,7 +319,7 @@ window.PPFyzika=(()=>{
             grip.anchor.aabbNeedsUpdate=true;
             grip.body.wakeUp();wake();
         }
-        return {parts,grab,release,drag,add,tick,impulse,fixed,forget,ground,wall,prop,sync,near,clear,height,get active(){return started;}};
+        return {parts,grab,release,drag,add,tick,impulse,fixed,forget,ground,wall,facade,prop,sync,near,clear,height,get active(){return started;}};
     }
     const heights=[3.04,2.85,3.16,5.16,2.85];
     function direction(side,flip){

@@ -547,6 +547,18 @@ window.PPMestoArt=(()=>{
         PPObloha.ground(g,{left,top,w,h,z},'obec',now);
         PPUlice.ground(m,now,inView);
         window.PPPodlozi?.light(g,{left,top,w,h,z},'obec',state.time?.hours??12,PPTeren.wet());
+        const field={left,top,w,h,z};
+        const lights=[];
+        for(const p of m.props){
+            if(p.gone||!inView(p,250))continue;
+            const size=p.size*unit;
+            if(p.art==='lampa')lights.push([p.x+unit*(21+Math.sin(p.x+p.y)*.091*(13-p.size)),p.y,92,false,size-13*unit,true]);
+            else if(p.art==='firepit')lights.push([p.x,p.y,size*.82,true,size*.26]);
+            else if(['tavern','infirmary','market','workshop','barracks','medbay','nadrazi'].includes(p.art)){
+                lights.push([p.x+size*.22,p.y-size*.071,size*.56,false,size*.234]);
+            }
+        }
+        const env=window.PPLitava?.ground(g,field,now,'obec',hero,lights,{dark:lit,wet:PPTeren.wet(),dir:hero.dir});
         const items=[...m.outside,...m.props,hero,...people,...(m.guests||[])].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
         items.sort((a,b)=>a.y-b.y);
         const labels=[];
@@ -556,9 +568,16 @@ window.PPMestoArt=(()=>{
             if(art!==undefined){
                 const small=typeof art==='number'||['deska','lampa','kasna'].includes(art);
                 const W=small?(size<2?60:size):size;
-                oval(g,x+W*.15,y,W*.46,W*.14,'#170f0866');
-                if(!small)PPObloha.shadow(g,x,y,W*.61);
-                if(!small)oval(g,x,y+5,W*.36,W*.12,'#130c0954');
+                if(!small&&p.tiles?.length>1){
+                    // Stín kopíruje parcelu. U krátkých stánků nesmí zůstat za patou černý ovál.
+                    const base=y+W*.035,dx=W*(.08+.11*(1-lit));
+                    g.save();g.globalAlpha=.44;
+                    for(let k=0;k<4;k++){
+                        const u=dx*k*.33,hw=W*(.47+k*.012),hh=hw*.5;
+                        poly(g,'#070d187a',x+u-hw,base-hh,x+u,base-2*hh,x+u+hw,base-hh,x+u,base);
+                    }
+                    g.restore();
+                }else if(art!=='lampa')oval(g,x+W*.05,y,W*.36,W*.106,'#170f0866');
             }else{
                 const scale=PPTvorove.townScale[p.id]||1;
                 g.translate(x,y);g.scale(scale,scale);PPPatina.shadow(g,0,0,66);
@@ -605,7 +624,7 @@ window.PPMestoArt=(()=>{
         }
         // Postava hráče i oslovený člověk zůstávají čitelní pod stromy.
         const caller=m.call?.until>now&&!state.settings?.disableExploreSpeech?m.call.p:null;
-        const foreground=items.filter(o=>o===hero||(o===m.target||o===caller||m.mode==='aim')&&o.route);
+        const foreground=items.filter(o=>o===hero||o.guest||(o===m.target||o===caller||m.mode==='aim'||m.person===o)&&o.route);
         const hidden=new Set();
         for(const p of items){
             const {art,x,y,size:s}=p;
@@ -666,7 +685,10 @@ window.PPMestoArt=(()=>{
                 const unique={market:15,tavern:12,infirmary:9,workshop:10,medbay:11,nadrazi:13,storage:5,
                     kitchen:1,forge:5,barracks:p.id?8:(x%84?3:14)};
                 const n=unique[art];
-                if(ruins&&n!=null){
+                const model=p.id==='hotel'?'hotel':art;
+                if(window.PPLitavaModely?.shop(g,model,x,y,s,lit>=.5?1:PPTeren.wet()?-.9:0,window.PP_LANG==='en',PPTeren.wet(),now*.001)){
+                    if(fire&&['hotel','tavern','infirmary'].includes(model))fx.smoke(g,fire,x-s*.043,y-s*(model==='hotel'?.83:.68),s*.0019,now/1000+Math.abs(x)*.008,true);
+                }else if(ruins&&n!=null){
                     PPLes.art.ruin(g,ruins,n,x,y,Math.max(s,p.id?236:207));
                     if(fire&&[1,8,9,12].includes(n))fx.smoke(g,fire,x-s*.171,y-s*(n===8?.677:.512),s*.002,now/1000+Math.abs(x)*.008,true);
                 }else{
@@ -705,6 +727,7 @@ window.PPMestoArt=(()=>{
         PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,[]);
         fx?.air(g,{left,top,w,h,z},'obec',now);
         PPObloha.sky(g,{left,top,w,h,z},'obec',now,hero,hero.dir,null,[]);
+        env?.air(lights);
         for(const p of m.fleeing){
             g.save();
             if(!p.path.length)g.globalAlpha=1-p.progress;

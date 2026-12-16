@@ -1490,6 +1490,9 @@ window.PPLes = (() => {
             PPSkody.dents(g,damage,pos);
             PPObloha.ground(g,G,zone,now,viewE);
             window.PPPodlozi?.light(g,G,zone,state.time?.hours??12,rain);
+            const underground=['dul','laborator'].includes(zone);
+            const env=window.PPLitava?.ground(g,G,now,zone,hero,lamps,
+                {wet:rain&&!underground,dark:underground||PPKraj.night()?1:0,dir:v?.facing,lamp:viewE?.lamp});
             for(const item of props){
                 if(outside.has(item))continue;
                 let prop=item;
@@ -1699,6 +1702,7 @@ window.PPLes = (() => {
                     PPDetail.sun(g,G,zone,now,lamps);
                     fx?.air(g,G,zone,now);
                     PPObloha.sky(g,G,zone,now,hero,v?.facing,viewE,lamps);
+                    env?.air(lamps);
                 }catch(err){
                     s.fxFailed=true;
                     console.warn('Efekty počasí se nepodařilo zobrazit',err);

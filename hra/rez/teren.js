@@ -73,6 +73,7 @@ window.PPTeren=(()=>{
     }
     function car(g,p,img,scale=1){
         const m=vehicle(p);
+        if(m&&window.PPLitavaModely?.car(g,p,m,scale))return true;
         if(!img||!m)return false;
         const px=img.naturalWidth/3,j=p.gone?2:p.chipped?1:0;
         const w=m.span*metre*scale;

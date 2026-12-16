@@ -357,6 +357,7 @@ window.PPProchazka=options=>{
         g.drawImage(mask,-w*.5,w*.094-h,w,h);
         g.restore();
     }
+    const quietTime=()=>reduce.matches?0:performance.now()*.001;
     function build(o,f,im,scaff){
         const w=o.w,base=.166*w,h=im?im.height*w/im.width:w*.86;
         const sprite=(n,alpha)=>{
@@ -377,7 +378,9 @@ window.PPProchazka=options=>{
                 const y=base-(f-.43)/.57*(h+w*.27);
                 g.beginPath();g.moveTo(-w*.54,y);g.lineTo(0,y+w*.21);g.lineTo(w*.54,y);g.lineTo(w*.54,base+1);g.lineTo(-w*.54,base+1);g.closePath();g.clip();
             }
-            g.drawImage(im,-w*.5,base-h,w,h);g.restore();
+            if(f<1||host.eco||!window.PPLitavaModely?.shop(g,o.id,0,0,w,night?1:weather===1?-.9:0,host.english,weather===1,quietTime()))
+                g.drawImage(im,-w*.5,base-h,w,h);
+            g.restore();
         }
         if(f<1&&f>.164)sprite(f<.54?4:5,Math.min(1,(f-.164)*10,(1-f)*10));
         return h;
@@ -484,6 +487,11 @@ window.PPProchazka=options=>{
         g.drawImage(floor,-W-400,-H-450,(W+400)*2,(H+450)*2);
         if(!host.eco)window.PPPodlozi?.light(g,{left:l,top:b,w:widthPx,h:heightPx,z},'osada',night?22:16,!!weather);
         const list=[],sites=Array.from(plots.values());
+        const lighting=lamps.map(a=>[a.x-27,a.y,110,false,96,true]);
+        for(const o of sites)if(!wip.has(o.id)&&['firepit','kitchen','tavern','forge','workshop','market'].includes(o.id))
+            lighting.push([o.x,o.y,o.w*.67,o.id==='firepit',o.w*.29]);
+        const env=window.PPLitava?.ground(g,{left:l,top:b,w:widthPx,h:heightPx,z},now,'osada',hero,lighting,
+            {dark:night?1:0,wet:weather===1,eco:host.eco,dir:hero.dir});
         const team=workList();
         const first=team.length?host.residents?.findIndex((p,i)=>i<crowd.length&&p.builder&&!p.break):-1;
         for(const a of crowd){
@@ -555,6 +563,7 @@ window.PPProchazka=options=>{
             }
             g.restore();
         }
+        env?.air(lighting);
         g.setTransform(ratio,0,0,ratio,0,0);
         const grade=g.createLinearGradient(0,0,widthPx,heightPx);
         grade.addColorStop(0,night?'#1328423a':'#ffc07323');grade.addColorStop(.51,'#25180705');grade.addColorStop(1,'#0a1e2a35');

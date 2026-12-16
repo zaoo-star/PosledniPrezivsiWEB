@@ -62,7 +62,7 @@ window.PPMesto=(()=>{
         if(!w||!h)return;
         dpr??=m.dpr??clamp(window.devicePixelRatio,1,2);
         if(!first&&m.w===w&&m.h===h&&m.dpr===dpr)return;
-        if(first)m.z=clamp(Math.min(w/555,h/730),.65,1.05)/unit;
+        if(first)m.z=clamp(Math.min(w/535,h/(w>780?492:720)),.65,1.12)/unit;
         m.w=w;m.h=h;m.dpr=dpr;
         c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
     }

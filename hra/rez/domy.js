@@ -126,6 +126,15 @@ window.PPDomy=(()=>{
             if(!m.fallen){
                 // Zeslabit jen okolí zakryté postavy, zbytek fasády ponechat.
                 const paint=fade=>{
+                    // Uzavřený plášť se nasvítí jako celek. Při vstupu přejdeme na samostatné stěny.
+                    if(!m.gaps&&roof>.001){
+                        g.save();
+                        g.globalAlpha*=roof*fade;
+                        g.translate(0,-(1-roof)*13);
+                        const ready=window.PPLitavaModely?.front(g,h);
+                        g.restore();
+                        if(ready)return;
+                    }
                     for(const i of [0,1]){
                         const a=m.walls[i].level===2?1:m.gaps?(inside?.14:.74):roof;
                         tile(g,atlas,1+i+4*m.walls[i].level,a*fade);

@@ -255,9 +255,11 @@ window.PPSkody=(()=>{
         const atlas=PPLes.art.load('les-ohen'),small=eco();
         for(let j=list.length-1;j>=0;j--){
             const e=list[j],age=now-e.t,blast=e.kind==='blast';
-            if(age>(blast?1490:860)){list.splice(j,1);continue;}
+            if(age>(blast?2600:e.kind==='debris'?1930:860)){list.splice(j,1);continue;}
             const b=G.center(e.pos.x,e.pos.y),size=b.cw/59;
             const y=b.y-size*(blast?6:e.kind==='dust'?0:18);
+            if(!small)window.PPLitava?.impact(g,e,age,b.x,y,size);
+            if(age>(blast?1490:860))continue;
             if(age<0){
                 if(!e.from||age< -144||reduced.matches)continue;
                 const a=G.center(e.from.x,e.from.y),x1=a.x,y1=a.y-a.cw*.73,k=1+age/144;
