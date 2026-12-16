@@ -4,6 +4,13 @@
     'use strict';
     if (!dict) return;
     dict.extra = {
+      "Zjisti, co se děje na třech různých místech.": "Find out what is happening in three different places.",
+      "Potřebuji informace o okolí. Prozkoumej čtyři různá místa.": "I need information about the area. Visit four different places.",
+      "Jakmile dorazíš na místo uvedené v deníku, přeživší se ti ozve. Pak se vrať pro odměnu.": "The survivor will call out when you reach the place in your journal. Then return for your reward.",
+      "Po přijetí úkolu navštiv 5 různých míst. Počítají se i známá místa, každé jen jednou.": "Visit 5 different places after accepting this quest. Familiar places count too, once each.",
+      "Po přijetí úkolu navštiv 3 různá místa. Počítají se i známá místa, každé jen jednou.": "Visit 3 different places after accepting this quest. Familiar places count too, once each.",
+      "Po přijetí úkolu navštiv 4 různá místa. Počítají se i známá místa, každé jen jednou.": "Visit 4 different places after accepting this quest. Familiar places count too, once each.",
+      "Po přijetí úkolu navštiv 2 různá místa. Počítají se i známá místa, každé jen jednou.": "Visit 2 different places after accepting this quest. Familiar places count too, once each.",
       "Komponenty Projektu Genesis": "Project Genesis components",
       "Zabij 3 vlky": "Kill 3 wolves",
       "Zabij Deathclawa": "Kill a Deathclaw",

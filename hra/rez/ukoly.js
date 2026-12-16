@@ -33,14 +33,29 @@ window.PPUkoly = (() => {
         }
         return !left;
     }
-    function deliver(amount) {
-        if (total(state.resources)<amount) return false;
+    function snapshot() {
+        return Object.fromEntries(supplies.map(key=>[key,state.resources?.[key] || 0]));
+    }
+    function cargo(amount) {
+        const parts = [];
         for (const key of supplies) {
-            const take = Math.min(amount,state.resources[key] || 0);
-            if (take) state.resources[key] -= take;
-            amount -= take;
+            const count = Math.min(amount,state.resources?.[key] || 0);
+            if (count>0) {
+                parts.push({key,count});
+                amount -= count;
+            }
             if (!amount) break;
         }
+        return amount===0 ? parts : [];
+    }
+    function cargoNote(amount) {
+        const lines = cargo(amount).map(p=>tr(getResourceName(p.key))+' × '+p.count);
+        return lines.length ? (en()?'You hand over':'Odevzdáš')+' · '+lines.join(', ') : '';
+    }
+    function deliver(amount) {
+        const parts = cargo(amount);
+        if (!parts.length) return false;
+        for (const {key,count} of parts) state.resources[key] -= count;
         return true;
     }
 
@@ -94,8 +109,79 @@ window.PPUkoly = (() => {
         }
         return seen.size;
     }
+    // Staré pozice mohou mít jen počet zastávek bez jejich názvů.
+    function route(active,req) {
+        const key = req.escort ? 'escortLocations' : req.explore ? 'explored' : 'travels';
+        const required = req.explore || req.travels;
+        const progress = active.progress || {};
+        const ids = Array.isArray(progress.exploredLocs) ? [...new Set(progress.exploredLocs)] : [];
+        const current = Math.min(required,Math.max(ids.length, Number(progress[key]) || 0));
+        return {key,ids,current,required,label:en()?'Distinct places':'Různá místa'};
+    }
+    function recordStop(active,quest,id) {
+        const {key,ids,current,required,label} = route(active,quest.requirement);
+        if (current>=required || ids.includes(id)) return;
+        active.progress.exploredLocs = [...ids,id];
+        active.progress[key] = current+1;
+        notifyInfo('📍 '+tr(quest.name),label+' · '+(current+1)+'/'+required);
+    }
+    function stopList(active,req) {
+        if (!req.explore && !req.travels) return '';
+        const names = route(active,req).ids.filter(id=>WORLD_LOCATIONS.some(l=>l.id===id))
+            .map(id=>tr(PPVztahy.place(id)));
+        return names.length ? '<div style="font-size:.82rem;color:#c5d5ad">'+
+            (en()?'Visited':'Navštíveno')+' · '+names.join(', ')+'</div>' : '';
+    }
+    function ensureTarget(giver,active,fresh=false) {
+        const quest = NPC_QUESTS[active?.id];
+        if (!quest) return;
+        const pick = list=>fresh ? list[Math.floor(Math.random()*list.length)] : list[0];
+        if (quest.requirement.deliver) {
+            const targets=quest.deliverTargets.filter(id=>id!==giver && PPVztahy.find(id));
+            if (!targets.includes(active.deliverTarget)) active.deliverTarget=pick(targets);
+        }
+        if (!quest.requirement.find_npc || active.progress?.npcFound) return;
+        const p = active.progress ||= {};
+        const ids = ['ruined_village','abandoned_house','old_farm','motel','safehouse','old_church',
+            'ruins_north','ruins_south','cemetery','old_bunker','hospital','warehouse'];
+        const loc = WORLD_LOCATIONS.find(l=>l.id===p.targetLocation) ||
+            pick(WORLD_LOCATIONS.filter(l=>(ids.includes(l.id) || l.type==='explore') && l.id!==state.world.currentLocation));
+        if (loc) {
+            p.targetLocation=loc.id;
+            p.targetLocationName=loc.name;
+        }
+    }
+    // Starší kapitoly ukládaly jen text a stav cíle. Novější mají i jeho ID.
+    function restoreObjectives(saved,def) {
+        if (!def || saved.completed || saved.failed) return;
+        const old = Array.isArray(saved.objectives) ? saved.objectives : [];
+        saved.objectives = def.objectives.map((goal,i)=>{
+            const prev = (goal.id && old.find(o=>o?.id===goal.id)) ||
+                (!old[i]?.id || !goal.id ? old[i] : null);
+            return {...prev,...goal,completed:!!prev?.completed};
+        });
+    }
+    function restoreGoals() {
+        for (const t of state.timedQuests || []) {
+            if (t) restoreObjectives(t,TIMED_QUESTS.find(q=>q.id===t.id));
+        }
+        for (const c of state.companions || []) {
+            if (c?.activeQuest) restoreObjectives(c.activeQuest,
+                COMPANION_QUESTS[c.id]?.chapters.find(q=>q.id===c.activeQuest.id));
+        }
+    }
+    function gainTrust(id,amount,credit=true) {
+        PPVztahy.write(id);
+        const r = PPVztahy.rel(id), before = Number(r.trust) || 0;
+        // Dřívější verze dovolovaly důvěru nad 100. Odměna ji nesmí snížit.
+        const gain = Math.max(0,Math.min(amount,100-before));
+        r.trust = before+gain;
+        if (credit) r.quests=(r.quests || 0)+1;
+        return gain;
+    }
     function destination(npc,active,quest,ready) {
         if (ready && active.deliverTarget) return findNPCLocation(active.deliverTarget);
+        if (!ready && (quest.requirement.travels || quest.requirement.explore || quest.requirement.deliver)) return null;
         if (!ready && active.id==='get_reading') return 'bucovice';
         if (!ready && quest.requirement.visit) return quest.requirement.visit;
         if (!ready && active.progress?.targetLocation) return active.progress.targetLocation;
@@ -113,8 +199,59 @@ window.PPUkoly = (() => {
         return (state.timedQuests || []).filter(t=>t && !t.failed && !t.completed && now<t.endTime)
             .sort((a,b)=>a.endTime-b.endTime);
     }
+    function treasure() {
+        const t=state.treasureLocation;
+        if (!t || !WORLD_LOCATIONS.some(l=>l.id===t.locationId)) return null;
+        const minutes=Math.ceil((t.expiresAt-Date.now())/60000);
+        if (!(minutes>0)) return null;
+        return {type:'treasure',icon:'💎',name:en()?'Hidden cache':'Skrytý poklad',
+            location:t.locationId,timer:minutes+' min',urgent:minutes<=5,color:'#efc268'};
+    }
+    function claimTreasure(arrivedAt) {
+        const t=state.treasureLocation;
+        if (!t || !here(t.locationId)) return;
+        state.treasureLocation=null;
+        if (!(arrivedAt<t.expiresAt)) {
+            notifyWarning(en()?'Too late':'Příliš pozdě',en()?'The cache is empty.':'Skrýš je prázdná.');
+            return;
+        }
+        // Stejná odměna za mapu i souřadnice z vysílače. Zásoby se započtou do sběru.
+        const money=200+Math.floor(Math.random()*300);
+        const pool=['metal','electronics','chemicals','gunpowder'];
+        const key=pool[Math.floor(Math.random()*pool.length)];
+        const count=3+Math.floor(Math.random()*5);
+        addResource(key,count,true);
+        state.stats.treasuresFound=(state.stats.treasuresFound || 0)+1;
+        const payment=grantQuestReward({money});
+        const reward=payment+' · '+tr(getResourceName(key))+' × '+count;
+        const title=en()?'Treasure found':'Poklad nalezen';
+        const loc=tr(PPVztahy.place(t.locationId));
+        addLog(title+' · '+loc+' · '+reward,'💎');
+        showModal('💎 '+title,`<div class="pr-diary"><strong>${loc}</strong><p>${reward}</p>
+            <button type="button" class="btn" onclick="closeModal()">OK</button></div>`);
+    }
+    // Pouze balíček z nemocnice se předává automaticky. Vlastní antibiotika
+    // se vždy předávají ručně a vyžadují běžící úkol.
+    function onTimeReturn(t) {
+        const w = state.world;
+        return t?.id==='deliver_medicine' && t.parcel===true && !t.completed && !t.failed &&
+            w.travelTo==='shelter' && !w.travelPaused && w.travelDuration>0 && w.travelStart>=t.startTime &&
+            journeyEnd(w)<=Date.now() && journeyEnd(w)<t.endTime;
+    }
+    function arrivedHome() {
+        const w = state.world;
+        if (w.currentLocation!=='shelter' || w.traveling) return;
+        const t = state.timedQuests?.find(onTimeReturn);
+        if (t) t.deliveredAt = journeyEnd(w);
+    }
+    function active(t,now=Date.now()) {
+        if (!t || t.failed || t.completed) return false;
+        if (now<t.endTime) return true;
+        return t.id==='deliver_medicine' && t.parcel===true && here('shelter') &&
+            t.deliveredAt>=t.startTime && t.deliveredAt<t.endTime && t.deliveredAt<=now;
+    }
     function running(id) {
-        return state.timedQuests?.find(t=>t.id===id && !t.failed && !t.completed && Date.now()<t.endTime);
+        return state.timedQuests?.find(t=>t?.id===id && active(t));
     }
     const here = id => state.world.currentLocation===id && !state.world.traveling;
     const medicine = t => t.parcel || state.inv.some(i=>i.id==='antibiotics' || _questItemNameMatch(i,'antibiotics'));
@@ -234,6 +371,10 @@ window.PPUkoly = (() => {
             row(q.id,(en()?'Time left':'Zbývá')+' · '+Math.floor(left/60)+' h '+left%60+' min',q.name,
                 place(timedLocation(a,q))+'<br>'+tr(q.objectives[i]?.text),`showTimedQuestDetail('${q.id}')`);
         }
+        const cache=treasure();
+        if (cache) row(cache.type,(en()?'Time left':'Zbývá')+' · '+cache.timer,cache.name,
+            place(cache.location)+'<br>'+(en()?'Arrive in time to collect coins and supplies automatically.':
+                'Doraz včas a automaticky získáš peníze a suroviny.'));
         for (const q of DETECTIVE_QUESTS) {
             const dq=state.detectiveQuests?.[q.id];
             if (!dq || dq.solved) continue;
@@ -272,5 +413,8 @@ window.PPUkoly = (() => {
         if (o.type==='interact' && here(timedLocation(t,q))) return btn(tr(o.text),`completeInteractObjective('${o.id}')`);
         return '';
     }
-    return {journal,riddleCard,bonus,timedButton,timedByDeadline,combatMatches,companionTarget,destination,timedLocation,collected,stock,take,deliver,victory,visit,explored,running,medicine,pickup,handOver,fight,actions};
+    return {snapshot,cargoNote,route,recordStop,stopList,ensureTarget,restoreGoals,gainTrust,treasure,claimTreasure,
+        onTimeReturn,arrivedHome,active,
+        journal,riddleCard,bonus,timedButton,timedByDeadline,combatMatches,companionTarget,destination,
+        timedLocation,collected,stock,take,deliver,victory,visit,explored,running,medicine,pickup,handOver,fight,actions};
 })();
