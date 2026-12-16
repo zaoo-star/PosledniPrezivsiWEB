@@ -548,6 +548,84 @@ class Kontrola(unittest.TestCase):
     def test_growth_cs(self):
         self.check_growth('cs')
 
+    def test_denni_podminky(self):
+        j = self.start('cs')
+        gains = j("""()=>{
+            const s=state.settlement;
+            state.base=[];
+            Object.assign(s,{level:1,prosperity:71,buildings:[],settlers:[{type:'farmer',personality:'loner'}]});
+            function points(morale,food,water,defense){
+                Object.assign(s,{morale,defense});
+                Object.assign(s.resources,{food,water});
+                return settlementGrowth().gain;
+            }
+            const result=[points(80,0,0,49),points(81,0,0,49),points(80,1,1,49),
+                points(80,1,0,50),points(80,0,1,50),points(81,1,1,50)];
+            s.settlers=[];
+            return [...result,points(100,50,50,90),s.prosperity];
+        }""")
+        self.assertEqual(gains, [0,1,1,1,1,3,0,71])
+
+    def test_denni_prosperita(self):
+        j = self.start('cs')
+        # Uložená osada nad limitem, bez dalších staveb a bez náhodných událostí.
+        result = j("""()=>{
+            const s=state.settlement;
+            state.activeTab='base';state.base=['bed','firepit','garden','water','workshop','storage'];
+            state.money=1000;
+            Object.assign(s,{level:1,prosperity:71,morale:100,defense:60,firstVisit:false,
+                buildings:['farmland'],lastEventTime:Date.now(),_lastDailyProcessedDay:0,
+                settlers:Array.from({length:8},(_,i)=>({name:'Test'+i,type:'farmer',personality:'loner',hp:100,skillLevel:1}))});
+            Object.assign(s.resources,{food:65,water:25});
+            Object.assign(state.time,{days:1,gameStart:Date.now()-86500000});
+            s.lastUpdateDay=1;
+            renderGame();showProsperityInfo();
+            const before=s.prosperity;
+            updateSettlementDaily();updateSettlementDaily();
+            const persisted=saved().settlement;
+            const fresh=document.querySelector('.pp-daily .pp-earned')?.innerText;closeModal();
+            return [before,s.prosperity,s.lastDailyProsperity,persisted.prosperity,persisted._lastDailyProcessedDay,fresh];
+        }""")
+        self.assertEqual(result,[71,74,3,74,1,'Poslední denní přírůstek · +3'])
+        self.p.wait_for_function("document.querySelector('.pp-growth strong')?.innerText==='74/100'")
+        self.assertIn('+3/den',self.p.locator('.pp-growth').inner_text())
+        self.p.locator('.pp-growth').tap()
+        detail = self.modal()
+        self.assertIn('Poslední denní přírůstek · +3', detail)
+        self.assertIn('Nyní 60', detail)
+        self.reload_saved()
+        self.assertEqual(j("""()=>{
+            state.time.days=1;updateSettlementDaily();
+            const s=state.settlement;
+            const prev=s.prosperity;
+            s.prosperity=99;s.lastEventTime=Date.now();
+            state.time.days=2;updateSettlementDaily();updateSettlementDaily();
+            return [prev,s.level,s.prosperity,s.lastDailyProsperity,s.settlers.length,getSettlerCap()];
+        }"""),[74,2,0,1,8,6])
+
+    def test_spotreba_a_strop(self):
+        j = self.start('en')
+        self.assertEqual(j("""()=>{
+            state.base=[];state.baseItems=[];state.inv=[];
+            const s=state.settlement;
+            Object.assign(s,{level:6,prosperity:97,morale:100,defense:50,firstVisit:false,
+                buildings:[],lastEventTime:Date.now(),_lastDailyProcessedDay:0,
+                settlers:Array.from({length:3},(_,i)=>({name:'Test'+i,type:'farmer',personality:'loner',hp:100,skillLevel:1}))});
+            Object.assign(s.resources,{food:20,water:1});
+            state.time.days=1;updateSettlementDaily();
+            const day1=[s.resources.water,s.morale,s.prosperity,s.lastDailyProsperity];
+            s.resources.water=50;
+            state.time.days=2;updateSettlementDaily();
+            const day2=[s.level,s.prosperity,s.lastDailyProsperity];
+            state.time.days=3;updateSettlementDaily();
+            showProsperityInfo();
+            return [...day1,...day2,s.level,s.prosperity,s.lastDailyProsperity];
+        }"""),[0,90,99,2,6,100,1,6,100,0])
+        self.assertIn('Last daily gain · +0', self.modal())
+        self.assertIn('Defense of at least 50', self.modal())
+        self.assertNotIn('Morálka', self.modal())
+
+
     def test_travel_resume(self):
         j=self.start()
         self.assertEqual(j("""()=>{

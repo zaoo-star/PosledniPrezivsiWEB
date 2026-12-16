@@ -15,7 +15,11 @@ class Obrana(unittest.TestCase):
         self.js("""()=>{
             state.mainQuest.currentQuest='find_stranger';
             state.activeTab='base';state.world.currentLocation='shelter';state.map.inBase=true;
-            state.firstTravelDone=true;state.money=2000;state.base=['wall','tower'];state.time.days=45;
+            state.firstTravelDone=true;state.money=2000;state.base=['wall','tower'];
+            // Pevné hodiny mají jiný čas než start stránky. Den je už zpracovaný a
+            // mezi přípravou a nájezdem nesmí v čase 0 přibýt produkce ani odměny.
+            Object.assign(state.time,{days:45,gameStart:Date.now()-45*86400000,last:Date.now(),totalElapsed:5});
+            Object.assign(state.settlement,{lastUpdateDay:45,_lastDailyProcessedDay:45});
             state.char.totalXP=91000;recalculateLevelFromTotalXP();
             Object.assign(state.settlement,{level:3,prosperity:60,defense:0,buildings:[],morale:70,
                 resources:{food:100,water:100},raidStreak:0,raidsDefended:0,
