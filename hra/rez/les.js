@@ -1349,6 +1349,68 @@ window.PPLes = (() => {
                 g.restore();
             }
         }
+        function groundView(g,s,G,light,rain){
+            const {left,top,w,h,z}=G;
+            // Odražené okraje podkladu na sebe navazují bez roztažení původní dlažby.
+            if(light){
+                const x0=Math.floor((left+300)/1520),y0=Math.floor((top+340)/1340);
+                for(let yi=y0;yi<=Math.floor((top+h/z+340)/1340);yi++){
+                    for(let xi=x0;xi<=Math.floor((left+w/z+300)/1520);xi++){
+                        g.save();
+                        g.translate(-300+(xi+(xi&1))*1520,-340+(yi+(yi&1))*1340);
+                        g.scale(xi&1?-1:1,yi&1?-1:1);
+                        g.drawImage(light,0,0,1520.6,1340.6);g.restore();
+                    }
+                }
+            }else{g.fillStyle='#615634';g.fillRect(left,top,w/z,h/z);}
+            if(area){
+                // Stín za plotem odlišuje konec oblasti i při oddálení.
+                g.fillStyle='#100f0ce0';
+                g.fillRect(-500,-600,3520,586);g.fillRect(-500,1710,3520,620);
+                g.fillRect(-500,-14,526,1724);g.fillRect(2458,-14,630,1724);
+            }
+            const sx=Math.max(0,Math.floor(left+79)),sy=Math.max(0,Math.floor(top+79));
+            const sw=Math.min(s.roads.width-sx,Math.ceil(left+w/z+81)-sx);
+            const sh0=Math.min(s.roads.height-sy,Math.ceil(top+h/z+81)-sy);
+            if(sw>0&&sh0>0)g.drawImage(s.roads,sx,sy,sw,sh0,sx-80,sy-80,sw,sh0);
+            PPDetail.ground(g,G,zone,rain);
+            if(!area)for(const line of tracks){
+                g.save();g.lineCap='round';g.lineJoin='round';
+                g.beginPath();for(const p of line)g.lineTo(p.x,p.y);
+                g.lineWidth=44;g.strokeStyle='#40341e0c';g.stroke();
+                g.lineWidth=31;g.strokeStyle='#d3b47e07';g.stroke();
+                g.lineWidth=21;g.strokeStyle='#3226100b';g.stroke();g.restore();
+            }
+        }
+        // Na snímku se hýbe jen kamera. Dlažba, štěrk a cesty drží společnou
+        // dlaždici s přesahem. Stopy, jámy, domy, viditelnost a lidé jsou vždy živí.
+        function backdrop(g,s,G,light,rain){
+            const {left,top,w,h,z}=G,t=g.getTransform();
+            const r=t.a,b=t.d,eco=fieldArt.eco();
+            const pad=64,W=Math.ceil(w/z*r)+2*pad,H=Math.ceil(h/z*b)+2*pad;
+            // Při změně přiblížení nepřekreslovat mezivrstvu pro každý stupeň.
+            const zoom=s.previousZoom;
+            s.previousZoom=z;
+            if(eco||!light||W*H>2100000||t.b||t.c||r<=0||b<=0||Math.abs(zoom-z)>.002){
+                if(eco||W*H>2100000)s.backdrop=null;
+                groundView(g,s,G,light,rain);
+                return;
+            }
+            let tile=s.backdrop;
+            if(!tile||tile.rain!==rain||tile.light!==light||tile.fine!==(z>=.64)||
+                Math.abs(tile.r/r-1)>.006||Math.abs(tile.b/b-1)>.006||
+                left<tile.x||top<tile.y||left+w/z>tile.x+tile.w||top+h/z>tile.y+tile.h){
+                const image=tile?.image||document.createElement('canvas');
+                if(image.width!==W)image.width=W;
+                if(image.height!==H)image.height=H;
+                const c=image.getContext('2d',{alpha:false});
+                const x=left-pad/r,y=top-pad/b;
+                c.setTransform(r,0,0,b,-x*r,-y*b);
+                groundView(c,s,{left:x,top:y,w:W*z/r,h:H*z/b,z},light,rain);
+                tile=s.backdrop={image,x,y,r,b,light,rain,fine:z>=.64,w:W/r,h:H/b};
+            }
+            g.drawImage(tile.image,tile.x,tile.y,tile.w,tile.h);
+        }
         function scene(g,w,h,now,E,cs){
             const s=session(cs?cs.les:E.les),v=E?.ve2;
             const walk=s.walk,linear=walk?clamp((now-walk.t)/walk.duration,0,1):1;
@@ -1398,27 +1460,9 @@ window.PPLes = (() => {
                 for(const f of Object.values(damage.fires))PPTeren.weather(f,rain,clock);
                 s.rain=rain;
             }
-            const ruins=load('les-ruiny'),decay=load('les-trosky'),fire=load('les-ohen'),fx=window.PPPopel;
+            const fire=load('les-ohen'),fx=window.PPPopel;
             let flame=false;const lamps=[];
             g.save();g.scale(z,z);g.translate(-left,-top);
-            // Odražené okraje podkladu na sebe navazují bez roztažení původní dlažby.
-            if(light){
-                const x0=Math.floor((left+300)/1520),y0=Math.floor((top+340)/1340);
-                for(let yi=y0;yi<=Math.floor((top+h/z+340)/1340);yi++){
-                    for(let xi=x0;xi<=Math.floor((left+w/z+300)/1520);xi++){
-                        g.save();
-                        g.translate(-300+(xi+(xi&1))*1520,-340+(yi+(yi&1))*1340);
-                        g.scale(xi&1?-1:1,yi&1?-1:1);
-                        g.drawImage(light,0,0,1520.6,1340.6);g.restore();
-                    }
-                }
-            }else{g.fillStyle='#615634';g.fillRect(left,top,w/z,h/z);}
-            if(area){
-                // Stín za plotem odlišuje konec oblasti i při oddálení.
-                g.fillStyle='#100f0ce0';
-                g.fillRect(-500,-600,3520,586);g.fillRect(-500,1710,3520,620);
-                g.fillRect(-500,-14,526,1724);g.fillRect(2458,-14,630,1724);
-            }
             // Příčné cesty pomáhají přečíst rozložení delších tras.
             if(!s.roads){
                 s.roads=PPPopel.tracks(area?[]:tracks,zone,loc.id);
@@ -1430,30 +1474,21 @@ window.PPLes = (() => {
             }
             const material=window.PPPodlozi?.bake(s.roads,zone,loc.id);
             const foliage=window.PPKulisy?.verges(s.roads,zone,loc.id,all,pos,lane,inner,solid);
-            if(material||foliage)s.radar=null;
-            const sx=Math.max(0,Math.floor(left+79)),sy=Math.max(0,Math.floor(top+79));
-            const sw=Math.min(s.roads.width-sx,Math.ceil(left+w/z+81)-sx);
-            const sh0=Math.min(s.roads.height-sy,Math.ceil(top+h/z+81)-sy);
-            if(sw>0&&sh0>0)g.drawImage(s.roads,sx,sy,sw,sh0,sx-80,sy-80,sw,sh0);
-            PPDetail.ground(g,G,zone,rain);
-            if(!area)for(const line of tracks){
-                g.save();g.lineCap='round';g.lineJoin='round';
-                g.beginPath();for(const p of line)g.lineTo(p.x,p.y);
-                g.lineWidth=44;g.strokeStyle='#40341e0c';g.stroke();
-                g.lineWidth=31;g.strokeStyle='#d3b47e07';g.stroke();
-                g.lineWidth=21;g.strokeStyle='#3226100b';g.stroke();g.restore();
-            }
+            if(material||foliage){s.radar=null;s.backdrop=null;}
+            backdrop(g,s,G,light,rain);
             function art(i,x,y,scale=1){
                 if(window.PPKulisy?.prop(g,i,x,y,scale,zone))return;
                 if(i===6)return PPPatina.barrel(g,x,y,scale);
                 if(typeof i==='string'){
                     const size=i==='tower'?213:i==='firepit'?106:i==='well'?120:215;
                     const shape={workshop:10,market:15,medbay:11,storage:5,forge:5};
-                    if(ruins&&shape[i]!=null)ruin(g,ruins,shape[i],x,y,231);
+                    const ruins=shape[i]!=null&&load('les-ruiny');
+                    if(ruins)ruin(g,ruins,shape[i],x,y,231);
                     else image(g,load(i),x,y+21,size*scale);
                     return;
                 }
                 if(i>=32){
+                    const decay=load('les-trosky');
                     if(decay)g.drawImage(decay,(i-32)*440,0,440,520,x-110*scale,y-222*scale,220*scale,260*scale);
                     return;
                 }
@@ -1567,6 +1602,7 @@ window.PPLes = (() => {
                     g.save();g.translate(centre.x,centre.y);if(flip)g.scale(-1,1);
                     const pair=parts[0]===8?(zone==='snih'?[0,7]:index===3?[2,3]:[0,1]):
                         parts[0]===24?[2,index%2?14:3]:parts[0]===29?[6,5]:[4,5];
+                    const ruins=load('les-ruiny');
                     if(ruins)ruin(g,ruins,pair[i],0,0);
                     else art(parts[i],0,0);
                     g.restore();
@@ -1719,9 +1755,7 @@ window.PPLes = (() => {
                 shootFX(g,s,now,hero);
             }
             g.restore();
-            const sh=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.22,w/2,h/2,Math.hypot(w,h)*.58);
-            sh.addColorStop(0,'#1b160800');sh.addColorStop(1,'#0c100e99');
-            g.fillStyle=sh;g.fillRect(0,0,w,h);
+            PPDetail.vignette(g,0,0,w,h,'field');
             if(walk?.outside){
                 const fade=clamp((k-.55)/.43,0,1);
                 g.save();g.globalAlpha=fade*fade*(3-2*fade);
@@ -1941,7 +1975,7 @@ window.PPLes = (() => {
         const layers=[ground,'les-objekty','les-vozidla',...models];
         if(!window.PPTela?.supported)layers.push('les-poutnik');
         layers.push('les-svet');
-        load('les-trosky');load('les-ohen');load('les-vraky');load('les-plamen');load('les-ruiny');
+        load('les-ohen');load('les-vraky');
         window.PPSatna?.preload(load);
         // Nenechávej v telefonu dekódované podklady všech předešlých oblastí.
         for(const name of caches.keys()){

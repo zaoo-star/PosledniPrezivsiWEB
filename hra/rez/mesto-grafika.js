@@ -461,7 +461,7 @@ window.PPMestoArt=(()=>{
     function init(m){
         const {load}=PPLes.art;
         m.desaturated=new Map();
-        for(const a of ['les-tvare','les-ruiny','les-trosky','les-obcane','les-poutnik','les-objekty','les-ohen','university','barracks'])load(a);
+        for(const a of ['les-tvare','les-ruiny','les-trosky','les-obcane','les-objekty','les-ohen'])load(a);
         if(!fieldArt.eco()){
             window.PPPodlozi?.prepare();window.PPKulisy?.load('haj');
         }
@@ -538,7 +538,10 @@ window.PPMestoArt=(()=>{
         g.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
         g.fillStyle='#18160e';g.fillRect(left-1,top-1,w/z+2,h/z+2);
         window.PPPodlozi?.town(m);
-        g.drawImage(m.ground,-1760,-140);
+        const sx=Math.max(0,Math.floor(left+1759)),sy=Math.max(0,Math.floor(top+139));
+        const sw=Math.min(m.ground.width,Math.ceil(left+w/z+1761))-sx;
+        const sh=Math.min(m.ground.height,Math.ceil(top+h/z+141))-sy;
+        if(sw>0&&sh>0)g.drawImage(m.ground,sx,sy,sw,sh,sx-1760,sy-140,sw,sh);
         if(top+h/z>944&&top<1064)for(let k=0;k<80;k++){
             const x=(k*123+now*.026)%2410-1205;
             if(m.bridges.some(b=>!b.gone&&Math.abs(b.x-x)<100))continue;
@@ -735,9 +738,7 @@ window.PPMestoArt=(()=>{
         }
         for(const p of foreground)person(p);
         g.setTransform(dpr,0,0,dpr,0,0);
-        const border=g.createRadialGradient(w/2,h/2,Math.min(w,h)*.3,w/2,h/2,Math.hypot(w,h)*.52);
-        border.addColorStop(0,'#00000000');border.addColorStop(1,'#0e060985');
-        g.fillStyle=border;g.fillRect(0,0,w,h);
+        PPDetail.vignette(g,0,0,w,h,'city');
         const used=[];
         const priority=o=>o.p===m.target?-10000:o.p===caller?-1000:o.p.guest?-800:(o.person?0:80)+Math.hypot(o.p.x-hero.x,o.p.y-hero.y);
         labels.sort((a,b)=>priority(a)-priority(b));

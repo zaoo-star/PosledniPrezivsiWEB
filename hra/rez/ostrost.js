@@ -13,7 +13,10 @@ window.PPDetail=(()=>{
         if(!s||!s.auto||s.flat||s.start==null)return;
         const cost=performance.now()-s.start;
         s.start=null;
-        if(document.hidden||cost>2000){s.slow=0;return}
+        if(document.hidden||cost>2000){s.slow=s.over=0;return}
+        // Skutečná cena práce i na zařízení, které se nevejde do okna měření fps.
+        s.over=cost>46?s.over+1:Math.max(0,s.over-2);
+        if(s.over>=5){s.level=Math.min(2,s.level+1);s.over=s.fast=0;}
         s.slow=cost>100?s.slow+1:Math.max(0,s.slow-2);
         if(s.slow>=3)s.level=2;
         // Některé telefony nabízejí WebGL, ale nestíhají skládat 3D postavy.
@@ -25,7 +28,7 @@ window.PPDetail=(()=>{
     // než pokles, aby se mezi dvěma stupni zbytečně neměnila velikost plátna.
     function ratio(cv,now,walkCap=0,automatic){
         let s=sampling.get(cv);
-        if(!s){s={time:0,total:0,count:0,level:0,fast:0,slow:0};sampling.set(cv,s)}
+        if(!s){s={time:0,total:0,count:0,level:0,fast:0,slow:0,over:0};sampling.set(cv,s)}
         s.start=performance.now();
         const dt=now-s.time;
         s.time=now;
@@ -46,13 +49,35 @@ window.PPDetail=(()=>{
         }
         const auto=automatic??(typeof state==='object'&&state&&(state.settings?.batterySaver||'auto')==='auto');
         s.auto=auto;
-        if(!auto){s.flat=false;s.slow=0}
+        if(!auto){s.flat=false;s.slow=s.over=s.level=0}
         const scale=auto?[1,.86,.74][s.level]:1;
         const pixels=Math.max(1,cv.clientWidth*cv.clientHeight);
         const spare=document.body.classList.contains('pa-eco');
         const budget=spare?530000:limited?940000:1680000;
         const native=Math.min(devicePixelRatio||1,walkCap||Infinity,spare?1.35:limited?2:2.65,Math.sqrt(budget/pixels));
-        return Math.max(.85,Math.min(native,Math.max(spare?1:1.5,native*scale)));
+        return Math.max(.85,Math.min(native,Math.max(spare?1:Math.min(1.5,native*.88),native*scale)));
+    }
+    // Měkký okraj je vázaný na poměr stran displeje, ne na světovou polohu kamery.
+    const corners=new WeakMap();
+    function vignette(g,x,y,w,h,style){
+        let cache=corners.get(g.canvas);
+        if(!cache){cache={};corners.set(g.canvas,cache);}
+        let image=cache[style];
+        const factor=384/Math.max(w,h);
+        const W=Math.max(1,Math.round(w*factor)),H=Math.max(1,Math.round(h*factor));
+        if(!image||image.width!==W||image.height!==H){
+            image=cache[style]=document.createElement('canvas');
+            image.width=W;image.height=H;
+            const c=image.getContext('2d');
+            const city=style==='city',air=style==='air';
+            const a=c.createRadialGradient(W/2,H*(air?.47:.5),Math.min(W,H)*(city?.3:air?.15:.22),
+                W/2,H/2,Math.hypot(W,H)*(city?.52:air?.61:.58));
+            a.addColorStop(0,city?'#00000000':air?'#02122300':'#1b160800');
+            if(air)a.addColorStop(.67,'#02162916');
+            a.addColorStop(1,city?'#0e060985':air?'#030e18a1':'#0c100e99');
+            c.fillStyle=a;c.fillRect(0,0,W,H);
+        }
+        g.drawImage(image,x,y,w,h);
     }
     function stride(u,start,end){
         // Rozjezd jen na začátku a dobrzdění na konci. Mezi políčky zůstává rychlost stálá.
@@ -194,5 +219,5 @@ window.PPDetail=(()=>{
         }
         g.restore();
     }
-    return {sun,ratio,finishFrame,sprites,stride,distance,impact,health,ground,ring,select};
+    return {sun,vignette,ratio,finishFrame,sprites,stride,distance,impact,health,ground,ring,select};
 })();

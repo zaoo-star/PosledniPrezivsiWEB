@@ -24,43 +24,24 @@ window.PPLitava=(()=>{
         if(lw){g.strokeStyle=col;g.lineWidth=lw;g.stroke();}
         else{g.fillStyle=col;g.fill();}
     }
-    // Periodický výškový profil s jemným štěrkem. Louže zůstávají ve stejném místě při pohybu kamery.
-    let pool,clouds,grit;
-    function materials(){
-        const r=rand(11032),n=512,L=n*n;
-        const height=new Float32Array(L);
-        for(let m=4;m<=n;m*=2){
-            const src=Float32Array.from({length:m*m},()=>r()-.5),amp=Math.pow(4/m,.36);
-            for(let y=0;y<n;y++){
-                const v=y*m/n,a=floor(v)*m,b=(a+m)%(m*m),s=v-floor(v),t=s*s*(3-2*s);
-                for(let x=0;x<n;x++){
-                    const u=x*m/n,i=floor(u),j=(i+1)%m,f=u-i,k=f*f*(3-2*f);
-                    height[y*n+x]+=amp*((src[a+i]*(1-k)+src[a+j]*k)*(1-t)+(src[b+i]*(1-k)+src[b+j]*k)*t);
-                }
-            }
+    const base=document.currentScript.src.split('?')[0].replace(/[^/]+$/,'')+'litava/';
+    const surfaces=new Map();
+    function surface(name){
+        let image=surfaces.get(name);
+        if(!image){
+            image=new Image();surfaces.set(name,image);
+            image.decoding='async';
+            image.src=base+name+'.webp?v=vykon1';
+            image.decode().then(()=>{
+                if(window.combatState?.les)window._cv2Kick?.(90);
+                else if(window._explore3D?.running)window.ve2Kick?.(90);
+            }).catch(()=>{setTimeout(()=>surfaces.delete(name),30000);});
         }
-        const water=make(n),stone=make(n),im=water.createImageData(n,n),base=stone.createImageData(n,n);
-        for(let i=0;i<L;i++){
-            const t=height[i],s=r(),edge=clamp(.06-abs(t-.216))*11;
-            const a=clamp((t-.18)*8),lit=(height[(i+2*n)%L]-t)*44;
-            const v=90+height[(i*3)%L]*41+s*65+lit;
-            im.data[i*4]=v*.69;im.data[i*4+1]=v*.88;im.data[i*4+2]=v*1.14;
-            im.data[i*4+3]=min(155,a*(95+s*78)+edge*123);
-            const c=82+78*s+58*t;
-            base.data[i*4]=c*.84;base.data[i*4+1]=c*.97;base.data[i*4+2]=c*1.15;
-            base.data[i*4+3]=s<.04?182:75;
-        }
-        water.putImageData(im,0,0);stone.putImageData(base,0,0);
-        for(let i=0;i<122;i++){
-            let x=r()*n,y=r()*n,a=r()*turn;
-            stone.beginPath();stone.moveTo(x,y);
-            for(let j=0;j<4+r()*17;j++){
-                a+=r()*1.8-.9;x+=cos(a)*r()*6;y+=sin(a)*r()*6;
-                stone.lineTo(x,y);
-            }
-            stone.strokeStyle='#140e0b89';stone.lineWidth=.5+r()*.9;stone.stroke();
-        }
-        pool=water.canvas;grit=stone.canvas;
+        return image.complete&&image.naturalWidth?image:null;
+    }
+    let clouds;
+    function smoke(){
+        const r=rand(11032);
         clouds=['#d1bfa8','#524940','#24272a'].map(c=>{
             const g=make(152);
             for(let k=0;k<88;k++){
@@ -71,6 +52,7 @@ window.PPLitava=(()=>{
         });
     }
     function tile(g,G,img,w,h,alpha){
+        if(!img)return;
         const {left,top}=G;
         g.globalAlpha=alpha;
         for(let x=floor(left/w)*w;x<left+G.w/G.z;x+=w)
@@ -90,7 +72,7 @@ window.PPLitava=(()=>{
             s.trail.push({x:hero.x+s.side*4*unit*dy/speed,y:hero.y-s.side*2*unit*dx/speed,t,angle:Math.atan2(dy,dx)});
             s.x=hero.x;s.y=hero.y;
         }
-        s.trail=s.trail.filter(p=>t-p.t<1350).slice(-12);
+        while(s.trail.length&&(s.trail.length>12||t-s.trail[0].t>=1350))s.trail.shift();
         for(const p of s.trail){
             const k=clamp((t-p.t)/1350);
             g.save();g.translate(p.x,p.y);g.scale(unit,unit*.5);
@@ -106,10 +88,30 @@ window.PPLitava=(()=>{
                 }
             }else{
                 g.rotate(p.angle);oval(g,0,0,5.5,2.9,'#17191286');
+                if(!clouds)smoke();
                 g.globalAlpha*=.39;g.drawImage(clouds[0],-19-14*k,-12-24*k,23+13*k,19+19*k);
             }
             g.restore();
         }
+    }
+    // Úzké odlesky sdílejí 12 fází. Posun i rychlost animace se řídí herním časem.
+    const streaks=[];
+    function streak(g,x,y,r,t,alpha){
+        const index=(floor((t*3+x)*12/turn)%12+12)%12;
+        let image=streaks[index];
+        if(!image){
+            const ctx=make(48,120);
+            for(let i=1;i<=19;i++){
+                const k=i/20,b=150*(.11+sin(i*4.631)*.06);
+                ctx.fillStyle=i%2?'#ffc475':'#ffb356';
+                ctx.globalAlpha=(1-k)*(.51+.23*cos(i*67+turn*index/12));
+                ctx.fillRect(24-b*.5+sin(i)*8.4,1+k*112.5,b,1.8);
+            }
+            streaks[index]=image=ctx.canvas;
+        }
+        g.globalAlpha=alpha;
+        g.drawImage(image,x-r*.16,y,r*.32,r*.8);
+        g.globalAlpha=1;
     }
     function shaft(g,x,y,h,r,light){
         g.save();g.globalAlpha*=light;
@@ -125,31 +127,36 @@ window.PPLitava=(()=>{
     }
     function ground(g,G,now,zone,hero,lights,opt={}){
         if(opt.eco||eco())return;
-        if(!pool)materials();
         const quiet=reduced.matches,t=quiet?0:now/1000;
         const {left:x,top:y}=G,w=G.w/G.z,h=G.h/G.z;
         const dark=opt.dark||0,wet=!!opt.wet&&zone!=='snih';
         const paved=['obec','osada','tovarna','pristav','mesto','pevnost','laborator'].includes(zone);
         const hub=zone==='obec'||zone==='osada';
-        const visible=(u,v)=>u>x-194&&u<x+w+194&&v>y-140&&v<y+h+194;
+        const visible=(u,v,rx,ry)=>u+rx>x&&u-rx<x+w&&v+ry>y&&v-ry<y+h;
         g.save();
-        if(G.z>.64&&paved)tile(g,G,grit,682,392,.74);
-        if(wet)tile(g,G,pool,774,390,.92);
+        if(G.z>.64&&paved)tile(g,G,surface('sterk'),682,392,.74);
+        if(wet)tile(g,G,surface('louze'),774,390,.92);
         g.fillStyle=wet?'#2043692a':paved?'#26456f1d':'#2750770e';
         g.fillRect(x,y,w,h);
         if(!quiet)track(g,G,hero,now,wet,zone);
         if(wet&&!quiet){
-            g.lineWidth=.84;
+            // Kroužky podobné průhlednosti spojit do jediného tahu.
+            const passes=8,groups=Array.from({length:passes},()=>new Path2D());
             for(let i=0;i<min(55,w*h/8200);i++){
                 const u=x+((i*457)%w),v=y+((i*273)%h),k=(t*1.73+i*.748)%1;
-                g.globalAlpha=.52*(1-k);
-                oval(g,u,v,1+k*10,.5+k*4,'#c6eaff',.86);
+                const p=groups[floor(k*passes)];
+                p.moveTo(u+1+k*10,v);p.ellipse(u,v,1+k*10,.5+k*4,0,0,turn);
+            }
+            g.lineWidth=.86;g.strokeStyle='#c6eaff';
+            for(let i=0;i<passes;i++){
+                g.globalAlpha=.52*(1-(i+.5)/passes);
+                g.stroke(groups[i]);
             }
             g.globalAlpha=1;
         }
         g.globalCompositeOperation='screen';
         if(hub)for(const [u,v,r,hot] of lights){
-            if(!visible(u,v))continue;
+            if(!visible(u,v,r*1.43,r*.72))continue;
             glow(g,u,v,r*1.43,r*.72,'#ff9b37',hot?.38:.31*dark);
         }
         glow(g,hero.x,hero.y-8,157,92,'#96ccff',dark?.19:.075);
@@ -159,7 +166,9 @@ window.PPLitava=(()=>{
             // Neutrální ocelové stíny a teplé lokální odrazy, bez blikání elektrických lamp.
             g.globalCompositeOperation='screen';
             for(const [u,v,r,hot,height,isLamp] of list){
-                if(!visible(u,v)||!hot&&!dark&&!wet)continue;
+                if(!hot&&!dark&&!wet)continue;
+                const reach=hot?r*.88+24:wet?r*.24:0;
+                if(!visible(u,v,max(42,reach),max((height||0)+31,wet?r*1.08:0,reach)))continue;
                 const f=hot?.91+.08*sin(t*12+u):.28+.61*dark;
                 if(height&&!hot){
                     if(isLamp)shaft(g,u,v,height,r,f*.78);
@@ -169,15 +178,10 @@ window.PPLitava=(()=>{
                     }
                 }
                 if(hot)glow(g,u,v-21,r*.79,r*.88,'#ff7225',.25*f);
-                if(wet){
+                if(wet&&visible(u,v+r*.33,r*.24,r*.74)){
                     const a=hot?.78:.46*f;
                     glow(g,u,v+r*.33,r*.24,r*.74,'#ff9d39',a*.54);
-                    for(let i=1;i<=19;i++){
-                        const k=i/20,b=r*(.11+sin(i*4.631+u)*.06);
-                        g.fillStyle=i%2?'#ffc475':'#ffb356';g.globalAlpha=a*(1-k)*(.51+.23*cos(i*67+t*3));
-                        g.fillRect(u-b*.5+sin(i+u)*r*.056,v+1+k*r*.75,b,1.13);
-                    }
-                    g.globalAlpha=1;
+                    streak(g,u,v,r,t,a);
                 }
                 if(hot&&!quiet)for(let i=0;i<9;i++){
                     const k=(i*.382+t*.52)%1;
@@ -196,9 +200,7 @@ window.PPLitava=(()=>{
                 g.fillStyle=grad;g.fillRect(x,y,w,h);
             }
             g.globalCompositeOperation='source-over';
-            const v=g.createRadialGradient(x+w*.5,y+h*.47,.15*min(w,h),x+w*.5,y+h*.5,hypot(w,h)*.61);
-            v.addColorStop(0,'#02122300');v.addColorStop(.67,'#02162916');v.addColorStop(1,'#030e18a1');
-            g.fillStyle=v;g.fillRect(x,y,w,h);
+            PPDetail.vignette(g,x,y,w,h,'air');
             g.restore();
         }};
     }
@@ -219,7 +221,7 @@ window.PPLitava=(()=>{
         if(age<0||reduced.matches||eco())return;
         sound(g,e,age,x);
         const blast=e.kind==='blast',fall=e.kind==='debris',metal=[6,7,17,20,21,31].includes(e.i);
-        if(!pool)materials();
+        if(!clouds)smoke();
         const t=age*.001,life=blast?2.6:fall?1.93:.86,n=blast?19:fall?14:6;
         if(t>=life)return;
         const k=t/life,r=rand((e.pos.x*1347+e.pos.y*71)|0);

@@ -313,7 +313,8 @@ window.PPTela=(()=>{
         try{
             await getPack(id);
             if(!data.has(id))throw Error('Chybí model '+id);
-            const bytes=Uint8Array.from(atob(data.get(id)),c=>c.charCodeAt(0));
+            const packed=atob(data.get(id)),bytes=new Uint8Array(packed.length);
+            for(let i=0;i<packed.length;i++)bytes[i]=packed.charCodeAt(i);
             const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
             const buf=await new Response(stream).arrayBuffer();
             if(!init())return false;
@@ -551,8 +552,14 @@ window.PPTela=(()=>{
     }
     function draw(g,who,model,dir,step,h,now,kit,held){
         if(failed||!who||!model||!Number.isFinite(dir))return false;
-        const transform=g.getTransform(),margin=Math.abs(h*transform.a)*1.8;
-        if(transform.e< -margin||transform.e>g.canvas.width+margin||transform.f< -margin||transform.f>g.canvas.height+margin)return true;
+        const transform=g.getTransform();
+        const targetPx=2.06*h*Math.hypot(transform.a,transform.b)*(model.scale||1);
+        // Hranice čtverce kolem chodidel včetně šikmého stínu.
+        if(!detail&&!step.studio&&!transform.b&&!transform.c&&transform.d>0){
+            const edge=targetPx*.65;
+            if(transform.e< -edge||transform.e>g.canvas.width+edge||
+                transform.f< -targetPx*.36||transform.f>g.canvas.height+targetPx*.76)return true;
+        }
         try{
             if(!init())return false;
             const id=kit?.mesh||model.name,body=get(id);
@@ -573,8 +580,9 @@ window.PPTela=(()=>{
             const studio=!!step.studio,portrait=!!step.portrait&&studio&&!soft;
             // Při přiblížení snímáme přímo hlavu a ramena ve vysokém rozlišení.
             const extent=portrait?1.12:studio&&!soft?2.16:span,center=portrait?1.457:studio&&!soft?.915:cy;
-            const targetPx=2.06*h*Math.hypot(transform.a,transform.b)*(model.scale||1);
-            const px=detail||soft?size:studio?(portrait?1024:step.large?1064:752):eco()?192:targetPx<=158?176:targetPx<=245?256:targetPx<=346?352:512;
+            const low=eco();
+            const px=detail||soft?size:studio?(portrait?1024:step.large?1064:752):
+                targetPx<=86?112:targetPx<=116?144:targetPx<=158?176:low?192:targetPx<=245?256:targetPx<=346?352:512;
             if(s.ctx.canvas.width!==px){
                 s.ctx.canvas.width=s.ctx.canvas.height=px;s.last=null;
             }
@@ -589,8 +597,13 @@ window.PPTela=(()=>{
             const growth=model.growth&&!kit?get(model.growth):null;
             const skin=id+(kit?.signature||'')+(model.color||'')+(role?'*':'')+(growth?model.growth:'');
             const equipped=!!(kit?.prop&&kit.icon?.naturalWidth&&!portrait&&!soft);
-            const signature=skin+equipped+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.lean||0);
-            const interval=detail?15:s.animating?(eco()?46:15):studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):(move||s.until>s.stamp)?(eco()?46:15):(eco()?218:101);
+            const signature=skin+equipped+portrait+!!step.guard+!!step.aiming+!!step.defend+!!step.look+(step.activity==='work'?'work':step.lean||0);
+            // Animaci vzdálených postav vzorkujeme řidčeji, souřadnice se stále mění
+            // každý snímek. Útoky, zásahy, obraty a přechody mezi pózami mají přednost.
+            const background=!!step.background&&targetPx<200&&!step.look&&Math.abs(delta)<.02;
+            const interval=detail?15:s.animating?(low?46:15):studio?(step.walk!=null||step.large||Math.abs(delta)>.001?26:86):
+                s.until>s.stamp||move&&mode!=='walk'?(low?46:15):
+                move?(low?46:background?32:15):low?218:background?125+(s.seed%5)*8:101;
             if(s.last!==signature||dt<0||dt>=interval||s.mode!==mode||s.moving!==move||s.reduced!==reduced.matches||(detail||studio)&&Math.abs(delta)>.0001){
                 s.yaw=dt>600||reduced.matches||detail||studio?target:s.yaw+delta*(1-Math.exp(-Math.max(10,dt)/54));
                 const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),anim=pose(id,step,s,now,!!kit,body.frames);

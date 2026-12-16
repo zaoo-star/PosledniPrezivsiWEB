@@ -54,7 +54,7 @@ window.PPOsada = (() => {
         frame.addEventListener('cancel', e => {e.preventDefault(); close()});
         const view = document.createElement('iframe');
         view.title = button.textContent;
-        view.src = 'rez/osada.html?v=svet1';
+        view.src = 'rez/osada.html?v=vykon1';
         // Dokončuje pouze processBuildQueue ve hře. Do pohledu se posílá jen změna.
         let key='';
         const sync=force=>{

@@ -301,7 +301,7 @@ window.PPTvorove=(()=>{
         const d=f<1?PPLes.art.turn(e.move.was??dir,dir,f):dir;
         const walk=f<1?(e.move.stride||0)+f*(e.move.length||1):null;
         return draw(g,m,d,f<1?1+Math.floor(walk%1*12):activity==='alert'?13:idle(now,i),h,now,i,handItem(e,m),e,
-            {walk,activity});
+            {walk,activity,background:activity!=='alert'});
     }
     function combat(g,G,cs,u,a,p,now,h){
         const m=unit(u);
@@ -345,7 +345,7 @@ window.PPTvorove=(()=>{
         const seed=p.id.charCodeAt(0)*13+p.id.length;
         const frame=p.frame||(target?(Math.sin(now*.008)>0?18:0):idle(now,seed));
         return draw(g,{name,scale:townScale[p.id]||1,color:clothes[p.id]},p.dir,frame,PPTeren.other,now,seed,locals[p.id],p,
-            {walk:p.frame?p.stride:null,look:target,activity:target||p.chat>0?'chat':p.activity});
+            {background:true,walk:p.frame?p.stride:null,look:target,activity:target||p.chat>0?'chat':p.activity});
     }
     return {idle,unit,shadow,profile,townScale,outfit,gesture,combat,patrol,citizen,resident,portrait,known:u=>kinds.has(nameOf(u)),model:id=>kinds.get(id)};
 })();
