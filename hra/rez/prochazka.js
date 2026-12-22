@@ -448,7 +448,7 @@ window.PPProchazka=options=>{
         const walk=a.path.length?a.steps:null;
         const step=walk!==null?{walk}:a.job?{activity:'work',lean:.38+.163*Math.cos(now*.006)}:{look:!a.main&&a.wait>1};
         step.background=!a.main;
-        const fallback=()=>image('les-tvor-'+(a.main?(kit?.g==='z'?'zena':'tulak'):name)+'.webp?v=pustina6');
+        const fallback=()=>image('les-tvor-'+(a.main?(kit?.g==='z'?'zena':'tulak'):name)+'.webp?v=pohyb2');
         const ready=window.PPDetail?.sprites?.(canvas)&&fallback();
         if(ready||!window.PPTela?.draw(g,a,{name},a.dir,step,h,now,kit)){
             const sheet=ready||fallback();

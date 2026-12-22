@@ -171,7 +171,8 @@ window.PPSatna=(()=>{
         if(f>=14&&f<=17){
             g.translate(wx,wy);
             g.transform((d>4?-1:1)*(.18+.82*Math.abs(s)),c*.48,0,.91,0,0);
-            g.rotate(angle+(f===17?0:-.48));
+            // Nápřah, sek a dotažení drží krok s paží.
+            g.rotate(angle+(f===17?0:f===14?-1.15:f===15?.9:1.5));
             if(flip)g.scale(-1,1);
             g.drawImage(kit.icon,-px*size,-py*size,size,size);
         }else{

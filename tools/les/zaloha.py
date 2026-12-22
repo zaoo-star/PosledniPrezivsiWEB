@@ -6,6 +6,10 @@ import sys
 from playwright.sync_api import sync_playwright
 sys.dont_write_bytecode=True
 from kostry import assets, groups
+from obrazky import server
+
+# Lidé mají tělo hrdiny, po clovek.py stačí: python3 tools/les/zaloha.py --lide
+people='lapka stin vojak general hlidka kupec mechanik tulak zena postacka lecitel vedec hostinsky rosa technik'.split()
 
 
 def bake(names):
@@ -16,8 +20,11 @@ def bake(names):
         page=browser.new_page()
         page.route('**/tela.js*',lambda route:route.fulfill(content_type='application/javascript',body=renderer))
         page.route('**/postavy.js*',lambda route:route.fulfill(content_type='application/javascript',body=''))
-        page.goto((assets/'postavy.html').as_uri())
-        for name in names:
+        run,url=server()
+        page.goto(url+'/rez/postavy.html')
+        for i,name in enumerate(names):
+            # Paměť modelů je omezená, nová stránka zaručí celý oděv najednou.
+            if i and i%6==0:page.reload()
             data=page.evaluate("""async name=>{
                 const kit=PPTvorove.outfit(name);
                 const keys=kit?['role-'+kit.role,kit.mesh,'hlava'+kit.head,kit.head>1?kit.g==='z'?'hlava1':'hlava10':'hlava'+kit.head,'boty-'+kit.g,'ruce-'+kit.g]:[name];
@@ -42,16 +49,18 @@ def bake(names):
                     const x=(i>>2)%128,y=Math.floor(i/10240)%128;
                     if(x===0||x===127||y===0||y===127){edge=true;break;}
                 }
-                if(!edge)return c.toDataURL('image/webp',.885);
+                if(!edge)return h+'|'+c.toDataURL('image/webp',.885);
                 }
                 throw Error('Přesah '+name);
             }""",name)
+            size,data=data.split('|',1)
             buf=base64.b64decode(data.split(',')[1])
             assert buf[8:12]==b'WEBP' and len(buf)>40000
             (assets/f'les-tvor-{name}.webp').write_bytes(buf)
-            print(name,len(buf),flush=True)
+            print(name,len(buf),'výška',size,flush=True)
         browser.close()
+        run.shutdown()
 
 
 if __name__=='__main__':
-    bake(sys.argv[1:] or [n for names in groups.values() for n in names])
+    bake(people if '--lide' in sys.argv else sys.argv[1:] or [n for names in groups.values() for n in names])
