@@ -245,7 +245,7 @@
         if(kit){
             if(kit.role&&!kit.body)keys.push('role-'+kit.role);
             keys.push('hlava'+kit.head);
-            if(kit.head>1)keys.push(kit.g==='z'?'hlava1':'hlava0');
+            if(kit.head>1)keys.push(kit.g==='z'?'hlava1':'hlava10');
             if(kit.boot)keys.push('boty-'+kit.g);
             if(kit.glove)keys.push('ruce-'+kit.g);
         }

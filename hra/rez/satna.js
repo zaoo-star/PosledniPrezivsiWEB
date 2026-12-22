@@ -88,8 +88,10 @@ window.PPSatna=(()=>{
         const blade=/blade|sword|machete|knife|saber|zirael/.test(id);
         const flip=blade||/^(pistol|tesla_pistol|malorian)$/.test(id);
         const scale=hip?.248:bow?.72:/bat|hammer|axe|machete|crossbow|club/.test(id)?.54:.635;
-        const angle=bow?.76:blade?-.53:/^pistol$/.test(id)?.14:hip?.26:/pipe_rifle/.test(id)?.38:.5;
-        return {scale,hip,bow,flip,angle,px:bow?.48:blade?.17:hip?.29:.33,py:bow?.5:blade?.22:hip?.59:.66};
+        const angle=bow?.76:blade?-1.07:/^pistol$/.test(id)?.14:hip?.26:/pipe_rifle/.test(id)?.38:.5;
+        // Úchop v souřadnicích ikony. Čepele a pistole mají rukojeť vpravo.
+        const gun=flip&&!blade;
+        return {scale,hip,bow,flip,angle,px:bow?.48:gun?.75:blade?.77:hip?.29:.33,py:bow?.5:gun?.7:blade?.22:hip?.59:.66};
     }
     // Délky paže a předloktí odpovídají kostře z clovek.py. Loket leží na
     // kružnici možných poloh mezi ramenem a dlaní, přirozeně směřuje ven.
@@ -122,13 +124,13 @@ window.PPSatna=(()=>{
     }
     // Záda sledují kostru trupu, malé předměty opasek. Oblouk vede
     // po vnější straně paže i při otočce nebo přerušení animace.
-    function attach(kit,body,t,out,aim){
+    function attach(kit,body,t,out,aim,chop=0){
         const {scale,hip,flip,bow,angle,px,py}=kit.prop;
         const a=body.mat,b=hip?0:16*body.trunk,d=16*body.hand;
         const spine=body.trunk*16;
         const bag=kit.cut!=='kosile',arc=4*t*(1-t);
         const dx=hip?(kit.g==='z'?.164:.196):.018,dy=hip?-.082:bag?.329:.18,dz=hip?.014:.293;
-        const roll=(hip?-.91:.46)*(1-t)-angle*t+.22*arc;
+        const roll=(hip?-.91:.46)*(1-t)-angle*t+.22*arc-chop*t;
         const cr=Math.cos(roll),sr=Math.sin(roll),sign=flip?-1:1;
         const spin=hip?1.28:-.151;
         const hand=[],support=[];

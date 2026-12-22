@@ -1,4 +1,4 @@
-"""Model hráče z původních textur výbavy. Python 3, numpy, Pillow a scipy.
+"""Model hráče z původních textur výbavy. Python 3, numpy, Pillow, scipy a bpy (stínování záhybů).
 Souřadnice jsou v metrech, osa Z směřuje nahoru, postava stojí čelem k -Y.
 Spuštění ze složky projektu: python3 tools/les/clovek.py
 """
@@ -29,65 +29,145 @@ def look(a,b):
 
 # Změna postoje prochází přes kyčle a ramena. Stopy v klidovém postoji
 # jsou asymetrické. Při chůzi mají obě dolní končetiny stejnou délku kroku.
+def ease(a,b,x):
+    t=min(1.,max(0.,(x-a)/(b-a)));return t*t*(3-2*t)
+def foot_path(p):
+    """Jeden krok chodidla: došlap na patu, opora, odraz ze špičky, švih. Vrací y, výšku kotníku a sklon."""
+    S=.56
+    if p<S:
+        u=p/S
+        y=-.285+.66*u
+        pitch=-.27*(1-ease(0,.2,u))+.62*ease(.62,1,u)
+    else:
+        u=(p-S)/(1-S)
+        y=.375-.66*(u-.13*sin(2*pi*u))
+        pitch=.62*(1-ease(0,.45,u))-.27*ease(.55,1,u)
+    # Otáčení kolem špičky a kolem paty zvedá kotník.
+    z=.09+.155*sin(max(0,pitch))+.055*sin(max(0,-pitch))
+    if p>=S:z+=.052*sin(pi*u)
+    return y,z,pitch
+def leg(a,ankle,out):
+    d=a-ankle
+    k=sqrt(max(.00037,.428**2-np.sum(d**2)*.25))
+    v=unit(d);front=xyz(out,-1,0)
+    knee=(a+ankle)/2+unit(front-v*np.dot(v,front))*k
+    upper,lower=look(a,knee),look(knee,ankle)
+    upper[:,2]*=np.linalg.norm(a-knee)/.428
+    lower[:,2]*=np.linalg.norm(knee-ankle)/.428
+    return knee,upper,lower
+def arm(sh,hand,pole):
+    """Loket leží na kružnici mezi ramenem a dlaní, směr určuje pole."""
+    L1,L2=.321,.257
+    v=hand-sh;d=np.linalg.norm(v)
+    if d>.566:hand=sh+v*.566/d;v=hand-sh;d=.566
+    ax=v/d;al=(d*d+L1*L1-L2*L2)/(2*d)
+    side=unit(pole-ax*np.dot(ax,pole))
+    elbow=sh+ax*al+side*sqrt(max(0,L1*L1-al*al))
+    return elbow,hand,look(sh,elbow),look(elbow,hand)
+# trup: natočení, předklon, úklon | pánev: natočení, x, y, z | chodidla | dlaně vůči páteři | lokty
+POSES={
+ 13:dict(yaw=.30,lean=.17,side=-.03,hip=(.24,.0,-.02,.872),head=(.0,.0),feet=((.17,.19,.30),(-.15,-.19,-.10)),hands=((.17,-.33,.33),(-.10,-.37,.41))),
+ 20:dict(yaw=.27,lean=.20,side=-.03,hip=(.24,.0,-.025,.864),head=(.0,.02),feet=((.17,.19,.30),(-.15,-.19,-.10)),hands=((.17,-.335,.345),(-.10,-.375,.43))),
+ 14:dict(yaw=.74,lean=.00,side=-.10,hip=(.42,.035,.05,.868),head=(-.10,.02),feet=((.17,.19,.42),(-.15,-.21,-.08)),hands=((.335,.075,.80),(-.10,-.37,.44)),pole=((.8,.1,.1),(-.3,.1,-.9))),
+ 15:dict(yaw=-.34,lean=.36,side=.08,hip=(-.10,-.03,-.13,.842),head=(.10,-.06),feet=((.16,.21,.10),(-.15,-.25,-.12)),hands=((.05,-.49,.24),(-.27,-.02,.17)),pole=((.7,.1,-.7),(-.7,.5,-.4))),
+ 16:dict(yaw=-.62,lean=.46,side=.12,hip=(-.24,-.04,-.14,.822),head=(.22,-.12),feet=((.16,.21,.02),(-.15,-.25,-.12)),hands=((-.02,-.36,.05),(-.31,.06,.20)),pole=((.8,.1,-.5),(-.7,.6,-.3))),
+ 17:dict(yaw=.12,lean=.13,side=.0,hip=(-.05,.0,-.03,.880),head=(.0,.03),feet=((.16,.17,.32),(-.13,-.18,-.06)),hands=((.10,-.36,.42),(-.02,-.50,.44))),
+ 21:dict(yaw=.28,lean=-.17,side=.12,hip=(.10,.02,.075,.876),head=(.16,-.20),feet=((.18,.20,.28),(-.15,-.12,-.12)),hands=((.36,-.20,.16),(-.34,-.27,.22)),pole=((.9,.4,-.2),(-.9,.4,-.2))),
+ 22:dict(yaw=.10,lean=.58,side=.0,hip=(.05,.0,.05,.735),head=(.05,-.10),feet=((.17,.13,.25),(-.17,-.15,-.20)),hands=((.10,-.43,.16),(-.13,-.42,.20))),
+}
 def skeleton(f,female):
-    walking=1<=f<=12
-    t=2*pi*(f-1)/12 if walking else 0
-    armoured=f in (13,14,15,16,17,20,22)
-    guard=int(armoured)
-    hit=int(f==21); bend=int(f==22)
-    lift=int(f in [18,20])
-    lookaround=int(f==19)
-    lean= .108 if walking else .035
-    lunge=[-.13,.18,.43,.25][f-13] if 13<=f<=16 else .05
     ax=.094 if female else .103
-    h=.931+.008*lift-.076*guard-.13*bend-.027*hit
-    if walking:h=.925-.025*cos(t)**2
-    shift=.019*sin(t) if walking else .018
-    pelvis=xyz(shift,-.065*guard+.062*hit,h)
-    tilt=.032*sin(t) if walking else .014
-    turn=-.108*cos(t) if walking else -.083-.19*guard
-    hip=R(0,tilt,turn)
-    back=R(lean+.19*guard+.39*bend-.164*hit,.046*sin(t) if walking else -.027+hit*.09,
-        .119*cos(t) if walking else .037+(.11-lunge)*guard+.04*lookaround)
+    walking=1<=f<=12
+    feet=[];P=POSES.get(f)
+    if walking:
+        t=2*pi*(f-1)/12;c,s=cos(t),sin(t);c2=cos(2*t)
+        sway=1.35 if female else 1.
+        pelvis=xyz(-.021*s*sway,.012*sin(2*t),.897-.021*c2)
+        hip=R(.03,.046*s*sway,.12*c)
+        back=R(.105+.022*c2,-.032*s*sway,-.135*c)
+        headrot=R(.03-.012*c2,.012*s,-.02*c)
+        for sign in (-1,1):
+            q=t+(pi if sign<0 else 0)
+            y,z,pitch=foot_path(((q-pi)/(2*pi))%1)
+            feet.append((xyz(sign*(.074 if female else .086),y,z),R(pitch,0,.085*sign)))
+    elif P:
+        yaw,x,y,h=P['hip'];pelvis=xyz(x,y,h);hip=R(.05,P['side']*.4,yaw)
+        back=R(P['lean'],P['side'],P['yaw']);headrot=R(.04+P['head'][1],0,P['head'][0])
+        for sign in (-1,1):
+            fx,fy,fr=P['feet'][0 if sign>0 else 1];feet.append((xyz(fx,fy,.09),R(0,0,fr)))
+    else:
+        # Klid: váha na jedné noze, druhá povolená. 18 nádech, 19 rozhlížení.
+        breath=f==18;lookout=f==19
+        pelvis=xyz(-.026,.0,.938+.002*breath);hip=R(.02,.05,-.07)
+        back=R(.028-.022*breath,-.045,.05+.17*lookout);headrot=R(.02-.03*breath,.02,-.05+.62*lookout)
+        for sign in (-1,1):feet.append((xyz(.150 if sign>0 else -.098,-.075 if sign>0 else .035,.09),R(0,0,.30 if sign>0 else -.12)))
     spine=pelvis+hip@xyz(0,0,.048)
     head=spine+back@xyz(0,-.056,.689)
-    hr=R(.012+.048*guard-.106*hit+.037*lookaround,.036*sin(t) if walking else -.039,
-         .021*cos(t) if walking else -.092+.51*lookaround+.147*hit)
-    bones=[(pelvis,hip),(spine,back),(head,hr)]
-    for sign in (-1,1):
+    bones=[(pelvis,hip),(spine,back),(head,headrot)]
+    lift=.012 if f==18 else .006 if f==20 else 0
+    for k,sign in enumerate((-1,1)):
         a=pelvis+hip@xyz(sign*ax,0,0)
-        q=t+(pi if sign<0 else 0)
-        swing=max(0.,sin(q))
-        if walking:
-            ankle=xyz(sign*.088,.295*cos(q),.09+.119*swing**1.5+.019*max(0.,cos(q))**4)
-            foot=R(.35*swing*cos(q)+.15*cos(q),0,.085*sign)
+        ankle,foot=feet[k]
+        knee,upper,lower=leg(a,ankle,sign*(.07 if walking else .19))
+        sh=spine+back@xyz(sign*(.163 if female else .188),.004,.468+lift)
+        if P:
+            n=0 if sign>0 else 1
+            target=xyz(*P['hands'][n])*(np.array([.9,.97,1]) if female else 1)
+            pole=P['pole'][n] if 'pole' in P else (sign*.55,.25,-.8)
+            elbow,wrist,elbowRot,wristRot=arm(sh,spine+back@target,back@xyz(*pole))
+            fingerRot=wristRot@R(.06,0,sign*.07)
         else:
-            ankle=xyz(sign*(.146+.056*guard),sign*(.056+.092*guard),.09)
-            foot=R(0,0,.178*sign+.065*guard)
-        mid=(a+ankle)/2
-        k=sqrt(max(.00037,.428**2-np.sum((a-ankle)**2)*.25))
-        v=unit(a-ankle)
-        front=xyz(sign*.091,-1,0)
-        knee=mid+unit(front-v*np.dot(v,front))*k
-        upper,lower=look(a,knee),look(knee,ankle)
-        upper[:,2]*=np.linalg.norm(a-knee)/.428
-        lower[:,2]*=np.linalg.norm(knee-ankle)/.428
-        sh=spine+back@xyz(sign*(.163 if female else .188),.004,.468+.004*lift)
-        if armoured:
-            a0=.29+(.61 if f==17 else lunge if sign>0 else -.10)
-            elbowRot=back@R(-a0,-sign*.38,sign*.10)
-            wristRot=back@R(-1.32-.09*lift+.32*bend,-sign*.04,-sign*(.52 if f!=17 else .32))
-            if f==15 and sign>0:wristRot=back@R(-1.49,0,-.12)
-            fingerRot=wristRot@R(.05,0,sign*.07)
-        else:
-            swing=.44*cos(q) if walking else sign*.065
-            elbowRot=back@R(.09+swing+.11*hit,-sign*(.159 if female else .152),sign*.02)
-            wristRot=back@R(-.26+.54*swing-.17*hit,-sign*.045,sign*.009)
-            fingerRot=wristRot@R(.115,-sign*.02,-sign*.09)
-        elbow=sh+elbowRot@xyz(0,0,-.321)
-        wrist=elbow+wristRot@xyz(0,0,-.257)
+            if walking:
+                q=t+(pi if sign<0 else 0)
+                # Paže proti noze, předloktí se o chvilku zpozdí.
+                swing=.06-.40*cos(q);bend=.36+.22*cos(q-.5)
+                spread=.13
+            else:
+                swing=.03 if sign>0 else -.05;bend=.20 if sign>0 else .30;spread=.15+.02*(f==18)
+            elbowRot=R(0,0,.6*(-.135*cos(t)) if walking else .04)@R(swing,-sign*spread,sign*.05)
+            wristRot=elbowRot@R(-bend,sign*.07,sign*.10)
+            elbow=sh+elbowRot@xyz(0,0,-.321)
+            wrist=elbow+wristRot@xyz(0,0,-.257)
+            fingerRot=wristRot@R(-.05,0,-sign*.09)
         bones.extend([(a,upper),(knee,lower),(ankle,foot),(sh,elbowRot),(elbow,wristRot),(wrist,fingerRot)])
     return bones
+def wrap(b,tex,x,theta):
+    """Malba je jen zepředu. Boky berou vnitřní část látky, záda se skládají zrcadlově."""
+    if tex.__name__ not in ('trunk','uvLeg','uvCalf','upper','lower','pelvisUV'):return x
+    if tex.__name__ in ('trunk','pelvisUV'):
+        # Šev leží pod levou paží, záda jsou souměrná.
+        s=1 if theta>=0 else -1;q=abs(theta) if theta<=pi else 2*pi-theta
+    else:
+        q=(theta+pi)%(2*pi)-pi;s=math.copysign(1,q);q=abs(q)
+    if tex.__name__ in ('trunk','pelvisUV'):
+        # Vepředu přesný průmět, na boku se látka vrací zpět, na zádech vynechá zapínání.
+        lim=.80;q0=math.asin(lim)
+        return s*(sin(q) if q<=q0 else lim-(q-q0)*.50/(pi-q0))
+    lim=.80;q0=math.asin(lim)
+    if q<=q0:return s*sin(q)
+    u=(q-q0)/(pi-q0)*3*lim
+    return s*(lim-u if u<2*lim else u-3*lim)
+def blend(b,z):
+    """Druhá kost a její váha podle polohy ve článku."""
+    e=ease
+    if b==1:return 0,.62*(1-e(-.04,.16,z))
+    if b==0:return 1,.55*e(.03,.14,z)
+    k=(b-3)%6;
+    if b<3:return b,0
+    if k==0:
+        w=e(-.36,-.496,z)
+        return (b+1,w) if w>0 else (0,.62*e(-.13,.06,z))
+    if k==1:
+        w=e(-.068,.068,z)
+        return (b-1,w) if w>0 else (b+1,e(-.375,-.48,z))
+    if k==3:
+        w=e(-.257,-.385,z)
+        return (b+1,w) if w>0 else (1,.66*e(-.085,.055,z))
+    if k==4:
+        w=e(-.064,.064,z)
+        return (b-1,w) if w>0 else (b+1,e(-.215,-.30,z))
+    if k==5:return b-1,.5*e(-.045,.03,z)
+    return b,0
 class Mesh:
     def __init__(self,name,sheet,female=False,head=False):
         self.name=name;self.sheet=sheet;self.female=female;self.head=head
@@ -98,21 +178,23 @@ class Mesh:
     def loft(self,b,rows,mat,tex=None,n=18,offset=(0,0,0),rot=I,shape=None,power=1.,fold=0):
         # Řezy od spodního okraje k hornímu. Úhel 0 směřuje dopředu.
         start=len(self.v)
+        seam=int(tex is not None and tex.__name__ in ('trunk','pelvisUV'))
         for k,r in enumerate(rows):
             z,rx,ry=r[:3];x0,y0=(r[3:5] if len(r)>3 else (0,0))
-            for j in range(n):
-                theta=2*pi*j/n
+            for j in range(n+seam):
+                theta=2*pi*j/n-(1.75 if seam else 0)
                 x,y=sin(theta),-cos(theta)
                 a=math.copysign(abs(x)**power,x);c=math.copysign(abs(y)**power,y)
                 d=1+fold*(.4*sin(5*theta+z*46)+.33*cos(9*theta-3*k)+.21*cos(14*theta+2*k))
                 p=xyz(x0+rx*a*d,y0+ry*c*d,z)
                 if shape is not None:p=shape(p,a,c,k,theta)
-                uv=tex(p,a,c,k,theta) if tex is not None else None
+                uv=tex(p,wrap(b,tex,a,theta),c,k,theta) if tex is not None else None
                 self.point(b,rot@p+offset,mat,uv)
-                if k:
-                    a0=start+(k-1)*n+j;a1=start+(k-1)*n+(j+1)%n
-                    self.f.extend([(a0,a1,a1+n),(a0,a1+n,a0+n)])
-        tip=start+(len(rows)-1)*n
+                w=n+seam
+                if k and j<n:
+                    a0=start+(k-1)*w+j;a1=start+(k-1)*w+((j+1) if seam else (j+1)%n)
+                    self.f.extend([(a0,a1,a1+w),(a0,a1+w,a0+w)])
+        tip=start+(len(rows)-1)*(n+seam)
         for j in range(1,n-1):self.f.extend([(start,start+j+1,start+j),(tip,tip+j,tip+j+1)])
     def ell(self,b,offset,r,mat,n=12,rot=I,tex=None):
         rows=[(r[2]*sin(t),r[0]*cos(t),r[1]*cos(t)) for t in np.linspace(-1.546,1.546,8)]
@@ -130,14 +212,27 @@ class Mesh:
         faces=np.cross(points[tris[:,1]]-points[tris[:,0]],points[tris[:,2]]-points[tris[:,0]])
         faces/=np.linalg.norm(faces,axis=1)[:,None]+1.e-10
         for index in range(3):np.add.at(n,tris[:,index],faces)
+        key={}
+        for i,(p,b) in enumerate(zip(points,self.joint)):key.setdefault((b,*np.round(p,5)),[]).append(i)
+        for ix in key.values():
+            if len(ix)>1 and np.min(n[ix]@n[ix[0]])>0:n[ix]=n[ix].sum(0)
         n/=np.linalg.norm(n,axis=1)[:,None]+1.e-10
         frames=1 if self.head else 23
+        soft=not self.head
         nj=1 if self.head else 15
-        buf=bytearray(struct.pack('<HHHBBBBBB',len(points),len(tris),nj,frames,255 if self.head else 13,0 if self.head else 2,1,self.sheet+1,1))
+        buf=bytearray(struct.pack('<HHHBBBBBB',len(points),len(tris),nj,frames,255 if self.head else 13,0 if self.head else 2,1,self.sheet+1+(16 if soft else 0),1))
         for f in range(frames):
             for p,m in ([(xyz(0,0,0),I)] if self.head else skeleton(f,self.female)):
                 s=np.linalg.norm(m,axis=0);q=Rotation.from_matrix(m/s).as_quat()
                 buf+=struct.pack('<10h',*np.rint(np.r_[p*4096,q*32000,s*4096]).astype(int))
+        b2=np.array(self.joint);w2=np.zeros(len(points))
+        if soft:
+            M=skeleton(0,self.female)
+            for i,(b,p) in enumerate(zip(self.joint,points)):b2[i],w2[i]=blend(b,p[2])
+            points=np.array([M[b][1]@p+M[b][0] for b,p in zip(self.joint,points)])
+            inv=[np.linalg.inv(m).T for _,m in M]
+            n=np.array([unit(inv[b]@v) for b,v in zip(self.joint,n)])
+        ao=shade(points,n,tris) if self.name not in ('boty-m','boty-z','ruce-m','ruce-z') else np.full(len(points),1.)
         # První část zachovává barevná data pro softwarovou projekci.
         channels=np.array([list(bytes.fromhex(c)) for c in self.colors],float)
         co=np.clip(uv.round().astype(int),0,1253)
@@ -146,16 +241,40 @@ class Mesh:
         channels[use]=texels[use,:3]
         rec=np.zeros((len(points),16),dtype=np.uint8)
         rec[:,:6]=np.rint(points*8192).astype('<i2').view(np.uint8).reshape((-1,6))
-        rec[:,6]=self.joint;rec[:,7]=251
+        rec[:,6]=self.joint;rec[:,7]=np.rint(251*ao)
         rec[:,8:11]=np.rint(n*127).astype(np.int8).view(np.uint8)
         rec[:,12:15]=np.rint(channels);rec[:,15]=9
-        buf+=rec.tobytes()+tris.astype('<u2').tobytes()+np.rint(uv*65535/1254).astype('<u2').tobytes()
+        buf+=rec.tobytes()+tris.astype('<u2').tobytes()+(extra(uv,b2,w2) if soft else np.rint(uv*65535/1254).astype('<u2').tobytes())
         blob=gzip.compress(buf,6,mtime=0)
         print(self.name,len(points),len(tris),len(blob),flush=True)
         return "PPTela.add('"+self.name+"','"+base64.b64encode(blob).decode()+"');\n"
 
-def face(female):
-    m=Mesh('hlava'+str(int(female)),4,head=True)
+def extra(uv,b,w):
+    e=np.zeros(len(uv),[('u','<u2',2),('b','u1'),('w','u1'),('x','u1',2)])
+    e['u']=np.rint(uv*65535/1254);e['b']=b;e['w']=np.rint(w*255)
+    return e.tobytes()
+def shade(points,normals,tris):
+    """Podíl zakryté oblohy do 16 cm: podpaží, rozkrok, pod bradou, za batohem."""
+    import bpy
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    tree=BVHTree.FromPolygons(points.tolist(),tris.tolist(),all_triangles=True)
+    rays=[]
+    for i in range(20):
+        z=1-(i+.5)/20;a=i*2.39996;q=sqrt(1-z*z);rays.append((q*cos(a),q*sin(a),z))
+    out=np.ones(len(points))
+    for i,(p,n) in enumerate(zip(points,normals)):
+        if np.linalg.norm(n)<.5:continue
+        x=unit(np.cross(n,(0.3,.2,.9)));y=np.cross(n,x);hit=0.
+        o=Vector(p+n*.022)
+        for a,b,c in rays:
+            d=tree.ray_cast(o,Vector(x*a+y*b+n*c),.16)[3]
+            if d is not None:hit+=(1-d/.16)*(.4+.6*c)
+        out[i]=max(.36,1-1.25*hit/20)
+    return out
+def face(female,covered=False):
+    # Varianta 10 má přilehlé vlasy bez pramenů, nosí se pod čepicí a přilbou.
+    m=Mesh('hlava10' if covered else 'hlava'+str(int(female)),4,head=True)
     fx=.92 if female else 1
     skin='bd8768' if female else 'ae7859'
     hair='4b291c' if female else '392a20'
@@ -202,7 +321,40 @@ def face(female):
     def scalp(p,x,y,k,t):
         u=462 if female else 164
         return (u+53*x+4*y,57-1.6*k+6*y+4*x)
-    m.loft(0,[(i*.01,.001,.001) for i in range(13)],hair,scalp,n=40,shape=hairshape)
+    if female:m.loft(0,[(i*.01,.001,.001) for i in range(13)],hair,scalp,n=40,shape=hairshape)
+    else:
+        rng=np.random.RandomState(6)
+        def short(p,x,y,k,t):
+            # Hrana: čelo vysoko, nad ušima výstřih, vzadu nízko na zátylku.
+            back=max(0.,y);front=max(0.,-y)
+            edge=.066*front**1.5+.022*(1-back)*(1-front)-.066*back**1.3-.004*cos(6*t)
+            z0=edge/.125;phi=math.asin(max(-.9,min(.9,z0)));phi+=(pi*.5-phi)*k/12
+            u=k/12
+            puff=.0035+.017*ease(.08,.62,u)*(.75+.35*front)+.0035*sin(9*t+7*u)*ease(.1,.5,u)+.002*cos(17*t-5*u)
+            if covered:puff=min(puff,.0025)
+            if k==0:puff=-.004
+            return xyz((.0735+puff)*x*cos(phi),.006+(.103+puff)*y*cos(phi),(.121+puff)*sin(phi))
+        def tone(p,x,y,k,t):return (163+34*x*min(1,k/5)+6*sin(5*t),26+9*(1-k/12)+5*cos(7*t+k))
+        m.loft(0,[(i*.01,.001,.001) for i in range(13)],hair,tone,n=44,shape=short)
+        # Prameny lámou hladký obrys, vedou od pěšinky dozadu.
+        for i in range(0 if covered else 120):
+            a=rng.uniform(-pi,pi);e=rng.uniform(.30,1.35)
+            front=max(0,cos(a))
+            if front>.6 and e<.62:e=rng.uniform(.62,.9)
+            d=xyz(sin(a)*cos(e),-cos(a)*cos(e),sin(e))
+            root_=xyz(0,.006,0)+d*xyz(.083,.114,.131)
+            dirr=unit(d*.62+xyz(.25*rng.normal(),.55-.9*front*(e<1.0),.32)+rng.normal(0,.22,3))
+            l=rng.uniform(.018,.036);w=rng.uniform(.0055,.0095)
+            side=unit(np.cross(dirr,d+1e-3))
+            c0=len(m.v)
+            for q,wd in ((-.25,1.),(.35,.9),(1.,.05)):
+                c_=root_+dirr*l*q-d*.004+d*.006*sin(max(0,q)*pi)
+                uvp=(163+rng.uniform(-26,26),22+rng.uniform(0,14))
+                for v in (side*w*wd,d*w*.7*wd,-side*w*wd):m.point(0,c_+v,hair,uvp)
+            for r0 in (0,3):
+                for g in (0,1):
+                    p0,p1,p2,p3=c0+r0+g,c0+r0+g+1,c0+r0+g+4,c0+r0+g+3
+                    m.f.extend([(p0,p2,p1),(p0,p3,p2)])
     if female:
         for side in (-1,1):
             # Souvislé lokny vedou podél spánků za uši.
@@ -327,11 +479,13 @@ def build(name,female):
         z=p[2]
         v=.447-z*.565
         half=[51,54,60,55,59][idx]*scale
-        return pixel(x*half*min(1.0,1.13-2.85*max(0,z-.46)) if y<.6 else x*36,min(.434,max(.126,v)))
+        if y>.02:return pixel(x*half*min(1.0,1.13-2.85*max(0,z-.46)),min(.434,max(.205,v)))
+        return pixel(x*half*min(1.0,1.13-2.85*max(0,z-.46)),min(.434,max(.126,v)))
     r=[(-.024,.166,.122),(.016,.175,.131),(.065,.164,.125),(.096,.168,.13),(.143,.158,.123),(.171,.164,.13),(.218,.16,.13),(.282,.172,.143),(.358,.186,.149),(.401,.187,.142),(.448,.189,.127),(.485,.19,.107),(.505,.176,.09),(.531,.117,.077),(.548,.074,.068)]
     m.loft(1,[(z,x*scale*extra,y*(.91 if female else 1)*extra) for z,x,y in r],fabric,trunk,n=26,power=.83,fold=.033)
+    def pelvisUV(p,x,y,k,t):return pixel(x*57,.471-p[2]*.49)
     m.loft(0,[(-.11,.139,.092),(-.075,.18,.115),(-.021,.191,.13),(.017,.19,.137),(.07,.174,.133),(.104,.164,.122)],'534838',
-           lambda p,x,y,k,t:pixel(x*57,.471-p[2]*.49),n=22,fold=.026)
+           pelvisUV,n=22,fold=.026)
     m.loft(0,[(.06,.182,.137),(.065,.183,.143),(.10,.178,.139),(.109,.174,.132)],belt,n=26,power=.76)
     m.box(0,(0,-.145,.084),(.079,.014,.049),'827562')
     m.box(0,(0,-.155,.084),(.06,.009,.032),'3a332a')
@@ -388,7 +542,7 @@ def build(name,female):
         boot(m,j+2,s,False,female)
         # Rukávy a předloktí. Rozměry respektují odlišné střihy.
         def upper(p,x,y,k,t):
-            z=(-p[2]+.051)/.372
+            z=max(.09,(-p[2]+.051)/.372)
             center=(53+z*24)*(.827 if female else 1)
             return pixel(s*center+x*(11+7*min(z*5,1))*(.81 if female else 1),.164+z*.199)
         def lower(p,x,y,k,t):
@@ -408,12 +562,12 @@ def build(name,female):
                 m.box(j+4,(.034,0,-.239),(.012,.035,.037),'77694e')
                 m.box(j+4,(.04,0,-.239),(.005,.028,.029),'232824')
         if idx==3:
-            m.ell(j+3,(s*.024,0,-.044),(.091,.109,.115),metal,n=16,tex=lambda p,x,y,k,t:pixel(s*73+14*x,.215-p[2]*.39))
+            m.ell(j+3,(s*.024,0,-.044),(.091,.109,.115),metal,n=16,tex=lambda p,x,y,k,t:pixel(s*70+8*x,.215-p[2]*.39))
         hand(m,j+5,s,False,female)
     return m.save()
 if __name__=='__main__':
     text='// Vygenerováno v tools/les/clovek.py z původních podkladů hry.\n'
-    text+=face(False)+face(True)+''.join(hat(i) for i in range(2,10))
+    text+=face(False)+face(True)+face(False,True)+''.join(hat(i) for i in range(2,10))
     for prefix in ('kosile','kuze','vesta','plat','oblek','boty','ruce'):
         for female in (False,True):text+=build(prefix,female)
-    (assets/'modely-hrdina.js').write_text(text)
+    (assets/'modely-hrdina2.js').write_text(text)

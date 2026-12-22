@@ -28,6 +28,8 @@ window.PPTela=(()=>{
     layout(location=3) in float glow;
     layout(location=4) in vec4 paint;
     layout(location=5) in vec2 uv;
+    // Druhá kost a její váha. Starší sítě mají váhu nulovou.
+    layout(location=6) in vec2 skin;
     out vec2 texcoord;
     out vec3 fabricLight;
     out vec4 surface;
@@ -41,6 +43,7 @@ window.PPTela=(()=>{
     out vec3 pos;
     void main(){
         mat4 m=bone[int(indexAO.x)];
+        if(skin.y>0.)m+=(bone[int(skin.x)]-m)*(skin.y/255.);
         mat3 rot=mat3(view.x,view.y,0., -view.y,view.x,0., 0.,0.,1.);
         vec3 p=rot*(m*vec4(point/8192.,1.)).xyz;
         mat3 axis=mat3(m);
@@ -164,7 +167,7 @@ window.PPTela=(()=>{
             }
             // Přimíchání barev zachovává jas původních švů a texturu povrchu.
             ink*=mix(vec3(1.),.43+1.6*tint.rgb,tint.a);
-            base=mix(base,ink*fabricLight*(.948+.067*smoothstep(-.25,.84,surface.z))+.045*pow(max(0.,dot(surface.xyz,vec3(-.39,-.61,.68))),14.),smoothstep(.35,.91,source.a));
+            base=mix(base,ink*surface.w*fabricLight*(.948+.067*smoothstep(-.25,.84,surface.z))+.045*pow(max(0.,dot(surface.xyz,vec3(-.39,-.61,.68))),14.),smoothstep(.35,.91,source.a));
         }
         if(wear>0.){
             float grime=smoothstep(.15,.87,grain+.24*sin(pos.z*29.+pos.x*17.));
@@ -277,7 +280,8 @@ window.PPTela=(()=>{
         const group=id.startsWith('mut-')?'mutace':id.startsWith('role-')?'profese':pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
-            s.src=new URL('modely-'+group+'.js?v='+'pustina6',base);
+            // Hrdina má nový formát sítě, soubor se starším názvem zůstává pro rozehrané stránky.
+            s.src=new URL(group==='hrdina'?'modely-hrdina2.js?v=1':'modely-'+group+'.js?v='+'pustina6',base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -286,11 +290,13 @@ window.PPTela=(()=>{
     }
     function upload(bytes){
         const [nv,nt,count]=new Uint16Array(bytes,0,3);
+        // Kód textury nad 16 značí tělo v klidové póze se dvěma kostmi na vrchol.
         const [frames,hand,head,trunk]=new Uint8Array(bytes,6,4);
-        const off=12+frames*count*20,tex=new Uint8Array(bytes,10,2)[0];
-        if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6+(tex?nv*4:0))throw Error('Neplatná síť');
+        const off=12+frames*count*20,tex=new Uint8Array(bytes,10,2)[0],rich=tex>16;
+        if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6+(rich?nv*8:tex?nv*4:0))throw Error('Neplatná síť');
         const pose=new Int16Array(bytes,12,count*frames*10);
         const model={count,frames,hand,head,trunk,pose,mat:new Float32Array(count*16)};
+        if(rich)model.rest=restOf(model);
         if(soft)return Object.assign(model,soft.mesh(bytes,off,nv,nt));
         const vao=gl.createVertexArray(),vb=gl.createBuffer(),ib=gl.createBuffer();
         gl.bindVertexArray(vao);
@@ -302,8 +308,9 @@ window.PPTela=(()=>{
         }
         if(tex){
             const tb=model.tb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,tb);
-            gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,off+nv*16+nt*6,nv*4),gl.STATIC_DRAW);
-            gl.enableVertexAttribArray(5);gl.vertexAttribPointer(5,2,gl.UNSIGNED_SHORT,true,4,0);
+            gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,off+nv*16+nt*6,nv*(rich?8:4)),gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(5);gl.vertexAttribPointer(5,2,gl.UNSIGNED_SHORT,true,rich?8:4,0);
+            if(rich){gl.enableVertexAttribArray(6);gl.vertexAttribPointer(6,2,gl.UNSIGNED_BYTE,false,8,4);}
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(bytes,off+nv*16),gl.STATIC_DRAW);
@@ -320,7 +327,7 @@ window.PPTela=(()=>{
             if(!init())return false;
             const m=upload(buf);
             m.finish=finishOf(id);
-            m.texture=m.finish&&!soft?materials():await surface(new Uint8Array(buf,10,2)[0]);
+            m.texture=m.finish&&!soft?materials():await surface(new Uint8Array(buf,10,2)[0]&15);
             models.set(id,m);
             // Malá společná paměť i při častém přecházení mezi oblastmi.
             if(models.size>24){
@@ -335,7 +342,7 @@ window.PPTela=(()=>{
         if(failed)return Promise.resolve(false);
         if(!reading.has(id))reading.set(id,read(id));
         const result=reading.get(id);
-        if(/^hlava[2-9]$/.test(id))return Promise.all([result,request('hlava0'),request('hlava1')]).then(a=>a.every(Boolean));
+        if(/^hlava[2-9]$/.test(id))return Promise.all([result,request('hlava10'),request('hlava1')]).then(a=>a.every(Boolean));
         return result;
     }
     function get(id){
@@ -359,6 +366,8 @@ window.PPTela=(()=>{
         return [keys.at(-1)[1],0,0];
     }
     const attacks=[[0,13],[.23,14],[.46,15],[.69,16],[1,13]];
+    // Člověk se napřáhne, na okamžik zadrží a pak sekne rychle s dotažením.
+    const swing=[[0,13],[.25,14],[.33,14],[.46,15],[.63,16],[.74,16],[1,13]];
     const aim=[[0,13],[.24,17],[.68,17],[1,13]];
     function pose(id,step,s,now,player,frames){
         const {walk,guard,hit,attack,defend,ranged,aiming,fall,look}=step;
@@ -372,7 +381,7 @@ window.PPTela=(()=>{
         if(quiet)pair=[aiming&&player?17:rest,0,0];
         else if(fall!=null)pair=[13,player?21:17,clamp(fall*5)];
         else if(hit>=0&&hit<1)pair=sequence([[0,rest],[.23,player?21:17],[1,rest]],hit);
-        else if(attack>=0&&attack<1)pair=sequence(player&&ranged?aim:attacks,attack);
+        else if(attack>=0&&attack<1)pair=sequence(player?ranged?aim:swing:attacks,attack);
         else if(aiming&&player)pair=[17,0,0];
         else if(cycle!=null&&id!=='vez'){
             // Fázi určuje uražená vzdálenost, let a vlnění mají vlastní rytmus.
@@ -442,14 +451,38 @@ window.PPTela=(()=>{
             out[b+12]=saved[h]/4096;out[b+13]=saved[h+1]/4096;out[b+14]=saved[h+2]/4096;out[b+15]=1;
         }
     }
+    // Souvislé tělo je uložené v klidové póze. Pro dvě kosti na jednom vrcholu
+    // stačí odečíst klidovou polohu kloubu, měřítka i výrůstky mutací zůstávají.
+    function restOf(m){
+        const inverse=new Float32Array(m.count*16);
+        matrices(m,[0,0,0],{},{});
+        for(let k=0;k<m.count;k++){
+            const b=k*16,a=m.mat;
+            for(let i=0;i<3;i++){
+                const l=a[b+i*4]**2+a[b+i*4+1]**2+a[b+i*4+2]**2;
+                for(let j=0;j<3;j++)inverse[b+j*4+i]=a[b+i*4+j]/l;
+            }
+            for(let i=0;i<3;i++)inverse[b+12+i]=-(inverse[b+i]*a[b+12]+inverse[b+4+i]*a[b+13]+inverse[b+8+i]*a[b+14]);
+            inverse[b+15]=1;
+        }
+        m.skin=new Float32Array(m.count*16);
+        return inverse;
+    }
+    function palette(m){
+        if(!m.rest)return m.mat;
+        const a=m.mat,r=m.rest,o=m.skin;
+        for(let b=0;b<o.length;b+=16)for(let j=0;j<16;j+=4)for(let i=0;i<4;i++)
+            o[b+j+i]=a[b+i]*r[b+j]+a[b+4+i]*r[b+j+1]+a[b+8+i]*r[b+j+2]+a[b+12+i]*r[b+j+3];
+        return o;
+    }
     function part(m,color,alpha,wear=0){
         const tint=color?parseInt(color.slice(1),16):0;
-        if(soft)return soft.part(m,wear?0x67452b:tint,wear?(.19+.26*wear):color?alpha:0);
+        if(soft)return soft.part(m.rest?{...m,mat:palette(m)}:m,wear?0x67452b:tint,wear?(.19+.26*wear):color?alpha:0);
         gl.uniform1f(uniform.wear,wear);
         gl.bindTexture(gl.TEXTURE_2D,m.texture||blank);
         gl.uniform1f(uniform.finish,m.finish||0);
         gl.uniform4f(uniform.tint,(tint>>16)/255,(tint>>8&255)/255,(tint&255)/255,color?alpha:0);
-        gl.uniformMatrix4fv(uniform.bone,false,m.mat);
+        gl.uniformMatrix4fv(uniform.bone,false,palette(m));
         gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.indices,gl.UNSIGNED_SHORT,0);
     }
     // Obrys načteme jen při výměně výstroje. Obě strany i nízký okraj
@@ -514,7 +547,13 @@ window.PPTela=(()=>{
         if(t<1)s.animating=true;
         const matrix=s.accessory??=new Float32Array(16);
         if(active||reset)s.raised=step.aiming||attack&&step.ranged||step.studio&&step.guard;
-        PPSatna.attach(kit,body,s.amount,matrix,s.raised);
+        // Zbraň nablízko opisuje oblouk spolu s paží: nápřah za rameno, sek a dotažení.
+        let chop=0;
+        if(attack&&!step.ranged&&!reduced.matches){
+            const [a,b,k]=sequence([[0,0],[.25,-1.15],[.33,-1.2],[.46,.95],[.63,1.55],[.74,1.5],[1,0]],step.attack);
+            chop=a+(b-a)*k;
+        }
+        PPSatna.attach(kit,body,s.amount,matrix,s.raised,chop);
     }
     function drawProp(kit,s){
         const mesh=accessory(kit.icon),matrix=s.accessory;
@@ -567,7 +606,7 @@ window.PPTela=(()=>{
             if(kit){
                 head=get('hlava'+kit.head);
                 if(kit.head>1){
-                    face=get(kit.g==='z'?'hlava1':'hlava0');
+                    face=get(kit.g==='z'?'hlava1':'hlava10');
                     if(!face)return false;
                 }
                 if(kit.boot)boot=get('boty-'+kit.g);

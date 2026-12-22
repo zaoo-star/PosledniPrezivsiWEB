@@ -20,7 +20,7 @@ def bake(names):
         for name in names:
             data=page.evaluate("""async name=>{
                 const kit=PPTvorove.outfit(name);
-                const keys=kit?['role-'+kit.role,kit.mesh,'hlava'+kit.head,kit.g==='z'?'hlava1':'hlava0','boty-'+kit.g,'ruce-'+kit.g]:[name];
+                const keys=kit?['role-'+kit.role,kit.mesh,'hlava'+kit.head,kit.head>1?kit.g==='z'?'hlava1':'hlava10':'hlava'+kit.head,'boty-'+kit.g,'ruce-'+kit.g]:[name];
                 if(!(await Promise.all(keys.map(PPTela.request))).every(Boolean))throw Error(name);
                 const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true});
                 c.width=2560;c.height=640;
