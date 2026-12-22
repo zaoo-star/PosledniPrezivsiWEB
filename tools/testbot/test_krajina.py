@@ -126,6 +126,8 @@ class Krajina(unittest.TestCase):
     def test_materials(self):
         self.start()
         self.assertTrue(self.page.evaluate("""async () => {
+            // Slabý stroj zapne úsporný režim, který kulisy schválně nekreslí.
+            fieldArt.eco=()=>false;
             await Promise.all([PPPodlozi.prepare(),PPKulisy.load(),PPKulisy.load('haj'),
                 PPKulisy.load('teren-boje')].map(img=>img.decode()));
             const c=document.createElement('canvas'),g=c.getContext('2d');

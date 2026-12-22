@@ -68,7 +68,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=6"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=7"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -8162,9 +8162,9 @@ html body.pa-theme #modalContent .pp-rations header{position:static;height:auto;
                 end: { 
                     name: n.end, 
                     icon: '❤️', 
-                    desc: lang === 'en' ? '+10 max HP per point' : '+10 max HP za bod',
+                    desc: lang === 'en' ? '+3 max HP per point' : '+3 max HP za bod',
                     effect: 'maxHp',
-                    perPoint: 10
+                    perPoint: 3
                 },
                 agi: { 
                     name: n.agi, 
@@ -8212,9 +8212,9 @@ html body.pa-theme #modalContent .pp-rations header{position:static;height:auto;
             end: { 
                 name: 'Výdrž', 
                 icon: '❤️', 
-                desc: '+10 max HP za bod',
+                desc: '+3 max HP za bod',
                 effect: 'maxHp',
-                perPoint: 10
+                perPoint: 3
             },
             agi: { 
                 name: 'Obratnost', 
@@ -16598,8 +16598,9 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
               negative: 'Snáze se zraníš' },
               
             { id: 'iron_bones', name: 'Železné kosti', icon: '🦴', type: 'mixed', 
+              // Bonus se v calculateMaxHp přičítá dvakrát (mutace a jejich souhrn), hráč má celkem +60.
               effect: { maxHp: 30, speed: -0.2 }, 
-              desc: '+30 max HP, -20% rychlost cestování', chance: 0.12,
+              desc: '+60 max HP, -20% rychlost cestování', chance: 0.12,
               positive: 'Jsi odolnější',
               negative: 'Tvé těžké kosti tě zpomalují' },
               
@@ -25272,12 +25273,20 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         function _ensureAllGearDurability() {
             try { ['weapon', 'armor', 'helmet', 'boots', 'gloves'].forEach(sl => _ensureGearDurability(state.equipped?.[sl])); (state.inv || []).forEach(_ensureGearDurability); } catch (e) {}
         }
-        // [v7.50] Přepočet max HP po změně nemocí/kleteb (HP nepřeteče přes nové maximum)
+        // Jediné místo, kde se mění maximum zdraví. Zdraví drží stejný podíl z maxima, takže
+        // střídavé nasazování výbavy s Výdrží neléčí a plné zdraví zůstane plné.
+        function _setMaxHp(max) {
+            const c = state.char, old = c?.maxHp;
+            if (!c || !(max > 0) || max === old) return;
+            c.maxHp = max;
+            c.hp = old > 0 && c.hp > 0
+                ? Math.max(1, Math.min(max, Math.round(c.hp * max / old)))
+                : Math.min(c.hp || 0, max);
+        }
+        window._setMaxHp = _setMaxHp;
         function _healthRecalcMaxHp() {
             try {
-                if (typeof calculateMaxHp !== 'function' || !state.char) return;
-                const m = calculateMaxHp();
-                if (m && m !== state.char.maxHp) { state.char.maxHp = m; if (state.char.hp > m) state.char.hp = m; }
+                if (typeof calculateMaxHp === 'function' && state.char) _setMaxHp(calculateMaxHp());
             } catch (e) {}
         }
         function tryInfectDisease(diseaseId, customChance = null) {
@@ -41015,6 +41024,9 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                             if (state.buffs?.allStats && state.buffs.allStats.until > now) {
                                 activeBuffs.push({ icon: '✨', name: 'Vše', value: `+${state.buffs.allStats.value}`, time: Math.ceil((state.buffs.allStats.until - now) / 60000), color: '#ffd700' });
                             }
+                            if (state.buffs?.beer?.until > now) {
+                                activeBuffs.push({ icon: '🍺', name: 'Pivo', value: `+${state.buffs.beer.value} max HP`, time: Math.ceil((state.buffs.beer.until - now) / 60000), color: '#e57373' });
+                            }
                             if (state.buffs?.radResist && state.buffs.radResist.until > now) {
                                 activeBuffs.push({ icon: '☢️', name: 'Odolnost', value: `+${state.buffs.radResist.value}%`, time: Math.ceil((state.buffs.radResist.until - now) / 60000), color: '#76ff03' });
                             }
@@ -41269,18 +41281,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             
             // Aktualizuj maxHp podle skillů a atributů
             if (state.confirmed && typeof calculateMaxHp === 'function') {
-                const newMaxHp = calculateMaxHp();
-                if (newMaxHp !== state.char.maxHp) {
-                    const diff = newMaxHp - state.char.maxHp;
-                    state.char.maxHp = newMaxHp;
-                    // Pokud se maxHp zvýšilo, přidej HP
-                    if (diff > 0) {
-                        state.char.hp = Math.min(state.char.maxHp, state.char.hp + diff);
-                    } else {
-                        // Pokud se maxHp snížilo, ořízni HP
-                        state.char.hp = Math.min(state.char.hp, state.char.maxHp);
-                    }
-                }
+                _setMaxHp(calculateMaxHp());
             }
             
             // Aktualizuj nosnost podle skillů (pack_rat, síla, batoh, exoskelet)
@@ -57647,9 +57648,8 @@ const fieldArt=(()=>{
             
             // Pokud probíhá boj, odlož zobrazení questu
             if (isInCombat()) {
-                // Ulož pro zobrazení po boji
-                if (!state._pendingCompanionQuests) state._pendingCompanionQuests = [];
-                state._pendingCompanionQuests.push({ companionId, chapter, questData, comp });
+                // Úkol už běží a je v deníku společníka, okno by překrylo boj.
+                delete state._pendingCompanionQuests;
                 notifySuccess(`💝 ${comp.name}`, 'Má pro tebe nový úkol!');
                 addLog(`💝 ${comp.name} má pro tebe úkol: ${chapter.title}`, '🐾');
                 return;
@@ -57693,6 +57693,12 @@ const fieldArt=(()=>{
                 return '<li style="color: ' + color + '">' + prefix + o.text + '</li>';
             }).join('');
             
+            // Rozečtené okno (obchod, rozhovor) hráči nepřepisuj, stačí upozornění.
+            if (document.getElementById('modal')?.classList.contains('show')) {
+                notifySuccess(`💝 ${comp.name}`, 'Má pro tebe nový úkol!');
+                addLog(`💝 ${comp.name} má pro tebe úkol: ${chapter.title}`, '🐾');
+                return;
+            }
             showModal(`${questData.icon} ${questData.name}`, `
                 <div style="text-align: center; margin-bottom: 1rem;">
                     <div style="font-size: 3rem;">${comp.icon}</div>
@@ -58730,7 +58736,7 @@ const fieldArt=(()=>{
                 end: {
                     title: 'Výdrž',
                     effects: [
-                        { name: 'Max HP', formula: '+5 za bod', current: `+${totalValue * 5}` },
+                        { name: 'Max HP', formula: '+3 za bod nad 5', current: `+${Math.max(0, (totalValue - 5) * 3)}` },
                         { name: 'Obrana', formula: '+0.5 za bod', current: `+${(totalValue * 0.5).toFixed(1)}` },
                         { name: 'Efektivita léčení', formula: '+2% za bod nad 5', current: `+${Math.max(0, (totalValue - 5) * 2)}%` },
                         { name: 'Odolnost radiaci', formula: '+1% za bod', current: `+${totalValue}%` }
@@ -58820,10 +58826,7 @@ const fieldArt=(()=>{
             state.char.attrs[attr]++;
             state.char.levelUpPoints--;
             
-            // Update max HP if endurance increased - přičti +5 HP místo přepočtu
-            if (attr === 'end') {
-                state.char.maxHp = (state.char.maxHp || 100) + 5;
-            }
+            if (attr === 'end') _setMaxHp(calculateMaxHp());
             
             addLog(`Zvýšil jsi atribut na ${state.char.attrs[attr]}`, '⬆️');
             renderFull();
@@ -61660,7 +61663,7 @@ const fieldArt=(()=>{
             });
             if (hit) {
                 window._cachedDamage = null;
-                try { if (typeof calculateMaxHp === 'function') { state.char.maxHp = calculateMaxHp(); state.char.hp = Math.min(state.char.hp, state.char.maxHp); } } catch (e) {}
+                try { if (typeof calculateMaxHp === 'function') _setMaxHp(calculateMaxHp()); } catch (e) {}
             }
             return hit;
         }
@@ -72498,9 +72501,7 @@ function openFullscreenMap() {
             // [FIX AUDIT] Přepočítej maxHp PO resetu skill tree - ztratili jsme Pevnost (+20% HP) atd.
             // a získali jsme novou class. Manuální delta kalkulace výše je nedokonalá.
             if (typeof calculateMaxHp === 'function') {
-                const recalculatedMaxHp = calculateMaxHp();
-                state.char.maxHp = recalculatedMaxHp;
-                state.char.hp = Math.min(state.char.hp, state.char.maxHp);
+                _setMaxHp(calculateMaxHp());
             }
             
             // === 7. SUNDEJ CLASS-SPECIFIC SET ITEMY ===
@@ -99090,7 +99091,7 @@ body.pa-theme #paOverlay{display:block}
                 }
             }
             
-            // [FIX BUG #19] Mutace maxHp (Iron bones +30 HP)
+            // [FIX BUG #19] Mutace maxHp (Železné kosti, druhá polovina z +60)
             if (typeof getMutationBonuses === 'function') {
                 const _mutHp = getMutationBonuses();
                 if (_mutHp.maxHp > 0) {
@@ -99105,6 +99106,8 @@ body.pa-theme #paOverlay{display:block}
                     maxHp = Math.floor(maxHp * (1 + _invB.maxHpBonusPermanent));
                 }
             }
+            // Pivo od Honzy
+            if (state.buffs?.beer?.until > Date.now()) maxHp += state.buffs.beer.value;
             return maxHp;
         }
         
@@ -101396,43 +101399,36 @@ body.pa-theme #paOverlay{display:block}
                         }
                     }
                     
-                    // Zjisti jestli je otevřený nějaký modal (obchod, dialog...)
-                    const modalOpen = document.getElementById('modal')?.style.display !== 'none';
-                    
-                    const rewardHtml = rewardText ? `<div style="background: linear-gradient(135deg, #2a2a1a, #1a1a0a); padding: 0.6rem; border-radius: 8px; border: 1px solid #ffd700; margin-top: 0.8rem;"><span style="color: #ffd700; font-weight: bold;">🎁 Odměna: ${rewardText}</span></div>` : '';
-                    
-                    // 🆕 [v6.3] Tlačítko Close pro achievement modal
-                    const closeBtnHtml = `<button class="btn" onclick="closeModal();" style="width: 100%; margin-top: 0.8rem; background: linear-gradient(135deg, #ffd700, #ff9800); color: #000; font-weight: bold;">✓ Skvělé!</button>`;
-                    
-                    if (isInCombat() || modalOpen) {
-                        // Během boje nebo obchodu ulož pro pozdější zobrazení
-                        if (!state._pendingAchievements) state._pendingAchievements = [];
-                        state._pendingAchievements.push({id:ach.id, name:ach.name, icon:ach.icon, desc:ach.desc, reward:ach.reward});
-                        addLog(`🏆 Achievement: ${ach.name}${rewardText ? ' (' + rewardText + ')' : ''}`, '🏆');
-                    } else {
-                        showModal('🏆 ACHIEVEMENT!', `<div style="text-align: center;"><div style="font-size: 4rem;">${ach.icon}</div><h3>${ach.name}</h3><p>${ach.desc}</p>${rewardHtml}${closeBtnHtml}</div>`);
-                    }
+                    addLog(`🏆 Achievement: ${ach.name}${rewardText ? ' (' + rewardText + ')' : ''}`, '🏆');
+                    _freshAchievements.push({ icon: ach.icon, name: ach.name, desc: ach.desc, reward: rewardText });
                 }
             });
-            
-            // Zobraz odložené achievementy když není modal
-            const modalOpen = document.getElementById('modal')?.style.display !== 'none';
-            if (!modalOpen && !isInCombat() && state._pendingAchievements?.length > 0) {
-                const ach = state._pendingAchievements.shift();
-                let rewardParts = [];
-                if (ach.reward) {
-                    if (ach.reward.xp) rewardParts.push(`+${ach.reward.xp} XP`);
-                    if (ach.reward.money) rewardParts.push(`+${ach.reward.money} 💰`);
-                    if (ach.reward.item) {
-                        const itemDef = ITEMS.find(i => i.id === ach.reward.item.id);
-                        if (itemDef) rewardParts.push(`${itemDef.icon || '📦'} ${itemDef.name}`);
-                    }
-                }
-                const rewardText = rewardParts.join(', ');
-                const rewardHtml = rewardText ? `<div style="background: linear-gradient(135deg, #2a2a1a, #1a1a0a); padding: 0.6rem; border-radius: 8px; border: 1px solid #ffd700; margin-top: 0.8rem;"><span style="color: #ffd700; font-weight: bold;">🎁 Odměna: ${rewardText}</span></div>` : '';
-                const closeBtnHtml = `<button class="btn" onclick="closeModal();" style="width: 100%; margin-top: 0.8rem; background: linear-gradient(135deg, #ffd700, #ff9800); color: #000; font-weight: bold;">✓ Skvělé!</button>`;
-                showModal('🏆 ACHIEVEMENT!', `<div style="text-align: center;"><div style="font-size: 4rem;">${ach.icon}</div><h3>${ach.name}</h3><p>${ach.desc}</p>${rewardHtml}${closeBtnHtml}</div>`);
-            }
+            // Starší verze sem ukládala okna, která se nikdy nezobrazila.
+            delete state._pendingAchievements;
+            if (_freshAchievements.length && !_achievementTimer) _achievementTimer = setInterval(_showFreshAchievements, 700);
+        }
+        
+        // Okno s úspěchy počká na klid: nepřekryje boj, průzkum, obchod, rozhovor ani město
+        // a nevyskočí hráči pod prst. Úspěchy získané najednou ukáže společně.
+        const _freshAchievements = [];
+        let _achievementTimer = 0, _lastTouch = -1e4;
+        document.addEventListener('pointerdown', () => { _lastTouch = performance.now(); }, { capture: true, passive: true });
+        function _showFreshAchievements() {
+            if (document.hidden || performance.now() - _lastTouch < 1500 || !state.confirmed || isInCombat() ||
+                document.querySelector('.modal.show, dialog[open], #ppCity')) return;
+            clearInterval(_achievementTimer);
+            _achievementTimer = 0;
+            const list = _freshAchievements.splice(0);
+            const rows = list.map(a => `
+                <div style="padding: 0.7rem 0; border-bottom: 1px solid #3a3225;">
+                    <div style="font-size: ${list.length > 1 ? 2 : 3.4}rem; line-height: 1.2;">${a.icon}</div>
+                    <h3 style="margin: 0.2rem 0;">${a.name}</h3>
+                    <p style="margin: 0.2rem 0;">${a.desc}</p>
+                    ${a.reward ? `<p style="margin: 0.3rem 0; color: #ffd700; font-weight: bold;">🎁 ${a.reward}</p>` : ''}
+                </div>`).join('');
+            showModal('🏆 ' + (window.PP_LANG === 'en' ? 'Achievement!' : 'Úspěch!'), `<div style="text-align: center;">
+                <div style="max-height: 52vh; overflow-y: auto;">${rows}</div>
+                <button class="btn" onclick="closeModal()" style="width: 100%; margin-top: 0.8rem;">✓ Skvělé!</button></div>`);
         }
         
         // === SAVE/LOAD ===
@@ -105244,7 +105240,7 @@ body.pa-theme #paOverlay{display:block}
                             <div style="background: #1a2a1a; padding: 1rem; border-radius: 8px; margin-bottom: 1rem; border-left: 3px solid #4CAF50;">
                                 <h4 style="margin: 0 0 0.8rem 0; color: #8bc34a;">${'📊 ATRIBUTY'}</h4>
                                 ${showStat('Síla', '💪', baseStats.strength, totalStats.strength, '+2 DMG za bod nad 5')}
-                                ${showStat('Výdrž', '❤️', baseStats.endurance, totalStats.endurance, '+10 HP za bod nad 5')}
+                                ${showStat('Výdrž', '❤️', baseStats.endurance, totalStats.endurance, '+3 HP za bod nad 5')}
                                 ${showStat('Obratnost', '🏃', baseStats.agility, totalStats.agility, '+2% úhyb za bod nad 5')}
                                 ${showStat('Vnímavost', '👁️', baseStats.perception, totalStats.perception, '+2% krit za bod nad 5')}
                                 ${showStat('Inteligence', '🧠', baseStats.intelligence, totalStats.intelligence, '+10% XP za bod nad 5')}
@@ -105268,6 +105264,7 @@ body.pa-theme #paOverlay{display:block}
                             <!-- AKTIVNÍ BUFFY -->
                             ${(state.buffs?.radResist && state.buffs.radResist.until > Date.now()) || 
                               (state.buffs?.allStats && state.buffs.allStats.until > Date.now()) ||
+                              (state.buffs?.beer?.until > Date.now()) ||
                               (state.buffs?.luck && state.buffs.luck.until > Date.now()) ||
                               (state.buffs?.strength && state.buffs.strength.until > Date.now()) ||
                               (state.buffs?.agility && state.buffs.agility.until > Date.now()) ||
@@ -105284,6 +105281,12 @@ body.pa-theme #paOverlay{display:block}
                                         <div style="display: flex; justify-content: space-between; padding: 0.3rem 0; color: #ffd700;">
                                             <span>✨ Všechny staty</span>
                                             <span>+${state.buffs.allStats.value} (${Math.ceil((state.buffs.allStats.until - Date.now()) / 60000)}m)</span>
+                                        </div>
+                                    ` : ''}
+                                    ${state.buffs?.beer?.until > Date.now() ? `
+                                        <div style="display: flex; justify-content: space-between; padding: 0.3rem 0; color: #e57373;">
+                                            <span>🍺 Pivo</span>
+                                            <span>+${state.buffs.beer.value} max HP (${Math.ceil((state.buffs.beer.until - Date.now()) / 60000)}m)</span>
                                         </div>
                                     ` : ''}
                                     ${state.buffs?.luck && state.buffs.luck.until > Date.now() ? `
@@ -137587,7 +137590,7 @@ Min 1 radiace pokud byla nějaká.
 • "Zasahuješ silněji / Snáze se zraníš"
 
 🦴 <strong>Železné kosti</strong> (12%)
-• +30 max HP, -20% rychlost cestování
+• +60 max HP, -20% rychlost cestování
 • "Jsi odolnější / Těžké kosti tě zpomalují"
 
 🔮 <strong>Šestý smysl</strong> (8%)
@@ -176957,13 +176960,15 @@ function npcHealCompanion(npcId) {
 function npcBuyDrink() {
     if ((state.money || 0) < 10) { notifyWarning('Málo peněz', 'Pivo stojí 10 peněz.'); return; }
     state.money -= 10;
-    // Dočasný bonus: +10 max HP na 1 hodinu (herní čas)
-    state.char.maxHp = (state.char.maxHp || 100) + 10;
+    // +10 max HP na hodinu. Další pivo čas obnoví, bonusy se nesčítají.
+    if (!state.buffs || Array.isArray(state.buffs)) state.buffs = {};
+    state.buffs.beer = { value: 10, until: Date.now() + 3600000 };
+    delete state._drinkBonus;
+    state.char.maxHp = calculateMaxHp();
     state.char.hp = Math.min(state.char.hp + 10, state.char.maxHp);
-    state._drinkBonus = (state._drinkBonus || 0) + 1;
     // [NEW] Záznam služby
     if (typeof recordNpcService === 'function') recordNpcService('brewer_honza', 'nalil ti pivo');
-    notifySuccess('🍺 Na zdraví!', '+10 max HP (dočasně). Někdy je pivo nejlepší lék.');
+    notifySuccess('🍺 Na zdraví!', '+10 max HP na hodinu. Někdy je pivo nejlepší lék.');
     closeModal();
     saveGame();
 }

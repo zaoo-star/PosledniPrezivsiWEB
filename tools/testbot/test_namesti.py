@@ -81,7 +81,12 @@ class Namesti(unittest.TestCase):
                 return snap
             relay(a,d); relay(d,a)
             for p,name in ((a,'David'),(d,'Anna')):
-                self.assertEqual(p.evaluate("town.guests.map(p=>p.name)"),[name])
+                # Při pádu ukaž, zda hráč ztratil spojení, nebo odmítl starou zprávu.
+                stav=[q.evaluate("""()=>({tlacitko:document.querySelector('#ppCity [data-cmd=hraci]')?.textContent,
+                    hoste:town.guests.length,poslouchá:[...listen.keys()],odchody:exit.length,skryto:document.hidden,
+                    jmeno:[multiplayerEnabled,currentUser?.displayName,getPlayerName()],
+                    zapisy:writes.map(w=>[w.key,w.data&&Date.now()-w.data.at,w.data?.i,w.data?.j])})""") for q in (a,d)]
+                self.assertEqual(p.evaluate("town.guests.map(p=>p.name)"),[name],stav)
                 self.assertEqual(p.evaluate("town.people.length"),15)
                 self.assertFalse(p.evaluate("town.targets.some(t=>t.p.guest)"))
             d.wait_for_function("tags.includes('Anna')")

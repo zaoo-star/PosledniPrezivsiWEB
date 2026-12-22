@@ -19,6 +19,8 @@ class LovObchod(unittest.TestCase):
             window.art=(id,extra={})=>({...ITEMS.find(i=>i.id===id),...extra});
             state.equipped.weapon=art('stalker_set_weapon',{icon:'custom.webp'});
             state.inv=[art('ammo_arrow',{count:3})];
+            // Odměny za počáteční peníze vyplať před měřením.
+            checkAchievements();
             closeModal();
             renderGame();
         }""")
@@ -98,6 +100,9 @@ class LovObchod(unittest.TestCase):
             state.caravan={active:true,until:Date.now()+60000};
             state.settlement.settlers=[{type:'trader_s'}];
             state.settlementShop={day:state.time.days,items:[art('combat_armor',{stock:2})]};
+            // Časovače doplní výdrž výbavy a odměny za osadníka, ať nespadnou doprostřed měření.
+            _ensureAllGearDurability();
+            checkAchievements();
         }""")
         for action in ('openShop()', "openFactionShop('traders')", 'openCaravanShop()',
                        'openBlackMarket()', 'tradeAtSettlement();showSettlementShopBuy()',

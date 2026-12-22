@@ -31,6 +31,8 @@ class Litava(unittest.TestCase):
             Object.assign(state.char,{gender:'male',classId:'survivor',name:'Test',hp:100});
             Object.assign(state,{activeTab:'map',confirmed:true,starterToolChosen:true,firstTravelDone:true});
             Object.assign(state.world,{currentLocation:'shelter',traveling:false,kraj:{}});
+            // Úspěchy má postava hotové, okno s nimi by překrylo klepnutí.
+            state.achievements=ACHIEVEMENTS.map(a=>a.id);
             state.guide={enabled:false,done:{}};state.time.hours=13;
             state.inv=[{...ITEMS.find(i=>i.id==='radio'),count:1}];
             Object.assign(state.resources,{scrap:10,cloth:5,herbs:0});

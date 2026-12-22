@@ -277,6 +277,8 @@ class Vrakoviste(unittest.TestCase):
 
     def test_padajici_telesa_ulozeni_a_opakovany_impuls(self):
         data=self.js("""()=>{
+            // V úsporném režimu počítá fyzika méně kroků, měříme plnou.
+            fieldArt.eco=()=>false;
             const store=[],sim=PPFyzika.create(store);
             const a=sim.add('brick',[.52,.23,.26],[0,0,3]);
             sim.tick(0);
