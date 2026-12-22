@@ -50,7 +50,8 @@ def source(k):
     r=Rotation.from_quat(pose[:,3:7]).as_matrix()*pose[:,None,7:]/4096
     pos=pose[:,:3]/4096
     local=rec[:,:6].copy().view('<i2')/8192
-    pts=np.einsum('ijk,ik->ij',r[bone],local)+pos[bone]
+    # Kód 9: tělo je uložené rovnou v klidové póze.
+    pts=local.astype(float) if buf[10]==9 else np.einsum('ijk,ik->ij',r[bone],local)+pos[bone]
     return pts, bone, r, pos
 
 def form(k,style):
@@ -178,5 +179,12 @@ def form(k,style):
     return "PPTela.add('"+m.name+"','"+base64.b64encode(compressed).decode()+"');\n"
 
 if __name__=='__main__':
-    data=''.join(form(k,style) for k,styles in species.items() for style in styles.split())
-    (assets/'modely-mutace.js').write_text('// tools/les/mutace.py\n'+data)
+    # Bez parametru všechny druhy, jinak jen vyjmenované: mutace.py obr
+    import sys
+    pack=assets/'modely-mutace.js';text=pack.read_text()
+    for k in sys.argv[1:] or species:
+        for style in species[k].split():
+            line=form(k,style)
+            text,n=re.subn(r"PPTela\.add\('mut-"+k+'-'+style+r"','[^']+'\);\n",lambda _:line,text)
+            if not n:text+=line
+    pack.write_text(text)

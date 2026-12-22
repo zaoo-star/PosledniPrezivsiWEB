@@ -111,7 +111,23 @@ window.PPTela=(()=>{
         float grain=fract((p.x+p.y)*p.z);
         float dust=smoothstep(.35,1.,abs(sin(pos.z*89.+pos.y*14.)))*grain;
         vec3 base=shade*(.93+.126*grain)+vec3(.052,.031,.011)*dust;
-        if(finish>0.){
+        if(finish>4.5){
+            // Upečená textura tvora. Průhlednost nese výšku povrchu, z jejích
+            // rozdílů vznikne drobný reliéf vrásek, šupin a látky.
+            if(texcoord.x>.0001){
+                vec4 source=texture(skinMap,texcoord,-.5);
+                vec3 n=normalize(surface.xyz);
+                vec2 slope=clamp(vec2(dFdx(source.a),dFdy(source.a))*4.2,-.6,.6);
+                n=normalize(n-vec3(slope.x,-.51*slope.y,.86*slope.y));
+                float key=max(0.,dot(n,normalize(vec3(-.56,-.72,.78))));
+                float rim=pow(max(0.,dot(n,normalize(vec3(.55,.62,.62)))),1.35);
+                float gloss=pow(max(0.,dot(n,normalize(vec3(-.36,-.98,.92)))),26.);
+                vec3 ink=source.rgb*mix(vec3(1.),.43+1.6*tint.rgb,min(1.,tint.a*2.5));
+                base=ink*(vec3(.47,.53,.62)+n.z*.2+vec3(1.10,1.0,.88)*key+vec3(.66,.55,.42)*rim);
+                float edge=pow(1.-clamp(dot(n,vec3(0.,-.86,.51)),0.,1.),3.);
+                base+=ink*vec3(.5,.62,.72)*edge+vec3(.20,.185,.16)*gloss*smoothstep(.55,.95,source.a);
+            }
+        }else if(finish>0.){
             // Vzor sleduje kost i při změně směru. Mipmapy slučují jemné chlupy v dálce.
             vec2 uv0=vec2(pos.x+pos.z*.76,pos.y+pos.z*.32);
             vec2 uv1=vec2(pos.z-pos.x*.36,pos.y+pos.x*.55);
@@ -148,7 +164,7 @@ window.PPTela=(()=>{
             base+=vec3(.189,.215,.226)*side*surface.w;
             base=mix(vec3(dot(base,vec3(.27,.58,.15))),base,.87);
         }
-        if(texcoord.x>.0001){
+        if(texcoord.x>.0001&&finish<4.5){
             vec4 source=texture(skinMap,texcoord,-.34);
             vec3 ink=source.rgb*(.985+.03*grain);
             // Drobné sevření víček jen na obličeji v detailu výbavy.
@@ -275,13 +291,21 @@ window.PPTela=(()=>{
         }
         return surfaces.get(no);
     }
+    // Kůže velkých tvorů má vlastní obrázek, uvolňuje se spolu s modelem.
+    async function hide(id){
+        if(soft)return null;
+        const image=new Image();
+        image.src=new URL('tvor-'+id+'.webp?v=1',base);
+        // Bez staženého obrázku zůstane tvor v základní barvě.
+        return image.decode().then(()=>bindSurface(image)).catch(()=>null);
+    }
     function add(id,bytes){data.set(id,bytes);}
     function getPack(id){
         const group=id.startsWith('mut-')?'mutace':id.startsWith('role-')?'profese':pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
             // Hrdina má nový formát sítě, soubor se starším názvem zůstává pro rozehrané stránky.
-            s.src=new URL(group==='hrdina'?'modely-hrdina2.js?v=1':'modely-'+group+'.js?v='+'pustina6',base);
+            s.src=new URL(group==='hrdina'?'modely-hrdina2.js?v=1':'modely-'+group+'.js?v='+(group==='lidstvo'||group==='mutace'?'obr2':'pustina6'),base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
@@ -290,9 +314,9 @@ window.PPTela=(()=>{
     }
     function upload(bytes){
         const [nv,nt,count]=new Uint16Array(bytes,0,3);
-        // Kód textury nad 16 značí tělo v klidové póze se dvěma kostmi na vrchol.
+        // Kód textury nad 16 a kód 9 (tvor s vlastní texturou) značí tělo v klidové póze se dvěma kostmi na vrchol.
         const [frames,hand,head,trunk]=new Uint8Array(bytes,6,4);
-        const off=12+frames*count*20,tex=new Uint8Array(bytes,10,2)[0],rich=tex>16;
+        const off=12+frames*count*20,tex=new Uint8Array(bytes,10,2)[0],rich=tex===9||tex>16;
         if(!count||count>56||bytes.byteLength!==off+nv*16+nt*6+(rich?nv*8:tex?nv*4:0))throw Error('Neplatná síť');
         const pose=new Int16Array(bytes,12,count*frames*10);
         const model={count,frames,hand,head,trunk,pose,mat:new Float32Array(count*16)};
@@ -326,13 +350,15 @@ window.PPTela=(()=>{
             const buf=await new Response(stream).arrayBuffer();
             if(!init())return false;
             const m=upload(buf);
-            m.finish=finishOf(id);
-            m.texture=m.finish&&!soft?materials():await surface(new Uint8Array(buf,10,2)[0]&15);
+            const kind=new Uint8Array(buf,10,2)[0];
+            m.own=kind===9;m.finish=m.own?5:finishOf(id);
+            m.texture=m.own?await hide(id):m.finish&&!soft?materials():await surface(kind&15);
+            if(m.own&&!m.texture)m.finish=0;
             models.set(id,m);
             // Malá společná paměť i při častém přecházení mezi oblastmi.
             if(models.size>24){
                 const first=models.keys().next().value,o=models.get(first);
-                if(!soft){gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);if(o.tb)gl.deleteBuffer(o.tb);}
+                if(!soft){gl.deleteVertexArray(o.vao);gl.deleteBuffer(o.vb);gl.deleteBuffer(o.ib);if(o.tb)gl.deleteBuffer(o.tb);if(o.own)gl.deleteTexture(o.texture);}
                 models.delete(first);reading.delete(first);
             }
             ready();return true;
