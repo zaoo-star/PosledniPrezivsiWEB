@@ -118,7 +118,7 @@ def hotel():
     D.beam((8.05,7.6,3.),(8.05,7.6,8.9),.1,'plech',(.25,.2,.17))
     for i,ch in enumerate('HOTEL'):
         for q,b in enumerate(PIS[ch]):
-            if b=='1' and not(i==3 and q in(6,7)): D.box((8.35,8.35-.3*(q%3)-.35,8.6-1.08*i-.17*(q//3)),(.12,.27,.155),'okno' if i in(0,1,2,4) else 'plech',(.6,.2,.12))
+            if b=='1' and not(i==3 and q in(6,7)): D.box((8.35,7.4+.3*(q%3),8.6-1.08*i-.17*(q//3)),(.12,.27,.155),'okno' if i in(0,1,2,4) else 'plech',(.6,.2,.12))
         D.box((8.24,7.7,8.26-1.08*i),(.08,1.1,1.),'plech',(.17,.15,.14))
     D.rubble((8.4,3.4),260,1.9,.8); D.rubble((4.5,5.6,6.5),170,2.4,.45); D.rubble((3,2,6.5),50,1.6,.3); D.rubble((4.6,5.4,6.5),12,2.2,.7,('drevo',)); D.bags_((8.9,4.4),(8.9,7.4),3); D.bags_((3.4,9.9),(1,9.9),2); D.barrel(3.3,9,fire=True); D.box((5.6,1.6,9.9),(1.4,1.1,.9),'plech',(.45,.45,.42)); D.cyl((7,.8,9.6),(7,.8,11.6),.04,.03,'plech',(.4,.4,.4))
     D.ivy('P',.8,0,6.6,1.6,1000); D.ivy('L',7.5,0,3,.8,150); okraj(D); return D,materials('a88f70',.36,.18)
@@ -295,8 +295,99 @@ def krater():
     D.bag('list').add(V,F,C); 
     for i in range(170): a=D.r.uniform(0,6.28); q=D.r.gauss(1.95,.4); D.rubble((c+q*cos(a),c+q*sin(a),.12),1,.1,.1,('beton','cihla','beton'),.34)
     D.rubble((c,c,-.85),30,1.,.2); [D.beam((c+1.8*cos(a),c+1.8*sin(a),.2),(c+1.*cos(a),c+1.*sin(a),.3),.05,'plech',(.4,.24,.15)) for a in(.4,2.1,2.4,4.6)]; return D,materials()
+# --- řadové domy historického jádra: celé dvě parcely dlouhé (6.6 m), jednu hluboké (3.1 m), bez mezer mezi sousedy
+def rada(v,o):
+    "v = podoba, o = 'i' řada podél osy i (dlouhá stěna vlevo), 'j' podél osy j (dlouhá stěna vpravo)"
+    A,B=6.6,3.1; I=o=='i'; F,G=('L','P') if I else ('P','L'); ax='y' if I else 'x'
+    H={'patro':9.4,'nizky':6.4,'vyhorely':6.6,'kramek':7.,'sesuty':4.6,'obydleny':6.6}[v]
+    D=Dum(B if I else A,A if I else B,H,90+7*'patro nizky vyhorely kramek sesuty obydleny'.split().index(v)+I)
+    P=lambda u,w,*z:((w,u) if I else (u,w))+z; r=D.r
+    fill=lambda u0,u1,w0,w1,z0,z1,m:D.fill(*((w0,w1,u0,u1) if I else (u0,u1,w0,w1)),z0,z1,m)
+    T=lambda fn:(lambda x,y:fn(y,x)) if I else fn
+    hole=lambda u,*a,**k:D.hole(F,u,*a,**k)
+    if v=='patro':
+        D.walls(0,5.8); D.slab(2.8,.2); D.slab(5.6,.2); fill(3.2,3.4,0,B,0,5.8,4); fill(-.05,A+.05,B-.08,B+.1,2.75,2.92,2); fill(-.05,A+.05,B-.08,B+.12,5.6,5.85,2)
+        D.blast(P(5.7,B,5.4),1.35); D.drop(); D.rebar(20)
+        for u,k in((.9,'p'),(2.3,'o'),(5.5,'o')): hole(u,3.6,.85,1.35,k)
+        hole(1.,.7,1.,1.4,'p'); hole(2.4,0,1.05,2.1,'d'); hole(4.5,.6,1.5,1.7,'o'); hole(6.,.8,.7,1.3,'k'); D.hole(G,1.5,3.6,.85,1.3,'p')
+        D.roof(5.8,1.9,ax,.2,miss=dist(P(5.1,2.2,6.8),2.3)); fill(1.,1.6,1.,1.6,5.8,8.9,1); D.ivy(F,.5,0,5,.9,360); D.rubble(P(5.8,B+.5),150,1.1,.6); D.rubble(P(3.2,B+.4),30,1.6,.1); m=materials('b39a6e',.38,.2,'8b9a86')
+    if v=='nizky':
+        D.walls(0,3.1); D.slab(2.9,.2,3); fill(4.2,4.4,0,B,0,3.1,4); D.blast(P(6.4,B,2.6),1.3); D.drop()
+        hole(.9,.8,.9,1.35,'o'); hole(2.2,.8,.9,1.35,'p'); hole(3.4,0,1.,2.1,'d'); hole(5.,.8,.9,1.35,'k'); D.hole(G,1.5,.8,.8,1.2,'p')
+        D.roof(3.1,2.1,ax,.22,miss=dist(P(5.4,1.8,4.2),2.5)); fill(2.4,3.,1.1,1.7,3,6.,1); D.ivy(F,1.6,0,3,.8,260); D.rubble(P(6.,B+.3),190,1.2,.7); D.rubble(P(6,B+.3),9,1.2,.7,('drevo',)); m=materials('9aa08c',.42,.25,'a57d5c')
+    if v=='vyhorely':
+        D.walls(0,5.7); D.slab(2.7,.2,3); fill(3.2,3.4,0,B,0,5.7,4)
+        D.top(T(lambda u,w:np.where(w>.5,5.9-1.9*np.clip((u-2.4)/3,0,1)-1.1*np.clip((u-5)/1.6,0,1),6.3-.35*u)),1.3); D.blast(P(3.4,1.7,3),1.); D.drop()
+        for u in(.9,2.4,4.2): hole(u,3.5,.9,1.4,'')
+        for u in(1.,4.6,6.): hole(u,.7,1.,1.5,r.choice(['','p']))
+        hole(2.7,0,1.1,2.2,'')
+        for i in range(8): u=r.uniform(.3,5.4); D.beam(P(u,.3,5.6+r.uniform(-.4,.7)),P(u+r.uniform(-.4,.9),B-.3,r.uniform(3.,5.2)),.14,'drevo',(.05,.045,.04))
+        for i in range(7): u=r.uniform(.6,5.8); D.beam(P(u,r.uniform(.4,2.6),.2),P(u+r.uniform(-1.2,1.2),r.uniform(.4,2.7),r.uniform(1,2.8)),.12,'drevo',(.05,.045,.04))
+        D.rubble(P(3.6,1.6),150,1.9,.8); D.rubble(P(5.,B+.4),130,1.3,.45); m=materials('857661',.5,.55,'75685a',brick='6a3426')
+    if v=='kramek':
+        D.walls(0,5.6); D.slab(2.8,.25,2); fill(3.2,3.4,0,B,0,5.6,4); fill(-.05,A+.05,B-.08,B+.12,2.8,3.05,2)
+        D.top(T(lambda u,w:np.where(u<3.6,6.2-.5*np.clip(u-2,0,2),np.where(w<.45,4.9-.4*(u-3.6),3.1))),1.); D.drop(); D.rebar(40)
+        hole(1.5,.35,2.2,2.,'o'); hole(3.3,0,1.,2.2,''); hole(5.2,.35,2.2,2.,'k'); hole(1.,3.6,.85,1.35,'o'); hole(2.5,3.6,.85,1.35,'p')
+        D.box(P(1.5,B+.08,2.62),(.1,2.5,.42) if I else (2.5,.1,.42),'plech',(.5,.16,.11),r=(.12,0,0) if I else (0,.1,0)); D.tarp(P(4.1,B,2.7),P(6.3,B,2.7),P(6.4,B+1.,2.25),P(4.1,B+1.,2.1),(.33,.36,.25),.2)
+        fill(.7,1.3,.8,1.4,5.6,6.9,1); D.rubble(P(4.8,1.4,3.05),110,1.3,.5); D.rubble(P(4.9,1.4,3.),7,1.2,.6,('drevo',)); D.rubble(P(3.4,B+.5),110,1.7,.3); D.barrel(*P(6.2,B+.5)); m=materials('a8806a',.36,.22,'9c9478')
+    if v=='sesuty':
+        D.walls(0,3.4); fill(3.2,3.4,0,B,0,3.4,4); D.top(T(lambda u,w:np.where(w<.5,3.2-1.4*np.abs(np.sin(u*1.1)),np.where((u<.5)|(u>6.1),2.4-.5*w,1.5+.7*np.sin(u*1.7)))),1.4); D.drop(); hole(1.6,.8,.9,1.,''); hole(4.6,.8,.9,1.,'')
+        D.rubble(P(1.9,1.6),240,1.6,1.3); D.rubble(P(4.6,1.6),300,1.8,1.6); D.rubble(P(3.4,1.6),34,2.6,1.7,('drevo',)); D.rubble(P(3.4,B+.4),130,2.2,.35)
+        for i in range(5): u=r.uniform(.8,5.6); D.beam(P(u,r.uniform(.5,2.5),.5),P(u+r.uniform(-1.4,1.4),r.uniform(.3,2.8),r.uniform(1.6,3.2)),.14,'drevo',tuple(.6*q for q in D.wood()))
+        D.grass([P(r.uniform(.6,6),r.uniform(.5,2.6),1.1) for _ in range(7)],22,.55); m=materials('a2906f',.55,.4,'84806f')
+    if v=='obydleny':
+        D.walls(0,3.3); D.slab(3.1,.2,3); fill(3.6,3.8,0,B,0,3.3,4); D.blast(P(.3,B,3.),.8); D.drop()
+        hole(1.,.8,1.,1.35,'p'); hole(2.4,.8,.9,1.35,'s'); hole(4.,0,1.,2.1,'d'); hole(5.5,.8,1.1,1.35,'s'); D.hole(G,1.5,.8,.9,1.2,'s')
+        D.roof(3.3,2.,ax,.22,miss=dist(P(1.7,2.,4.6),1.9),cols=[(.36,.19,.13),(.3,.16,.12),(.33,.3,.26),(.25,.2,.17)]); D.tarp(P(.5,1.5,5.4),P(3.,1.5,5.4),P(3.,B+.2,3.5),P(.5,B+.2,3.4),(.22,.3,.34),.06)
+        fill(4.6,5.2,1.1,1.7,3,6.3,1); D.bags_(P(4.8,B+.6),P(6.4,B+.6),2); D.barrel(*P(3.1,B+.5),fire=True); [D.sheet(P(5.4+.5*i,2.4,4.2),(1.,.9,.05) if I else (.9,1.,.05),ax,(0,.8,0) if I else (-.8,0,0),D.rust()) for i in range(2)]; D.fence(P(.1,B+.55),P(2.,B+.55),1.); m=materials('a58d66',.38,.2,'7f8a7c')
+    D.grass([P(r.uniform(.3,A-.3),B+r.uniform(.15,.5)) for _ in range(6)],20,.42); return D,m
+def domek():
+    D=Dum(3.1,3.1,7,131); D.walls(0,4.6); D.slab(2.5,.2,3); D.blast((3.1,.4,4.),1.1); D.drop(); D.hole('L',1.8,.7,.9,1.3,'p'); D.hole('L',1.9,3.,.8,1.1,'o'); D.hole('P',.9,0,.9,2.,'d'); D.hole('P',2.2,.8,.8,1.2,'o'); D.hole('P',1.5,3.,.8,1.1,'p')
+    D.roof(4.6,1.7,'x',.2,miss=dist((2.4,.9,5.6),1.7)); D.rubble((3.5,.5),120,.9,.45); D.ivy('P',2.7,0,4.2,.7,220); D.grass([(3.4,2.),(1.5,3.5),(2.6,3.4)],22,.45); return D,materials('9d9276',.42,.25)
+def hromada():
+    D=Dum(3.1,3.1,3.4,133); D.walls(0,2.6); D.top(lambda x,y:np.where((x<.4)|(y<.4),2.7-.45*np.maximum(x,y),.7),1.3); D.drop(); D.rubble((1.7,1.7),330,1.9,1.2); D.rubble((1.7,1.7),14,1.8,1.2,('drevo',)); D.rubble((2.9,2.9),60,1.2,.2)
+    D.box((2.1,1.4,1.1),(.7,.65,.8),'plech',(.55,.55,.52),r=(.4,.5,.3)); D.tyre(2.7,2.8); D.grass([(D.r.uniform(.5,2.8),D.r.uniform(.5,2.8),.7) for _ in range(5)],20,.5); return D,materials('9a8a6c',.6,.4)
+def obchodak():
+    "supermarket u Nádražní: propadlá plochá střecha, vytlučené výlohy, převrácené regály"
+    D=Dum(6.4,13.,5.,137); r=D.r; D.walls(0,3.7,.3,1); D.slab(3.5,.25,2); D.fill(6.1,6.45,0,13,3.5,4.4,2); D.fill(0,6.4,12.7,13.05,3.5,4.4,2)
+    for y in(3.2,6.5,9.8): D.fill(5.9,6.4,y-.2,y+.2,0,3.6,2); D.fill(2.9,3.3,y-.2,y+.2,0,3.6,2)
+    D.blast((3.2,4.2,3.6),2.6); D.blast((6.4,8.4,4.),1.5); D.blast((2.,10.8,3.6),1.3); D.drop(); D.rebar(120)
+    for y,k in((1.6,'p'),(4.85,'o'),(8.15,''),(11.3,'k')): D.hole('L',y,.25,2.7,2.5,k)
+    D.hole('P',1.7,.9,1.2,1.4,'p'); D.hole('P',4.4,0,1.8,2.4,'')
+    for i in range(7): D.box((r.uniform(1.4,5),1.5+1.6*i,.9),(3.2,.4,1.7),'plech',D.rust(),r=(r.uniform(-.7,.7),0,r.uniform(-.2,.2)))
+    ab={'P':'111101111100100','O':'111101101101111','T':'111010010010010','R':'111101110101101','A':'111101111101101','V':'101101101101010','I':'111010010010111','N':'101111111111101'}
+    ab['Y']='101101010010010'
+    for i,ch in enumerate('POTRAVINY'):
+        if i in(5,): continue
+        a=.4 if i==3 else 0
+        for q,b in enumerate(ab[ch]):
+            if b=='1': D.box((6.55,1.7+1.12*i+.26*(q%3)+a*.3*(q//3),4.35-.17*(q//3)-(.3 if a else 0)),(.1,.24,.16),'plech',(.62,.2,.13))
+    D.rubble((3.2,4.2),320,2.8,.9,('beton',),.5); D.rubble((7.,8.4),260,1.8,.7,('beton','cihla'),.5); D.rubble((2.,10.6),110,1.4,.5,('beton',)); D.rubble((7.2,3.),60,2.2,.12)
+    for x,y,a in((7.3,1.2,.5),(7.6,5.8,1.9),(7.1,11.8,2.6)): # nákupní vozíky
+        for z in(.45,.7,.95): [D.beam((x-.4*cos(a)+s*.28*sin(a),y-.4*sin(a)-s*.28*cos(a),z),(x+.4*cos(a)+s*.28*sin(a),y+.4*sin(a)-s*.28*cos(a),z),.035,'plech',(.5,.45,.4)) for s in(-1,1)]
+    D.bags_((7.6,9.2),(7.6,11.4),3); D.barrel(7.4,7.3,fire=True); D.ivy('L',.5,0,3.8,.9,260); okraj(D); return D,materials('8d9088',.25,.3)
+def socha():
+    "sloup světce na náměstí, uražená hlava a rozlámaný podstavec"
+    D=Dum(3,3,6,139); D.o[:]=0; k=(.82,.8,.72)
+    for i,(a,h) in enumerate(((2.4,.25),(1.9,.25),(1.3,.9),(1.5,.18))): z=(0,.25,.5,1.4)[i]; D.box((1.5,1.5,z+h/2),(a,a,h),'beton',k)
+    D.cyl((1.5,1.5,1.58),(1.5,1.5,3.5),.27,.22,'beton',k,14); D.box((1.5,1.5,3.6),(.75,.75,.22),'beton',k); D.cyl((1.5,1.5,3.7),(1.52,1.5,4.5),.32,.2,'beton',k,12); D.cyl((1.52,1.5,4.45),(1.54,1.5,4.95),.2,.33,'beton',k,12); D.cyl((1.54,1.5,4.95),(1.56,1.5,5.08),.33,.13,'beton',k,12)
+    D.beam((1.6,1.6,4.9),(2.05,1.9,4.55),.13,'beton',k); D.beam((2.05,1.9,4.55),(2.,2.1,4.9),.11,'beton',k); D.beam((2.05,2.12,3.9),(2.05,2.12,5.5),.045,'plech',(.4,.3,.18)); D.cyl((2.5,2.4,.16),(2.7,2.55,.2),.16,.14,'beton',k,10)
+    D.rubble((2.3,1.4),60,1.1,.25,('beton',)); D.tarp((.7,2.6,1.35),(1.6,2.55,1.4),(1.8,2.9,.05),(.6,2.9,.05),(.45,.16,.1),.1); D.grass([(.4,2.6),(2.7,.6),(2.6,2.7)],24,.4); return D,materials()
+def autobus():
+    "převrácený linkový autobus"
+    D=Dum(3,6.6,3,141); D.o[:]=0; r=D.r; co=(.45,.17,.12); w=(.55,.52,.44)
+    D.box((1.5,3.3,1.05),(2.3,5.9,1.9),'guma',(.1,.09,.08)); D.box((1.5,3.3,2.03),(2.34,5.95,.1),'plech',w); D.box((2.68,3.3,.45),(.08,5.95,.75),'plech',co); D.box((2.68,3.3,1.85),(.08,5.95,.35),'plech',w)
+    for i in range(7): D.box((2.69,.45+.95*i,1.2),(.1,.12,1.),'plech',w)
+    for x,y in((.8,1.3),(.8,5.),(2.1,1.3),(2.1,5.)): D.cyl((x,y,2.08),(x,y,2.36),.44,.44,'guma',(.08,.075,.07),16); D.cyl((x,y,2.36),(x,y,2.4),.2,.2,'plech',(.4,.3,.2),10)
+    D.box((1.5,6.28,1.1),(2.3,.08,1.9),'plech',co); D.box((1.5,6.34,1.25),(1.9,.05,.9),'sklo'); D.beam((1.4,.4,2.12),(1.6,6,2.12),.12,'plech',D.rust()); D.rubble((3.1,3),60,1.6,.15); D.bags_((3.3,.5),(3.3,2.2),2); D.tyre(3.2,4.6); D.grass([(3.2,3.6),(1,6.8),(3.1,6)],22,.4); return D,materials()
+def ruzek():
+    D=Dum(3.1,6.6,3.2,143); D.o[:]=0; r=D.r # zátaras přes ulici
+    D.bags_((2.2,.4),(2.3,3.),5); D.bags_((2.6,3.6),(2.4,6.2),4); vrak(D,(1.2,1.9),.15,(.28,.27,.25),burnt=True); vrak(D,(1.3,5.),-2.9,(.4,.24,.14)); D.box((2.5,3.3,1.),(.08,1.7,1.6),'plech',D.rust(),r=(0,.25,.1)); D.barrel(2.8,.4); D.barrel(2.9,6.3,fire=True); D.tyre(2.9,3.5); D.tyre(2.9,3.5,.21)
+    [D.beam((2.7,1.+.7*i,.1),(3.2,1.3+.7*i,1.5),.08,'plech',(.4,.25,.16)) for i in range(6)]; okraj(D,16); return D,materials()
 import functools
-VSE=dict(cinzak=cinzak,panelak=panelak,spaleny=spaleny,polovina=polovina,obchod=obchod,rodinny=rodinny,hala=hala,kontejnery=kontejnery,zbytek=zbytek,hospoda=hospoda,hotel=hotel,osetrovna=osetrovna,lekarna=lekarna,dilna=dilna,trziste=trziste,kostel=kostel,nadrazi=nadrazi,tovarna=tovarna,karavana=karavana,hlidka=hlidka,zamek=zamek,**{f'vrak{k}':functools.partial(vraky,k) for k in range(4)},**{f'sut{k}':functools.partial(pole,k) for k in range(3)},krater=krater)
+RADY='patro nizky vyhorely kramek sesuty obydleny'.split()
+VSE=dict(cinzak=cinzak,panelak=panelak,spaleny=spaleny,polovina=polovina,obchod=obchod,rodinny=rodinny,hala=hala,kontejnery=kontejnery,zbytek=zbytek,hospoda=hospoda,hotel=hotel,osetrovna=osetrovna,lekarna=lekarna,dilna=dilna,trziste=trziste,kostel=kostel,nadrazi=nadrazi,tovarna=tovarna,karavana=karavana,hlidka=hlidka,zamek=zamek,**{f'vrak{k}':functools.partial(vraky,k) for k in range(4)},**{f'sut{k}':functools.partial(pole,k) for k in range(3)},krater=krater,
+    **{f'{v}-{o}':functools.partial(rada,v,o) for v in RADY for o in 'ij'},domek=domek,hromada=hromada,obchodak=obchodak,socha=socha,autobus=autobus,zataras=ruzek)
 PXM=44
 if __name__=='__main__':
     import json

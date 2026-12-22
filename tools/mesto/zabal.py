@@ -14,5 +14,5 @@ for k,f in VSE.items():
     Image.fromarray(o).save(R+f'mesto/{k}.webp',quality=82,method=6,alpha_quality=80)
     n=Image.open(src+k+'-noc.png').convert('RGB'); lit=np.array(n).max()>30
     if lit: n.resize((w//2,h//2),Image.LANCZOS).save(R+f'mesto/{k}-noc.webp',quality=74,method=6)
-    D=f()[0]; lines.append(f"        {k}:[{w},{h},{m['fx']},{m['fy']},{m['m']},{D.w:g},{D.d:g},{int(lit)}],"); tot+=sum(os.path.getsize(q) for q in glob.glob(R+f'mesto/{k}*.webp') if re.fullmatch(k+r'(-noc)?\.webp',os.path.basename(q)))
+    D=f()[0]; lines.append(f"        '{k}':[{w},{h},{m['fx']},{m['fy']},{m['m']},{D.w:g},{D.d:g},{int(lit)}],"); tot+=sum(os.path.getsize(q) for q in glob.glob(R+f'mesto/{k}*.webp') if re.fullmatch(k+r'(-noc)?\.webp',os.path.basename(q)))
 p=R+'trosky-mesta.js'; s=open(p).read(); s=re.sub(r"(// Začátek souřadnic\n)[\s\S]*?(        // Konec souřadnic)",lambda q:q[1]+'\n'.join(lines)+'\n'+q[2],s); open(p,'w').write(s); print(len(lines),'domů',tot//1024,'KB')

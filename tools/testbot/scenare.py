@@ -1166,10 +1166,10 @@ async def city(c):
     await p.evaluate("document.getElementById('npcModalOverlay').click()")
     await c.tap('[data-cmd=mapa]')
     await c.tap('[data-go=jih]')
-    await p.wait_for_function("__city.person?.id==='jih'",timeout=18000)
+    await p.wait_for_function("__city.person?.id==='jih'",timeout=45000)
     await c.check("Hráč přešel řeku a zůstává v Bučovicích", """()=>{
         const m=__city;
-        return PPMestoPlan.district(m.hero.cell)==='Kloboučky'&&state.world.currentLocation==='bucovice'&&!m.hero.to;
+        return PPMestoPlan.district(m.hero.cell)==='Za Litavou'&&state.world.currentLocation==='bucovice'&&!m.hero.to;
     }""")
     await c.tap('[data-cmd=zavrit]')
     await c.tap('#ppCity footer [data-cmd=zpet]')

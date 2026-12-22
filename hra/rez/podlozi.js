@@ -93,12 +93,14 @@ window.PPPodlozi=(()=>{
         g.save();
         try{
             g.setTransform(1,0,0,1,1760,140);
-            // Kameny končí na okraji ulic, voda, mosty a koleje zůstávají volné.
-            g.beginPath();g.rect(-1760,-140,3520,1089);g.rect(-1760,1068,3520,119);
-            g.rect(-1760,1232,3520,528);g.rect(-1760,1187,1832,45);g.rect(751,1187,1009,45);g.clip();
+            // Kameny končí na okraji ulic, voda a mosty zůstávají volné.
+            const [a,b]=[-60,100].map(i=>PPMestoPlan.project(i,PPMestoPlan.river)),h=1.62;
+            g.beginPath();g.rect(-1760,-140,3520,1900);
+            g.moveTo(a.x+42*h,a.y-21*h);g.lineTo(b.x+42*h,b.y-21*h);g.lineTo(b.x-42*h,b.y+21*h);g.lineTo(a.x-42*h,a.y+21*h);
+            g.closePath();g.clip('evenodd');
             stamp(g,'obec','litava',-1760,-140,3520,1900);
             g.beginPath();
-            for(const p of m.cells)if(p.road||p.plaza||p.building?.id){
+            for(const p of m.cells)if(p.road&&!p.asphalt||p.plaza||p.building?.id){
                 g.moveTo(p.x-43,p.y);g.lineTo(p.x,p.y-21.5);
                 g.lineTo(p.x+43,p.y);g.lineTo(p.x,p.y+21.5);g.closePath();
             }
@@ -116,7 +118,7 @@ window.PPPodlozi=(()=>{
                 }
             }
             for(const radius of [100,132]){
-                g.beginPath();g.ellipse(0,714,radius,radius/2,0,0,7);
+                g.beginPath();g.ellipse(m.byId.kasna.x,m.byId.kasna.y,radius,radius/2,0,0,7);
                 g.strokeStyle='#19160faa';g.lineWidth=7;g.stroke();
                 g.strokeStyle='#d5bc8a77';g.lineWidth=4;g.setLineDash([6,1.5]);g.stroke();g.setLineDash([]);
             }

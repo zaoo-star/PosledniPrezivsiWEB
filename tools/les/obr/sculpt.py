@@ -139,6 +139,8 @@ def bake(ch,layers,out,mats_,tex=1024,soft=.022):
         if isinstance(b,tuple): o,w=ch.weights(P[m],soft*2.2,lambda p:p[0] in b); b1[m],b2[m],w2[m]=o[:,0],o[:,1],w
         else: b1[m]=b2[m]=b
         if emit: em[m]=255; col[m]=emit; U[m]=0
+    if hasattr(ch,'klid'): # model vznikl v jiné póze, klid převádí každou kost do prvního snímku
+        h=np.c_[P,np.ones(nv)]; A=np.einsum('nij,nj->ni',ch.klid[b1],h)[:,:3]; B=np.einsum('nij,nj->ni',ch.klid[b2],h)[:,:3]; P=A*(1-w2)[:,None]+B*w2[:,None]
     # do prostoru první kosti; u druhé počítá shader s posunutím z klidové pózy
     inv=np.linalg.inv(ch.M); loc=P; ln=Nn
     S=ch.src; hd=S['hdr']; head=struct.pack('<HHHBBBBBx',nv,len(Bt),S['nb'],S['nf'],*hd[:3],9)

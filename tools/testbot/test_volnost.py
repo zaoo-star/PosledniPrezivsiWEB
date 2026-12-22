@@ -126,15 +126,15 @@ class Ulice(unittest.TestCase):
         return self.page.locator('#ppCity [data-cmd="'+name+'"]').first
 
     def target(self,ident):
-        self.page.wait_for_function('id=>M.targets.some(o=>o.p.id===id)',arg=ident)
-        a=self.js('id=>{const h=M.targets.filter(o=>o.p.id===id).at(-1);return [h.x,h.y]}',ident)
+        self.page.wait_for_function('id=>M.targets.some(o=>o.p.id===id&&!o.label)',arg=ident)
+        a=self.js('id=>{const h=M.targets.filter(o=>o.p.id===id&&!o.label).at(-1);return [h.x,h.y]}',ident)
         b=self.page.locator('.bc-view canvas').bounding_box()
         self.page.touchscreen.tap(b['x']+a[0],b['y']+a[1])
 
     def test_osvetleni_namesti(self):
         values=self.js("""()=>{
             const g=M.g,radial=g.createRadialGradient,rows=[];
-            const pole=M.cell(14,17).building;
+            const pole=M.props.find(p=>p.art==='lampa');
             // Měříme skutečné parametry světla u jedné lampy, nikoli odlesky vody a ohně.
             if(pole.art!=='lampa')throw Error('Chybí lampa');
             M.camera={x:pole.x,y:pole.y};
@@ -201,7 +201,7 @@ class Ulice(unittest.TestCase):
         }""")
         self.assertTrue(self.button('vystrel').is_disabled())
         self.js("""()=>{
-            const a=M.cell(18,15);
+            const a=M.cell(18,13);
             PPUlice.pick(M,[],a,a.x,a.y);
             PPUlice.retarget(M,'zem');
         }""")
@@ -211,10 +211,10 @@ class Ulice(unittest.TestCase):
 
     def test_most_pres_litavu(self):
         self.js("""()=>{
-            const a=M.cell(22,22);
+            const a=M.cell(27,31);
             Object.assign(M.hero,{cell:a,x:a.x,y:a.y});
-            window.span=M.cell(24,24).span;
-            window.aimBridge=()=>PPUlice.pick(M,[],M.cell(24,24),0,1008);
+            window.span=M.cell(27,34).span;
+            window.aimBridge=()=>PPUlice.pick(M,[],M.cell(27,34),-294,1281);
         }""")
         self.button('mirit').tap()
         for i in range(3):
@@ -222,10 +222,10 @@ class Ulice(unittest.TestCase):
             self.assertEqual(self.page.locator('.bc-shot b').text_content(),'Most přes Litavu')
             self.button('vystrel').tap()
         self.assertEqual(self.js("""[span.gone,span.tiles.every(t=>t.blocked&&!t.bridge),
-            M.people.every(p=>!p.cell.blocked&&p.cell!==M.hero.cell&&p.route.length>0),!!M.path(M.hero.cell,[M.cell(26,26)])]"""),
+            M.people.every(p=>!p.cell.blocked&&p.cell!==M.hero.cell&&p.route.length>0),!!M.path(M.hero.cell,[M.byId.jih.entries[0]])]"""),
             [True,True,True,True])
         self.js('PPMesto.close();state.cityDamage=JSON.parse(localStorage.survival_hero_save).cityDamage;PPMesto.open()')
-        self.assertTrue(self.js('M.cell(24,24).blocked&&M.cell(24,24).span.gone'))
+        self.assertTrue(self.js('M.cell(27,34).blocked&&M.cell(27,34).span.gone'))
 
     def test_vsechny_mestske_objekty(self):
         self.button('mirit').tap()
@@ -242,4 +242,4 @@ class Ulice(unittest.TestCase):
                     fail.push([p.art,M.shot?.reason]);
             }
             return [M.objects.length,fail,getAmmoCount('arrow')];
-        }"""),[228,[],45])
+        }"""),[330,[],45])

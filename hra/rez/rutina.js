@@ -16,13 +16,13 @@ window.PPRutina=(()=>{
         sara:[['zapad','search','Třídí poštu'],['trh','chat','Předává balíček'],['jih','chat','Doručuje dopis'],['zapad','rest','Čeká na karavanu']],
         tibor:[['sever','work','Maže převody'],['dilna','search','Shání součástky'],['sever','scan','Sleduje lopatky'],['sever','scan','Hlídá chod mlýna']],
         rada:[['vychod','search','Hledá náhradní díly'],['dilna','work','Opravuje čerpadlo'],['kasna','scan','Zkouší průtok vody'],['vychod','rest','Odpočívá po směně']],
-        zora:[['vlak','scan','Prohlíží trať'],['deska','work','Vyvěšuje jízdní řád'],['vlak','work','Seřizuje hodiny'],['vlak','scan','Hlídá nástupiště']],
+        zora:[['vlak','scan','Prohlíží nástupiště'],['deska','work','Vyvěšuje jízdní řád'],['vlak','work','Seřizuje hodiny'],['vlak','scan','Hlídá nástupiště']],
         boris:[['jih','work','Kontroluje úly'],['park','scan','Prohlíží květy'],['trh','chat','Nabízí med'],['jih','rest','Odpočívá u úlů']],
-        kuba:[[null,'work','Opravuje prkna'],['vlak','search','Shání pražce'],[null,'scan','Kontroluje mosty'],[null,'scan','Hlídá přechod']]
+        kuba:[[null,'work','Opravuje prkna'],['vlak','search','Shání prkna'],[null,'scan','Kontroluje mosty'],[null,'scan','Hlídá přechod']]
     };
     const towards={trh:'na trh',kasna:'ke kašně',zamek:'k zámku',deska:'k nástěnce',pivo:'do hospody',
         doktor:'do ordinace',lek:'do lékárny',park:'na zahradu',dilna:'do dílny',hotel:'do hotelu',
-        chram:'ke kostelu',sever:'do Černčína',zapad:'do Maref',vychod:'do Vícemilic',vlak:'na nádraží',jih:'do Klobouček'};
+        chram:'ke kostelu',sever:'na Kalvárii',zapad:'na Slavkovskou',vychod:'do fabriky',vlak:'na nádraží',jih:'na pole za Litavu'};
     const night=()=>state.time.hours<6||state.time.hours>=20;
     function init(m){
         m.chatAfter=performance.now()+1700;
@@ -68,7 +68,7 @@ window.PPRutina=(()=>{
         if(rain&&!late&&p.turn%3!==1){
             const roofs=['pivo','dilna','hotel','chram','doktor','zamek','lek','vlak','zapad','vychod','sever','jih']
                 .map(k=>m.byId[k]).filter(q=>q&&!q.gone);
-            const cost=b=>distance(b,p.cell)+4*m.people.filter(q=>q!==p&&b.entries.includes(destination(q))).length;
+            const cost=b=>distance(b,p.cell)+7*m.people.filter(q=>q!==p&&b.entries.includes(destination(q))).length;
             const roof=roofs.sort((a,b)=>cost(a)-cost(b))[0];
             task=[roof?.id,'rest','Schovává se před deštěm'];
         }else if(late&&p.id==='jan'){

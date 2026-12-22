@@ -91,7 +91,7 @@ window.PPMesto=(()=>{
                 (lead?'<small data-noi18n class="bc-lead">'+lead+'</small>':'')+'</span></button>';
         }).join('');
         sheet(m,persons?'Lidé v ulicích':'Plán města',
-            (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas>')+
+            (persons?'':'<canvas id="bcMap" width="680" height="360" aria-label="Plán ulic"></canvas><a class="bc-osm" data-noi18n href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>')+
             (persons?story?.bookButton()||'':PPSousede.clue(m))+repair+'<div class="bc-grid'+(persons&&story?' bc-locals':'')+'">'+(rows||'V ulicích nikdo nezůstal.')+'</div>',persons?'Vyber, za kým dojít':'Klepni na plán nebo vyber cíl');
         if(!persons){
             const map=m.$('#bcMap');PPMestoArt.drawPlan(m,map);
@@ -256,7 +256,7 @@ window.PPMesto=(()=>{
         ela:'Jablka z Maref!',rosa:'Karty nelžou…',jan:'Klidnou cestu!',otakar:'Polívka je hotová!',
         milena:'Všechno v pořádku?',karla:'Pozor na záhon!',vitek:'Něco na opravu?',lea:'Máme volno!',
         urban:'Dveře jsou otevřené.',sara:'Neseš dopis?',tibor:'Dneska fouká!',rada:'Zdravím tě!',
-        zora:'Pozor u kolejí!',boris:'Neboj, nebodnou.',kuba:'Zdravím na mostě!'
+        zora:'Pozor u nástupiště!',boris:'Neboj, nebodnou.',kuba:'Zdravím na mostě!'
     };
     // Oslovení cestou nikdy nezastaví chůzi ani neotevře nabídku.
     function greet(m,now){
@@ -276,7 +276,13 @@ window.PPMesto=(()=>{
             const next=h.path[0];
             const blocked=!h.to&&next&&m.people.some(p=>p.cell===next||p.to===next);
             if(!blocked){m.traffic=0;step(h,dt);}
-            else if((m.traffic=(m.traffic||0)+dt)>2700){
+            else if((m.traffic=(m.traffic||0)+dt)>900&&m.traffic-dt<=900){
+                // Kdo stojí v průchodu delší chvíli, toho zkus obejít.
+                const busy=new Set(m.people.flatMap(p=>p.to?[p.cell,p.to]:[p.cell]));
+                const around=m.path(h.cell,[h.path.at(-1)],busy);
+                if(around?.length)h.path=around;
+            }
+            else if(m.traffic>2700){
                 h.path=[];h.frame=0;m.walk=false;m.end=m.target=null;
                 note(m,'Ulice je zrovna plná. Zkus to za chvíli.');
             }

@@ -189,7 +189,7 @@ class Litava(unittest.TestCase):
             const flood=cross();
             window._invasionEventCache={active:true,progress:75};
             return [free,flood,cross(),PPSvet.price(),before===JSON.stringify(state.cityDamage||{})];
-        }"""),[3,2,3,3,True])
+        }"""),[2,1,2,3,True])
         self.assertEqual(self.js("""()=>{
             const k=PPKraj,s=k.get(),id=k.caravan().id;
             state.world.currentLocation=id;state.resources.scrap=2;state.resources.fuel=0;

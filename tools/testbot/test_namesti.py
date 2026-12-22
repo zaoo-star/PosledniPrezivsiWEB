@@ -31,7 +31,7 @@ MOCK = """name => {
             push(){return ref(path+'/'+name+'-'+(++count))},
             orderByKey(){return this},limitToLast(n){return this},
             on(event,fn,err){
-                if(!path.startsWith('.info/')&&!path.startsWith('presence/bucovice-walk-v1/'))return;
+                if(!path.startsWith('.info/')&&!path.startsWith('presence/bucovice-walk-v2/'))return;
                 listen.set(path.startsWith('.info')?path:event,fn);
                 if(path.startsWith('.info'))fire(path,path.endsWith('connected')?connected:0);
             },
@@ -100,13 +100,13 @@ class Namesti(unittest.TestCase):
             a.evaluate("""()=>{cmd('mapa');document.querySelector('#ppCity [data-go=pivo]').click()}""")
             a.wait_for_function('town.hero.to!==null')
             self.assertGreater(a.evaluate('town.hero.duration'),680)
-            a.wait_for_function("writes.some(w=>w.data.i!==18||w.data.j!==19)")
+            a.wait_for_function("writes.some(w=>w.data.i!==20||w.data.j!==16)")
             move=relay(a,d,'child_changed')
             d.wait_for_function('town.guests[0].frame>0')
             self.assertEqual(d.evaluate('town.guests[0].cell.i'),move['data']['i'])
             d.evaluate("""()=>{for(const x of [{i:99},{at:Date.now()-19000},{dir:-1},{name:2}]){
-                fire('child_added',{name:'X',at:Date.now(),i:18,j:19,dir:0,...x},'bad')}
-                fire('child_added',{name:'<img onerror=123>',at:Date.now(),i:18,j:19,dir:0},'strange');
+                fire('child_added',{name:'X',at:Date.now(),i:20,j:16,dir:0,...x},'bad')}
+                fire('child_added',{name:'<img onerror=123>',at:Date.now(),i:20,j:16,dir:0},'strange');
                 cmd('hraci')}""")
             self.assertEqual(d.evaluate('town.guests.length'),2)
             self.assertEqual(d.locator('.bc-guests img').count(),0)

@@ -17,7 +17,7 @@ views=dict(mutant=(1,'{guard:true}'),experiment=(7,'{guard:true}'),mutant_brute=
     mutant_behemoth=(1,'{guard:true}'),mutant_giant=(7,'{attack:.2}'),giant_mutant=(0,'{guard:true}'),ice_mutant=(1,'{guard:true}'),
     fire_mutant=(7,'{guard:true}'),electric_mutant=(1,'{attack:.2}'),
     zombie=(1,'{guard:true}'),feral=(7,'{walk:.3}'),ghoul=(1,'{walk:.6}'),toxic_zombie=(7,'{guard:true}'),glowing_ghoul=(1,'{guard:true}'),
-    glowing_one=(0,'{guard:true}'),ghost=(1,'{guard:true}'))
+    robot=(1,'{guard:true}'),glowing_one=(0,'{guard:true}'),ghost=(1,'{guard:true}'))
 
 
 def render(names):

@@ -1,7 +1,11 @@
 // Podklad a městské památky se připraví pouze při vstupu do města.
 window.PPMestoArt=(()=>{
     'use strict';
-    const {N,project,unit}=PPMestoPlan;
+    const {N,project,unit,river}=PPMestoPlan;
+    // Rovina ulic: u běží po proudu Litavy, v od náměstí k řece. Políčko měří 59,4 jednotky.
+    const step=59.397,flow=project(19,river);
+    const plane=(g,x,y)=>g.transform(.70711,.35355,-.70711,.35355,x,y);
+    const onPlane=(o,u,v)=>[o.x+(u-v)*.70711,o.y+(u+v)*.35355];
     function buffer(w,h){
         const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d');
     }
@@ -63,10 +67,11 @@ window.PPMestoArt=(()=>{
         for(const t of m.cells)if(t.road||t.plaza||t.building?.id)tile(t.x,t.y,44,22,'#574932');
         for(const t of m.cells)if(t.road||t.plaza||t.building?.id)tile(t.x,t.y,43,21.5,t.plaza?square:road);
         // Kružba kolem kašny a dvě řady obroubených kamenů.
+        const well=m.byId.kasna;
         for(let k=0;k<94;k++){
             const a=k*.067,b=a+.059;
             for(const rad of [98,132]){
-                line(g,k%2?'#4a4234':'#82765d',6,Math.cos(a)*rad,714+Math.sin(a)*rad*.5,Math.cos(b)*rad,714+Math.sin(b)*rad*.5);
+                line(g,k%2?'#4a4234':'#82765d',6,well.x+Math.cos(a)*rad,well.y+Math.sin(a)*rad*.5,well.x+Math.cos(b)*rad,well.y+Math.sin(b)*rad*.5);
             }
         }
         for(const t of m.cells){
@@ -86,65 +91,55 @@ window.PPMestoArt=(()=>{
             if((t.road||t.plaza)&&r()<.32)stains(g,r,t.x,t.y,.39+r()*.7,r()<.18);
             if(t.building&&r()<.44)stains(g,r,t.x-23,t.y+15,.9,false);
         }
-        PPPatina.city(g);
-        // Litava a tři mosty. Okraje a šířka odpovídají průchozím polím.
-        const Y=21*48;
-        g.fillStyle='#333c39';g.fillRect(-1760,Y-54,3520,108);
-        for(let k=0;k<6400;k++){
+        PPPatina.city(g,well);
+        // Litava teče podél osy i, mosty na Nádražní a Sokolovské ji kříží. Šířka odpovídá polím.
+        const half=step*1.5;
+        g.save();plane(g,flow.x,flow.y);
+        g.fillStyle='#333c39';g.fillRect(-2600,-half,5200,2*half);
+        for(let k=0;k<7600;k++){
             g.fillStyle=['#a2b99833','#1d34344a','#897d6835','#b1d6cb29'][k%4];
-            g.fillRect(r()*3500-1750,Y-53+106*r(),2+r()*40,.5+r()*2.2);
+            g.fillRect(r()*3400-1700,half*(2*r()-1),2+r()*46,.6+r()*2.4);
         }
-        for(const s of [-1,1]){
-            for(let x=-1440;x<1440;x+=23){
-                const y=Y+s*(57+r()*5);
-                oval(g,x,y,19,10,'#272320');oval(g,x,y-3,17,8,s<0?'#595445':'#5d5547');
-                if(r()<.7)for(let k=0;k<10;k++)line(g,k%2?'#5c593c':'#867458',1.8,x+k,y,x+k+r()*9-4,y-8-r()*14);
-            }
+        const deep=g.createLinearGradient(0,-half,0,half);
+        for(const [t,col] of [[0,'#090d0ce6'],[.1,'#172019b3'],[.3,'#16343380'],[.68,'#54777361'],[.9,'#202c2470'],[1,'#10100cc9']])
+            deep.addColorStop(t,col);
+        g.fillStyle=deep;g.fillRect(-2600,-half,5200,2*half);
+        // Naplaveniny, mastné skvrny a trosky v řečišti.
+        for(let k=0;k<46;k++){
+            const x=r()*2700-1350,y=(r()*2-1)*(half-20),w=9+r()*38;
+            oval(g,x,y,w,w*.45,k%3?'#3f3a2a8c':'#6d6a3f42');
+            for(let q=0;q<7;q++)oval(g,x+(r()-.5)*w*1.7,y+(r()-.5)*w*.8,1+r()*5,1+r()*3,q%2?'#8a7f69':'#2a2620');
         }
-        // Stíny břehů a odrazy jsou součástí jediné textury i po ztrátě mostu.
-        if(!fieldArt.eco()){
-            const river=g.createLinearGradient(0,Y-54,0,Y+54);
-            for(const [t,col] of [[0,'#090d0ce6'],[.11,'#172019b3'],[.3,'#16343380'],[.68,'#54777361'],[.88,'#202c2470'],[1,'#10100cc9']])
-                river.addColorStop(t,col);
-            g.fillStyle=river;g.fillRect(-1760,Y-54,3520,108);
-            for(let k=0;k<790;k++){
-                const x=Math.sin(577*k)*1390,y=Y+Math.sin(k*17)*49;
-                const a=k%4;
-                line(g,a===0?'#b4d7cf4d':a===1?'#030a1159':'#8caa8e38',.65+k%3*.39,
-                    x,y,x+3,y-1,x+7+k%9,y+.3,x+11+k%9,y-.65);
-            }
+        g.restore();
+        for(const s of [-1,1])for(let u=-1650;u<1650;u+=15){
+            const [x,y]=onPlane(flow,u,s*(half+3+r()*7));
+            oval(g,x,y,12,7,'#272320');oval(g,x,y-3,10,5.5,s<0?'#595445':'#5d5547');
+            if(r()<.5)for(let k=0;k<8;k++)line(g,k%2?'#5c593c':'#867458',1.7,x+k,y,x+k+r()*9-4,y-8-r()*14);
         }
         // Pod každým mostem si ponecháme původní hladinu i oba břehy.
         m.bridges=[];
-        for(const x of [-672,0,672]){
-            const water=buffer(208,192);
-            water.drawImage(g.canvas,1760+x-104,140+Y-104,208,192,0,0,208,192);
-            const tiles=m.cells.filter(t=>t.bridge&&Math.abs(t.x-x)<=84);
-            const bridge={x,y:Y,tiles,water:water.canvas,art:'bridge',name:'Most přes Litavu'};
+        const spans=[...new Set(m.cells.filter(t=>t.bridge).map(t=>t.i))].filter((i,k,all)=>all[k-1]!==i-1);
+        for(const first of spans){
+            const tiles=m.cells.filter(t=>t.bridge&&t.i>=first&&t.i<first+3);
+            const at=project(first+1,river),water=buffer(380,260);
+            water.drawImage(g.canvas,1760+at.x-190,140+at.y-130,380,260,0,0,380,260);
+            const bridge={...at,tiles,art:'bridge',name:'Most přes Litavu'};
+            // Zřícený most odkryje jen svůj půdorys, okolní ulice zůstanou.
+            bridge.sink=c=>{
+                c.save();c.beginPath();
+                for(const [u,v] of [[-97,-112],[97,-112],[97,112],[-97,112]])c.lineTo(...onPlane(at,u,v));
+                c.closePath();c.clip();c.drawImage(water.canvas,at.x-190,at.y-130);c.restore();
+            };
             for(const t of tiles)t.span=bridge;
             m.bridges.push(bridge);
-            g.fillStyle='#312118';g.fillRect(x-98,Y-75,196,156);
-            for(let k=-75;k<75;k+=10){
-                const y=Y+k;
-                g.fillStyle='hsl(28 23% '+(22+r()*12)+'%)';g.fillRect(x-95,y,190,9);
-                line(g,'#ecd1967a',1,x-94,y,x+94,y);
-                for(const d of [-80,80])oval(g,x+d,y+4,2,1.5,'#2c2317');
-            }
-            for(const s of [-1,1]){
-                const a=x+s*94;
-                for(let k=-70;k<=70;k+=35){line(g,'#3b2619',8,a,Y+k,a,Y+k-28);oval(g,a,Y+k-28,5,2,'#b49768');}
-                line(g,'#49362c',5,a,Y-94,a,Y+45);line(g,'#c7a46d',1,a-2,Y-94,a-2,Y+45);
-            }
+            span(g,r,at);
         }
-        for(const x of [-672,0,672])bridgeDamage(g,r,x,Y);
-        for(let x=80;x<=740;x+=14)line(g,'#4a3626',5,x,1196,x+6,1223);
-        for(const y of [1200,1218]){line(g,'#292725',4,80,y,740,y);line(g,'#b2aa95',1,80,y-2,740,y-2);}
         g.save();g.beginPath();g.rect(-1760,-140,3520,1900);
         g.moveTo(0,-18);g.lineTo(1632,798);g.lineTo(0,1614);g.lineTo(-1632,798);g.closePath();
         g.fillStyle='#16140fa8';g.fill('evenodd');g.restore();
         m.outside=[];
         for(let i=-3;i<N+4;i++)for(let j=-3;j<N+4;j++){
-            if(i>=0&&j>=0&&i<N&&j<N||Math.abs(i+j-48)<=2||r()<.23)continue;
+            if(i>=0&&j>=0&&i<N&&j<N||Math.abs(j-river)<=2||r()<.23)continue;
             const {x,y}=project(i,j);
             m.outside.push({x,y,art:Math.floor(r()*5),size:.61+r()*.49});
         }
@@ -328,53 +323,48 @@ window.PPMestoArt=(()=>{
         line(g,'#885738',5,-24,14,18,3);line(g,'#33201c',3,-20,-12,21,15);
         g.restore();
     }
-    function bridgeDamage(g,r,x,Y){
-        if(!fieldArt.eco()){
-            g.save();g.translate(x,Y);
-            let seed=73411+x;
-            const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-            const deck=g.createLinearGradient(-95,0,95,0);
-            for(const [t,col] of [[0,'#140c09cf'],[.15,'#2c22178a'],[.48,'#d7ab6229'],[.71,'#56493238'],[.98,'#191916ec']])
-                deck.addColorStop(t,col);
-            g.fillStyle=deck;g.fillRect(-95,-75,190,150);
-            for(let k=0;k<15;k++){
-                const y=k*10-75;
-                for(let j=0;j<20;j++){
-                    const a=-89+rnd()*161,b=y+1+rnd()*7;
-                    line(g,rnd()<.42?'#e7c89d42':'#1f140d7d',.5+rnd()*.8,a,b,a+4,b-.7,Math.min(91,a+5+rnd()*38),b+.4);
-                }
-                for(const a of [-80,80]){
-                    oval(g,a,y+4,2.4,1.9,'#17140f');
-                    oval(g,a-.4,y+3.5,1.4,1.2,'#ac8c68');
-                }
+    // Betonový silniční most: propadlá deska, výztuž, prkna přes díry a zbytky zábradlí.
+    function span(g,r,at){
+        const w=90,l=108,edge=(u,v,h=0)=>{const [x,y]=onPlane(at,u,v);return [x,y-h];};
+        poly(g,'#0b0d0bb0',...edge(w,-l),...edge(w+34,-l+8),...edge(w+34,l),...edge(w,l));
+        poly(g,'#3b372f',...edge(w,-l),...edge(w,l),...edge(w,l,-17),...edge(w,-l,-17));
+        line(g,'#85806f',2,...edge(w,-l),...edge(w,l));
+        for(let k=0;k<11;k++){const v=(r()*2-1)*l;line(g,'#1a1612b8',2+r()*4,...edge(w,v),...edge(w,v,-6-r()*11));}
+        g.save();plane(g,at.x,at.y);
+        g.fillStyle='#57534a';g.fillRect(-w,-l,2*w,2*l);
+        for(let k=0;k<900;k++){g.fillStyle=k%3?'#2824204a':'#a39c8838';g.fillRect(r()*2*w-w,r()*2*l-l,1+r()*9,1+r()*5);}
+        for(const s of [-1,1]){
+            g.fillStyle='#77725f';g.fillRect(s<0?-w:w-17,-l,17,2*l);
+            line(g,'#26221d',3,s*(w-18),-l,s*(w-18),l);
+            for(let v=-l;v<l;v+=27)line(g,'#2a2620a0',1.5,s*w,v,s*(w-17),v);
+        }
+        for(let v=-l+8;v<l;v+=40)if(r()<.75){g.fillStyle='#b9b09075';g.fillRect(-2.5,v,5,22);}
+        for(let k=0;k<17;k++){
+            let x=(r()*2-1)*w*.8,y=(r()*2-1)*l;
+            for(let q=0;q<7;q++){const a=x+(r()-.5)*24,b=y+(r()-.5)*24;line(g,'#14110ed0',1+r()*1.6,x,y,a,b);x=a;y=b;}
+        }
+        // Díry až na hladinu, trčící dráty a provizorní prkna.
+        for(const [x,y,s] of [[-47,-38,31],[38,50,35],[52,-66,20]]){
+            const rim=n=>Array.from({length:15},(_,k)=>{const d=s*n*(.72+.4*Math.abs(Math.sin(k*2.3+s)));return [x+Math.cos(k*.419)*d,y+Math.sin(k*.419)*d];}).flat();
+            poly(g,'#8b8473',...rim(1.13));poly(g,'#1b2624',...rim(1));
+            for(let k=-2;k<=2;k++){line(g,'#6b412b',2,x-s*.95,y+k*s*.33,x+s*(.1+r()*.7),y+k*s*.33);line(g,'#6b412b',2,x+k*s*.33,y-s*.9,x+k*s*.33,y+s*(r()*.7-.1));}
+        }
+        for(const [x,y,a] of [[36,50,.2],[-44,-36,-.13]])for(let k=0;k<4;k++){
+            g.save();g.translate(x+k*3,y-26+k*15);g.rotate(a+(r()-.5)*.14);
+            g.fillStyle='#17120cb0';g.fillRect(-47,2,95,13);g.fillStyle='hsl(28 22% '+(25+r()*13)+'%)';g.fillRect(-48,0,95,12);
+            line(g,'#d6bd9166',1,-47,1,46,1);oval(g,-42,6,2,2,'#241c14');oval(g,41,6,2,2,'#241c14');g.restore();
+        }
+        g.restore();
+        for(const s of [-1,1]){
+            const posts=[];
+            for(let v=-l;v<=l;v+=27){
+                const lost=r()<.2,lean=(r()-.5)*(r()<.3?22:4),a=edge(s*(w-4),v),b=[a[0]+lean,a[1]-(lost?6:25)];
+                line(g,'#1d1712',6,...a,...b);line(g,'#7d5a40',3,...a,...b);posts.push(lost?null:b);
             }
-            for(const s of [-1,1]){
-                const a=s*93;
-                for(let k=-70;k<=70;k+=35){
-                    line(g,'#1b140db8',6,a,k,a-14,k+6);
-                    line(g,'#38241a',8,a,k,a,k-28);
-                    line(g,'#a97a47',2,a-2,k,a-2,k-28);
-                    oval(g,a,k-28,5,2.6,'#cfb482');
-                    if(k<70){
-                        line(g,'#161c19',3,a,k-18,a+2,k-1,a,k+17);
-                        line(g,'#b08c54',1,a-1,k-18,a+1,k-1,a-1,k+17);
-                    }
-                }
-            }
-            g.restore();
-        }
-        for(let j=0;j<50;j++){
-            const a=x+r()*180-90,b=Y+Math.floor(r()*14-7)*10+5;
-            line(g,'#22170ebd',r()*2,a,b,a+r()*38-18,b+.7);
-        }
-        for(const [a,b] of [[-89,12],[44,46],[9,-35]]){
-            poly(g,'#141617',x+a,Y+b,x+a+40,Y+b-3,x+a+25,Y+b+3,x+a+37,Y+b+7,x+a-2,Y+b+9);
-            line(g,'#7f705c',3,x+a,Y+b+9,x+a+22,Y+b+6);
-        }
-        for(let j=0;j<4;j++){
-            const a=x-89+j*54;
-            line(g,'#382d25',8,a,Y-54,a+49,Y-38);
-            line(g,'#876548',4,a,Y-55,a+49,Y-39);
+            posts.forEach((b,k)=>{
+                const a=posts[k-1];if(!a||!b||r()<.12)return;
+                for(const h of [0,11]){line(g,'#1f1813',4,a[0],a[1]+h,b[0],b[1]+h);line(g,h?'#6d4d38':'#97714d',1.8,a[0],a[1]+h,b[0],b[1]+h);}
+            });
         }
     }
     // Každé světlo se kreslí jednou. Intenzitu určuje jen místní čas.
@@ -384,13 +374,18 @@ window.PPMestoArt=(()=>{
         return u*u*(3-2*u);
     }
     function cables(g,m,lit){
-        for(const side of [-1,1]){
+        const home=m.byId.zamek;
+        if(home.gone)return;
+        m.wires??=[-1,1].map(side=>m.props.filter(p=>p.art==='lampa'&&(p.x-home.x)*side>40)
+            .sort((a,b)=>Math.hypot(a.x-home.x,a.y-home.y)-Math.hypot(b.x-home.x,b.y-home.y))[0]);
+        m.wires.forEach((pole,n)=>{
+            const side=n?1:-1;
             for(let j=0;j<2;j++){
-                const pole=m.cell(side===1?17:14,side===1?14:17).building;
-                if(!pole||pole.gone||m.byId.zamek.gone)continue;
-                let px=36*side,py=496;
+                if(!pole||pole.gone)continue;
+                const x0=home.x+36*side,y0=home.y-40,y1=pole.y-pole.size*unit;
+                let px=x0,py=y0;
                 for(let k=1;k<=25;k++){
-                    const u=k/25,x=side*(36+u*90),y=496+u*(pole.y-pole.size*unit-496)+Math.sin(Math.PI*u)*(18+j*6);
+                    const u=k/25,x=x0+u*(pole.x-x0),y=y0+u*(y1-y0)+Math.sin(Math.PI*u)*(24+j*8);
                     line(g,j?'#251d18':'#14130fe8',j?1.13:2.1,px,py,x,y);
                     if(j===0&&k%7===1){
                         const sway=side*.45;
@@ -403,7 +398,7 @@ window.PPMestoArt=(()=>{
                     px=x;py=y;
                 }
             }
-        }
+        });
     }
     function lamp(g,x,y,h,lit){
         g.save();g.translate(x,y);g.transform(1,0,Math.sin(x+y)*.091,1,0,0);
@@ -519,7 +514,7 @@ window.PPMestoArt=(()=>{
         for(const p of m.guests||[])dot(p,6,'#68bbff');
         dot(m.hero,8,'#caff56');
         g.font='24px "PA Oswald", sans-serif';g.lineWidth=5;g.strokeStyle='#21160f';g.fillStyle='#ffe1a3';
-        for(const [text,x,y] of [['Černčín',234,55],['Marefy',66,144],['Vícemilice',526,134],['Kloboučky',362,316],['Litava',95,230]]){
+        for(const [text,x,y] of [['Kalvárie',336,36],['Legionářská',500,155],['Náměstí Svobody',412,122],['Zámek',300,208],['Nádražní',384,262],['Litava',130,250]]){
             g.strokeText(text,x,y);g.fillText(text,x,y);
         }
     }
@@ -547,10 +542,10 @@ window.PPMestoArt=(()=>{
         const sw=Math.min(m.ground.width,Math.ceil(left+w/z+1761))-sx;
         const sh=Math.min(m.ground.height,Math.ceil(top+h/z+141))-sy;
         if(sw>0&&sh>0)g.drawImage(m.ground,sx,sy,sw,sh,sx-1760,sy-140,sw,sh);
-        if(top+h/z>944&&top<1064)for(let k=0;k<80;k++){
-            const x=(k*123+now*.026)%2410-1205;
-            if(m.bridges.some(b=>!b.gone&&Math.abs(b.x-x)<100))continue;
-            line(g,'#ecfac140',1,x,960+k*31%97,x+10+Math.sin(k+now*.004)*7,960+k*31%97);
+        for(let k=0;k<80;k++){
+            const u=(k*123+now*.026)%2310-1155,v=k*31%150-75,[x,y]=onPlane(flow,u,v);
+            if(x<left-20||x>left+w/z+20||y<top-20||y>top+h/z+20||m.bridges.some(b=>!b.gone&&Math.abs((b.x-flow.x)/.70711-u)<116))continue;
+            const n=9+Math.sin(k+now*.004)*7;line(g,'#ecfac140',1,x,y,x+n,y+n*.5);
         }
         PPObloha.ground(g,{left,top,w,h,z},'obec',now);
         PPUlice.ground(m,now,inView);
@@ -739,7 +734,7 @@ window.PPMestoArt=(()=>{
                 labels.push({p,height:height+10,person:false,fade});
             }
         }
-        if(inView({x:0,y:585},180))cables(g,m,lit);
+        if(inView(m.byId.zamek,330))cables(g,m,lit);
         PPPatina.light(g,{left,top,w,h,z},'obec',now,hero,[]);
         fx?.air(g,{left,top,w,h,z},'obec',now);
         PPObloha.sky(g,{left,top,w,h,z},'obec',now,hero,hero.dir,null,[]);

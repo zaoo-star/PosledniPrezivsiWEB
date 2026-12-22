@@ -4,7 +4,7 @@ window.PPNamesti=(()=>{
     const T=(cs,en)=>window.PP_LANG==='en'?en:cs;
     const label=()=>T('Hráči','Players');
     const clean=n=>typeof n==='string'?[...n.slice(0,100).replace(/[\p{C}<>]/gu,'').trim()].slice(0,24).join(''):'';
-    const channel='presence/bucovice-walk-v1/sessions';
+    const channel='presence/bucovice-walk-v2/sessions';
     const ttl=16000;
     const stamp=()=>firebase.database.ServerValue.TIMESTAMP;
     const identity=()=>typeof multiplayerEnabled!=='undefined'&&multiplayerEnabled&&firebaseDB&&

@@ -89,24 +89,18 @@ window.PPPatina=(()=>{
         }
         g.restore();
     }
-    function city(g){
-        const r=rng(411);
-        for(const sign of [-1,1]){
-            street(g,r,sign*271,756,sign*989,0,109,38);
-            street(g,r,sign*672,432,0,497,91,36);
-            street(g,r,sign*672,1093,0,172,80,34);
-            street(g,r,sign*87,373,sign*512,256,57,16);
-            street(g,r,sign*293,861,sign*268,-134,55,17);
+    // Asfalt a chodníky vedou po skutečných ulicích, kolem kašny popraskaná dlažba.
+    function city(g,well){
+        const r=rng(411),{streets,project}=PPMestoPlan;
+        const paved={'Slavkovská':1,'Legionářská':1,'Komenského':1,'Nádražní':1,'Revoluční':1,'Sokolovská':1,'Dvorská':.9,'Mírová':.9,'Vyškovská':.9};
+        for(const [name,...p] of streets)if(paved[name])for(let k=2;k<p.length;k+=2){
+            const a=project(p[k-2]-.5,p[k-1]-.5),b=project(p[k]-.5,p[k+1]-.5);
+            street(g,r,a.x,a.y,b.x-a.x,b.y-a.y,76*paved[name],20);
         }
-        street(g,r,0,122,0,401,80,31);
         for(let i=0;i<100;i++){
-            const a=i*2.7,b=92+134*r(),x=b*Math.cos(a),y=716+.54*b*Math.sin(a);
+            const a=i*2.7,b=92+134*r(),x=well.x+b*Math.cos(a),y=well.y+.54*b*Math.sin(a);
             if(i%2)crack(g,r,x,y,6);
             else scatter(g,r,x,y,39,19,10);
-        }
-        for(const sx of [-1,1])for(let n=0;n<10;n++){
-            const x=sx*(339+79*n);
-            line(g,'#c7bf9c65',3.9,x,733,x+21*sx,733,x+31*sx,716);
         }
     }
     function barrel(g,x,y,s){

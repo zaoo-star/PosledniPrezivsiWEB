@@ -8,7 +8,7 @@ window.PPUlice=(()=>{
         typeof p.art==='string'&&!['lampa','deska','firepit'].includes(p.art)?2:1;
     const tile=p=>p.route?[p.progress>=.5&&p.to||p.cell]:p.tiles;
     const kind=p=>p.art==='bridge'?19:typeof p.art!=='number'?p.art==='lampa'?21:16:p.variant<4?32+p.variant:p.art;
-    const name=p=>p.name||PPTeren.labels[p.art]||({lampa:'Pouliční lampa',kitchen:'Kuchyně',barracks:'Dům',garden:'Zahrada'})[p.art]||D.name({i:kind(p)});
+    const name=p=>p.name||PPTeren.labels[p.art]||({lampa:'Pouliční lampa',kitchen:'Kuchyně',barracks:'Dům',garden:'Zahrada',ruina:'Trosky'})[p.art]||D.name({i:kind(p)});
     const grid=t=>({x:t.i,y:t.j});
     const changed=m=>!!(m.damage.dents?.length||Object.keys(m.damage.hits).length||Object.keys(m.damage.pits).length);
     function rebuild(m){
@@ -33,9 +33,17 @@ window.PPUlice=(()=>{
         }
         PPMestoArt.refreshPlan(m);
     }
+    // Škody z dřívějšího plánu města. Zůstávají u služeb a lidí, zbytek ulic se změnil.
+    function moved(old){
+        const keep=o=>Object.fromEntries(Object.entries(o||{}).filter(([k])=>/^[bn]/.test(k)));
+        const next={map:2,hits:keep(old.hits),pits:{},fires:keep(old.fires)};
+        if(state.cityDamage)state.cityDamage=next;
+        return next;
+    }
     function init(m,note){
         m.note=note;m.fleeing=[];
         m.damage=state.cityDamage||{hits:{},pits:{},fires:{}};
+        if(m.damage.map!==2)m.damage=moved(m.damage);
         m.shotBox=document.createElement('div');
         m.shotBox.className='bc-shot';m.shotBox.hidden=true;
         m.shotBox.setAttribute('aria-live','polite');
@@ -221,9 +229,9 @@ window.PPUlice=(()=>{
             if(!b.gone){
                 for(let i=0;i<b.damage;i++)D.marked(g,{x:b.x-34+i*66,y:b.y+19,s:1.55});
             }else{
-                g.drawImage(b.water,b.x-104,b.y-104);
+                b.sink(g);
                 for(const side of [-1,1])for(let i=-1;i<=1;i++){
-                    g.save();g.translate(b.x+58*i,b.y+side*64);
+                    g.save();g.translate(b.x+(52*i-side*92)*.707,b.y+(52*i+side*92)*.354);
                     D.rubble(g,19,b.x+i+side);g.restore();
                 }
             }
