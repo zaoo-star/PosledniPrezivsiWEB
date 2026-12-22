@@ -497,7 +497,11 @@ window.PPMestoArt=(()=>{
             g.globalAlpha=.68;g.drawImage(m.ground,-12,-8,704,380);g.restore();
             for(const p of m.sites){
                 const x=340+p.x*.2,y=20+p.y*.2;
-                if(p.art==='zamek')window.PPKulisy?.landmark(g,0,x,y+16,70,50);
+                if(p.art==='zamek'){
+                    const im=window.PPTrosky?.get('zamek');
+                    if(im)g.drawImage(im,x-38,y-52,76,81);
+                    else window.PPKulisy?.landmark(g,0,x,y+16,70,50);
+                }
                 else if(p.art==='kasna')window.PPKulisy?.landmark(g,1,x,y+3,23,23);
                 else poly(g,'#553c26',x-11,y,x,y-9,x+11,y,x,y+7);
             }
@@ -538,6 +542,7 @@ window.PPMestoArt=(()=>{
         g.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
         g.fillStyle='#18160e';g.fillRect(left-1,top-1,w/z+2,h/z+2);
         window.PPPodlozi?.town(m);
+        window.PPTrosky?.litter(m);
         const sx=Math.max(0,Math.floor(left+1759)),sy=Math.max(0,Math.floor(top+139));
         const sw=Math.min(m.ground.width,Math.ceil(left+w/z+1761))-sx;
         const sh=Math.min(m.ground.height,Math.ceil(top+h/z+141))-sy;
@@ -562,7 +567,7 @@ window.PPMestoArt=(()=>{
             }
         }
         const env=window.PPLitava?.ground(g,field,now,'obec',hero,lights,{dark:lit,wet:PPTeren.wet(),dir:hero.dir});
-        const items=[...m.outside,...m.props,hero,...people,...(m.guests||[])].filter(o=>!o.gone&&inView(o,o.art==='zamek'?220:148));
+        const items=[...m.outside,...m.props,hero,...people,...(m.guests||[])].filter(o=>!o.gone&&inView(o,o.art==='zamek'?260:o.tiles?.length>1?200:148));
         items.sort((a,b)=>a.y-b.y);
         const labels=[];
         for(const p of items){
@@ -571,7 +576,9 @@ window.PPMestoArt=(()=>{
             if(art!==undefined){
                 const small=typeof art==='number'||['deska','lampa','kasna'].includes(art);
                 const W=small?(size<2?60:size):size;
-                if(!small&&p.tiles?.length>1){
+                if(window.PPTrosky?.which(p)){
+                    // Stín je součástí obrazu domu.
+                }else if(!small&&p.tiles?.length>1){
                     // Stín kopíruje parcelu. U krátkých stánků nesmí zůstat za patou černý ovál.
                     const base=y+W*.035,dx=W*(.08+.11*(1-lit));
                     g.save();g.globalAlpha=.44;
@@ -636,7 +643,8 @@ window.PPMestoArt=(()=>{
                 continue;
             }
             const big=typeof art==='string'&&s>100;
-            const covers=a=>y+(art==='zamek'?32*unit:0)>a.y&&y-a.y<unit*(big?s*.6:art<=4?s*168:0)&&Math.abs(x-a.x)<unit*(big?s*.44:44);
+            const ruin=window.PPTrosky?.which(p),tall=ruin?PPTrosky.height(p):0;
+            const covers=a=>y+(art==='zamek'?32*unit:0)>a.y&&y-a.y<unit*(ruin?tall*.86:big?s*.6:art<=4?s*168:0)&&Math.abs(x-a.x)<unit*(ruin?PPTrosky.width(p)*.47:big?s*.44:44);
             const fade=foreground.some(covers);
             if(big&&!fade){
                 for(const q of people)if(covers(q))hidden.add(q);
@@ -648,7 +656,11 @@ window.PPMestoArt=(()=>{
             if(Math.abs(opacity-p.opacity)<.002)p.opacity=opacity;
             g.globalAlpha=p.opacity;
             let height=s*.75;
-            if(typeof art==='number'){
+            if(ruin&&PPTrosky.draw(g,p,x,y,lit)){
+                height=tall;
+                if(fire&&['tovarna','spaleny'].includes(ruin))fx.smoke(g,fire,x-(ruin==='tovarna'?4:12),y-tall*(ruin==='tovarna'?.93:.5),ruin==='tovarna'?.62:.36,now/1000+Math.abs(x)*.01,true);
+                if(fire&&ruin==='hospoda')fx.smoke(g,fire,x-4,y-tall*.92,.3,now/1000+3,true);
+            }else if(typeof art==='number'){
                 const variant=p.variant;
                 const shape=art===0&&variant%3?2:art;
                 if(art===7&&!(variant<4)&&load('les-vozidla')){
@@ -709,16 +721,17 @@ window.PPMestoArt=(()=>{
                 }
                 height=s*(n===15?.36:n===8||n===13?.61:n!=null?.47:.64);
             }
-            if(lit&&['tavern','market','barracks','infirmary','kitchen','forge','firepit','nadrazi'].includes(art)){
+            if(lit&&!ruin&&['tavern','market','barracks','infirmary','kitchen','forge','firepit','nadrazi'].includes(art)){
                 g.globalAlpha=p.opacity*lit;
                 light(g,x-s*.08,y-s*.19,s*.36,'#ffac4052');
             }
             if(p.damage){g.globalAlpha=p.opacity;PPUlice.cracks(g,p,height);}
             g.restore();
             if(m.mode==='aim'&&p.tiles){
-                if(typeof art==='number'){
-                    const tall=p.variant===1||p.variant>=4&&art<5;
-                    box(p,(tall?76:86)*s,(tall?166:75)*s);
+                if(ruin)box(p,PPTrosky.width(p)*.9,height);
+                else if(typeof art==='number'){
+                    const tree=p.variant===1||p.variant>=4&&art<5;
+                    box(p,(tree?76:86)*s,(tree?166:75)*s);
                 }else box(p,art==='lampa'?28:s*.78,height);
             }
             if(p.id){

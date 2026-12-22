@@ -40,7 +40,8 @@ species={
 }
 def source(k):
     group=next(g for g,names in groups.items() if k in names)
-    s=(assets/f'modely-{group}.js').read_text()
+    own=assets/f'modely-tvor-{k}.js'
+    s=(own if own.exists() else assets/f'modely-{group}.js').read_text()
     encoded=re.search(r"PPTela.add\('"+k+r"','([^']+)'",s)[1]
     buf=gzip.decompress(base64.b64decode(encoded))
     nv,_,nj,nf=struct.unpack_from('<HHHB',buf)

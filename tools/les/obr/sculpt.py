@@ -1,5 +1,5 @@
 "Společný základ: tělo z kapslí v souřadnicích kloubů -> jemná síť, váhy dvou kostí, textura z Blenderu, export pro tela.js"
-import sys,struct,gzip,base64,re,math,random,time; 
+import sys,struct,gzip,base64,re,math,random,time;
 import numpy as np
 from math import sin,cos,pi
 from scipy.ndimage import map_coordinates
@@ -27,7 +27,7 @@ class Char:
             if not m.any(): continue
             e=s.dist(X[m],p)-grow; k=p[5]; o=d[m]; h=np.clip(.5+.5*(o-e)/k,0,1); d[m]=o*(1-h)+e*h-k*h*(1-h)
         for p in s.cuts:
-            if sel: continue
+            if sel and not sel(p): continue
             e=-s.dist(X,p); k=p[5]; h=np.clip(.5-.5*(d-e)/k,0,1); d=d*(1-h)+e*h+k*h*(1-h)
         return d
     def mesh(s,res,sel=None,grow=0,disp=None,clip=None):
@@ -40,7 +40,7 @@ class Char:
             m=np.abs(d)<.12; d[m]=np.maximum(d[m],clip(X[m]))
         if disp is not None:
             m=np.abs(d)<.03; d[m]+=disp(X[m])
-        v,f,_,_=marching_cubes(d,0,spacing=(res,)*3); return v+lo,f[:,::-1]
+        v,f,_,_=marching_cubes(d,0,spacing=(res,)*3); return v+lo,f
     def weights(s,V,soft=.022,sel=None):
         nb=s.src['nb']; D=np.full((len(V),nb),9.)
         for p in s.prims:
@@ -49,7 +49,7 @@ class Char:
         W=np.exp(-(D-D.min(1,keepdims=True))/soft); o=np.argsort(-W,1)[:,:2]; w=np.take_along_axis(W,o,1); w/=w.sum(1,keepdims=True); return o,w[:,1]
     def piece(s,b,V,F,mat,emit=0,local=True):
         V=np.asarray(V,float); 
-        if local: m=getattr(s,'S',s.M)[b]; V=(m[:3,:3]@V.T).T+m[:3,3]
+        if local and not isinstance(b,tuple): m=getattr(s,'S',s.M)[b]; V=(m[:3,:3]@V.T).T+m[:3,3]
         s.pieces.append((b,V,F,mat,emit))
 def horn(a,d,w,bend=(0,0,0),n=8,m=6,tw=.08,seed=0):
     r=random.Random(seed); a,d,bend=map(lambda q:np.array(q,float),(a,d,bend)); L=np.linalg.norm(d); t=d/L; u=np.cross(t,(0.3,.2,1) if abs(t[2])<.9 else (1,0,0)); u/=np.linalg.norm(u); v=np.cross(t,u); V=[];F=[]
@@ -66,7 +66,7 @@ def ring(path,r,n=6,close=True,flat=1):
     for i in range(m):
         t=P[(i+1)%m if close else min(m-1,i+1)]-P[i-1 if close or i else 0]; t/=np.linalg.norm(t); u=np.cross(t,up); u/=max(1e-6,np.linalg.norm(u)); v=np.cross(u,t)
         V+=[P[i]+r*(cos(2*pi*j/n)*u+flat*sin(2*pi*j/n)*v) for j in range(n)]
-    for i in range(m if close else m-1): F+=[(i*n+j,i*n+(j+1)%n,(i+1)%m*n+(j+1)%n,(i+1)%m*n+j) for j in range(n)]
+    for i in range(m if close else m-1): F+=[(i*n+j,(i+1)%m*n+j,(i+1)%m*n+(j+1)%n,i*n+(j+1)%n) for j in range(n)]
     return V,F
 def slab(w,d,h,m4,bev=.2):
     b=min(w,d,h)*bev; V=[];
@@ -77,6 +77,7 @@ def slab(w,d,h,m4,bev=.2):
 def rt(x,y,z,rx=0,ry=0,rz=0):
     from scipy.spatial.transform import Rotation as Q; m=np.eye(4); m[:3,:3]=Q.from_euler('xyz',(rx,ry,rz)).as_matrix(); m[:3,3]=(x,y,z); return m
 # ---------------- Blender: zjednodušení, UV, pečení, export
+GRADE=[.92,.83,.82]
 def bake(ch,layers,out,mats_,tex=1024,soft=.022):
     """layers: [(jméno, V, F, materiál, cílový počet trojúhelníků, sel)]"""
     import bpy; from mathutils.bvhtree import BVHTree; from mathutils import Vector
@@ -84,7 +85,11 @@ def bake(ch,layers,out,mats_,tex=1024,soft=.022):
     import kit; kit.mats.clear(); M={k:f() for k,f in mats_.items()}
     def mk(n,V,F,m,smooth=True):
         me=bpy.data.meshes.new(n); me.from_pydata(np.asarray(V).tolist(),[],[list(map(int,f)) for f in F]); me.materials.append(m); me.polygons.foreach_set('use_smooth',[smooth]*len(me.polygons)); o=bpy.data.objects.new(n,me); sc.collection.objects.link(o); return o
-    his=[];los=[];tag=[]
+    his=[];los=[];tag=[]; sh=getattr(ch,'shift',{}); LB=(5,6,7,8,11,12,13,14) if sh else ()
+    if sh:
+        bones={5,6,8,11,12,14}
+        layers=[(n,np.asarray(V)+np.array([sh.get(n,0),0,0]),F,m,t,q) for n,V,F,m,t,q in layers]
+        ch.pieces=[(b,np.asarray(V,float)+np.array([3. if b in bones else 0,0,0]),F,m,e) for b,V,F,m,e in ch.pieces]
     for i,(n,V,F,mat,target,sel) in enumerate(layers):
         h=mk('hi'+n,V,F,M[mat]); his.append(h); l=h.copy(); l.data=h.data.copy(); l.name='lo'+n; sc.collection.objects.link(l)
         bpy.context.view_layer.objects.active=l; m=l.modifiers.new('d','DECIMATE'); m.ratio=min(1,target/len(F)); bpy.ops.object.modifier_apply(modifier='d'); los.append(l); tag.append(('L',i))
@@ -107,7 +112,7 @@ def bake(ch,layers,out,mats_,tex=1024,soft=.022):
     im2=bpy.data.images.new('h',tex,tex,alpha=False,is_data=True); nd.image=im2; bpy.ops.object.bake(type='EMIT'); hgt=np.array(im2.pixels[:],np.float32).reshape(tex,tex,4)[::-1][...,0]
     print('bake',round(time.time()-t),'s')
     from PIL import Image
-    import cv2; cc=np.clip(a[...,:3],0,1).astype(np.float32); cc=cc+.75*(cc-cv2.GaussianBlur(cc,(0,0),2.2))+.6*(cc-cv2.GaussianBlur(cc,(0,0),9)); cc=np.clip(cc,0,1)**1.5*np.array([.92,.83,.82]); lum=cc.mean(-1,keepdims=True); cc=np.clip(lum+(cc-lum)*.86,0,1); cc=np.clip(cc+(np.random.RandomState(1).normal(0,.022,cc.shape[:2]))[...,None],0,1)
+    import cv2; cc=np.clip(a[...,:3],0,1).astype(np.float32); cc=cc+.75*(cc-cv2.GaussianBlur(cc,(0,0),2.2))+.6*(cc-cv2.GaussianBlur(cc,(0,0),9)); cc=np.clip(cc,0,1)**1.5*np.array(GRADE); lum=cc.mean(-1,keepdims=True); cc=np.clip(lum+(cc-lum)*.86,0,1); cc=np.clip(cc+(np.random.RandomState(1).normal(0,.022,cc.shape[:2]))[...,None],0,1)
     rgba=np.dstack([cc*255,110+145*np.clip(hgt,0,1)]).astype(np.uint8); Image.fromarray(rgba,'RGBA').save(out+'.webp',quality=76,method=6,alpha_quality=35)
     Image.fromarray(rgba[...,:3]).save(out+'_c.png')
     # --- export
@@ -123,13 +128,15 @@ def bake(ch,layers,out,mats_,tex=1024,soft=.022):
                 Nn.append(tuple(nn))
             q.append(key[kk])
         if len(set(q))==3: Bt.append(q)
-    P=np.array(P);Nn=np.array(Nn);U=np.array(U);T=np.array(T); nv=len(P); b1=np.zeros(nv,int);b2=np.zeros(nv,int);w2=np.zeros(nv);em=np.zeros(nv,int);col=np.full((nv,3),150)
+    P=np.array(P);Nn=np.array(Nn);U=np.array(U);T=np.array(T)
+    if sh: P[P[:,0]>1.5]-=np.array([3.,0,0])
+    nv=len(P); b1=np.zeros(nv,int);b2=np.zeros(nv,int);w2=np.zeros(nv);em=np.zeros(nv,int);col=np.full((nv,3),150)
     for i,L in enumerate(layers):
         m=T==i
         if m.any(): o,w=ch.weights(P[m],soft,L[5]); b1[m],b2[m],w2[m]=o[:,0],o[:,1],w
     for j,(b,V,F,mat,emit) in enumerate(ch.pieces):
         m=T==1000+j; 
-        if isinstance(b,tuple): o,w=ch.weights(P[m],soft); b1[m],b2[m],w2[m]=o[:,0],o[:,1],w
+        if isinstance(b,tuple): o,w=ch.weights(P[m],soft*2.2,lambda p:p[0] in b); b1[m],b2[m],w2[m]=o[:,0],o[:,1],w
         else: b1[m]=b2[m]=b
         if emit: em[m]=255; col[m]=emit; U[m]=0
     # do prostoru první kosti; u druhé počítá shader s posunutím z klidové pózy
@@ -147,3 +154,27 @@ def bmat(name,build):
         o=[x for x in n.t.nodes if x.type=='OUTPUT_MATERIAL'][0]; n.t.links.new(e.outputs[0],o.inputs[0]); return n.m
     return f
 def cav(n): return n.n('NewGeometry').outputs['Pointiness']
+
+def simple(a,b,c2,sc=14,edge='c9b68e',e=.6,scr=None):
+    def f(n):
+        x=n.noise(sc,8,.68); y=n.noise(sc*6,4); cv=cav(n); col=n.ramp(x,(.28,a),(.5,b),(.74,c2)); col=n.mix(.5,col,n.ramp(y,(.3,.4),(.7,1)),'MULTIPLY')
+        if scr: col=n.mix(n.ramp(n.noise(sc*.6,7,.7),(.5,0),(.56,1)),col,scr)
+        col=n.mix(n.ramp(cv,(.51,0),(.6,e)),col,edge); col=n.mix(n.ramp(cv,(.4,.8),(.49,0)),col,'140e0a'); col=n.mix(1,col,n.ramp(n.ao(.08),(.1,.32),(.85,1)),'MULTIPLY')
+        return col,n.math('ADD',n.math('MULTIPLY',y,.5),n.math('MULTIPLY',x,.5))
+    return f
+
+def layer(c,bones,grow,clip,disp,res=.0055):
+    "látka: rozšířené díly vybraných kostí oříznuté podle clip"
+    sel=lambda p:p[0] in bones
+    return (*c.mesh(res,sel=sel,grow=grow,disp=disp,clip=clip),sel)
+def hide(c,V,F,sel,grow,clip,deep=.026):
+    "vyhodí kůži schovanou pod látkou"
+    dp=np.maximum(c.field(V.astype(np.float32),sel,grow),clip(V)); F=F[~(dp[F]<-deep).all(1)]
+    u=np.unique(F); m=np.full(len(V),-1); m[u]=np.arange(len(u)); return V[u],m[F]
+
+def save(ch,layers,mats_,**k):
+    "upeče postavu a uloží ji do hry jako modely-tvor-<jméno>.js a tvor-<jméno>.webp"
+    import tempfile,shutil
+    tmp=tempfile.mkdtemp()+'/'+ch.name; bake(ch,layers,tmp,mats_,**k)
+    code=base64.b64encode(open(tmp+'.gz','rb').read()).decode()
+    open(A+'modely-tvor-'+ch.name+'.js','w').write("// Vytvořeno nástrojem tools/les/obr, každý tvor má vlastní soubor\nPPTela.add('"+ch.name+"','"+code+"');\n"); shutil.copy(tmp+'.webp',A+'tvor-'+ch.name+'.webp')

@@ -1,6 +1,3 @@
-"""Obr: vysochané tělo na původní kostře. Blender jako modul bpy, scikit-image, scipy, OpenCV.
-python3 tools/les/obr/obr.py, pak mutace.py obr a zaloha.py obr
-"""
 from sculpt import *
 c=Char('lidstvo','obr'); 
 BIG={5:1.13,11:1.13,6:1.14,12:1.14,8:1.12,14:1.12}
@@ -124,16 +121,16 @@ sb=snap(strap); m_buckle=rt(*(sb[9]+np.array([0,-.012,0])),.2,.7,.1); P(0,*slab(
 def chain(b,cx,cy,z,rx,ry,n):
     for i in range(n):
         a=2*pi*i/n; q=[(.017*cos(t),.0095*sin(t),0) for t in np.linspace(0,2*pi,8,endpoint=False)]; V_,F_=ring(q,.0045,5); m=rt(cx+rx*cos(a),cy+ry*sin(a),z,(i%2)*1.57,0,a+pi/2); P(b,(m[:3,:3]@np.array(V_).T).T+m[:3,3],F_,'metal')
-chain(10,0,0,-.33,.073,.073,14); chain(10,0,0,-.355,.07,.07,14)
+chain(10,0,0,-.33,.09,.09,16); chain(10,0,0,-.355,.087,.087,16)
 for i in range(6):
-    q=[(.017*cos(t),.0095*sin(t),0) for t in np.linspace(0,2*pi,8,endpoint=False)]; V_,F_=ring(q,.0045,5); m=rt(.072,.02,-.37-.027*i,(i%2)*1.57,1.57,0); P(10,(m[:3,:3]@np.array(V_).T).T+m[:3,3],F_,'metal')
+    q=[(.017*cos(t),.0095*sin(t),0) for t in np.linspace(0,2*pi,8,endpoint=False)]; V_,F_=ring(q,.0045,5); m=rt(.09,.02,-.37-.027*i,(i%2)*1.57,1.57,0); P(10,(m[:3,:3]@np.array(V_).T).T+m[:3,3],F_,'metal')
 def bandage(b,z0,n,rx): 
     for i in range(n): P(b,*ring(loop(rx-.0015*i,rx-.0015*i,z0-.021*i,0,.007*(-1)**i,20),.0085,5,True,1.7),'cloth')
-bandage(12,-.24,5,.066)
+bandage(12,-.24,5,.081)
 # ---- materiály
 def skinm(n):
     p=n.z(); big=n.noise(4.5,8,.66); f=n.noise(48,5,.6); cv=cav(n)
-    col=n.ramp(big,(.26,'8a6a52'),(.42,'bd9676'),(.56,'d8b594'),(.7,'c2a888'),(.84,'9c9870'))
+    col=n.ramp(big,(.26,'7a5c44'),(.42,'a5805f'),(.56,'c09c78'),(.7,'aa9070'),(.84,'86835c'))
     raw=n.ramp(n.noise(3.1,6,.62,None,.6),(.55,0),(.66,1)); col=n.mix(n.math('MULTIPLY',raw,.9),col,n.ramp(f,(.3,'8a2c22'),(.7,'d0644a')))
     ve=n.n('TexVoronoi',feature='DISTANCE_TO_EDGE'); n.l(n.pos,ve.inputs['Vector']); ve.inputs['Scale'].default_value=15; col=n.mix(n.math('MULTIPLY',n.ramp(ve.outputs[0],(0,.6),(.07,0)),n.ramp(n.noise(5),(.45,0),(.6,1))),col,'4a3546')
     sp=n.ramp(n.noise(70,3),(.6,0),(.7,.7)); col=n.mix(sp,col,'4b3626')
@@ -155,11 +152,4 @@ def clothm(n):
 MT=dict(skin=bmat('skin',skinm),cloth=bmat('cloth',clothm),bone=bmat('bone',simple('8a6a42','cdb487','f0dfb4',9,'fff2cc',.3)),tooth=bmat('tooth',simple('6b4d25','a98a4c','cdb878',30,'e8d8a0',.2)),claw=bmat('claw',simple('1d1510','3f2f22','6b5238',22,'8d765a',.2)),
   leather=bmat('leather',simple('3f2414','673d22','84532f',13,'a87a50',.1)),plate=bmat('plate',simple('2a211b','564a3f','766c5e',9,'b0a48c',.2,'4f2816')),metal=bmat('metal',simple('4a463d','7d786b','a09a88',16,'cfcabb',.2,'6b351b')),rust=bmat('rust',simple('4a2412','7f4020','a05c30',16,'d08a50',.15)),rubber=bmat('rubber',simple('1c1c1d','35332f','55514a',18,'7d766a',.5)),eye=bmat('eye',simple('ffb03a','ffb03a','ffb03a')))
 if __name__=='__main__':
-    import tempfile
-    tmp=tempfile.mkdtemp()+'/obr'
-    bake(c,[('kuze',V,F,'skin',11000,None),('kalhoty',V2,F2,'cloth',3000,psel)],tmp,MT)
-    import shutil
-    pack=A+'modely-lidstvo.js';text=open(pack).read()
-    code=base64.b64encode(open(tmp+'.gz','rb').read()).decode()
-    text,n=re.subn(r"(PPTela\.add\('obr',')[^']+(')",lambda m:m[1]+code+m[2],text);assert n==1
-    open(pack,'w').write(text);shutil.copy(tmp+'.webp',A+'tvor-obr.webp')
+    save(c,[('kuze',V,F,'skin',11000,None),('kalhoty',V2,F2,'cloth',3000,psel)],MT)

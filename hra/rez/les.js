@@ -45,7 +45,7 @@ window.PPLes = (() => {
             }
             const image=new Image();
             image.onload=()=>{ve2Kick();_cv2Kick();};
-            image.src='rez/'+(k.startsWith('les-')?k:'osada/'+k)+'.webp?v='+(k.startsWith('les-tvor-')?'obr2':/^les-(dum-|vraky)/.test(k)?5:/^les-(kosile|kuze|vesta|plat|oblek|boty|ruce|hlavy)/.test(k)?4:['les-zem','les-objekty'].includes(k)?2:1);
+            image.src='rez/'+(k.startsWith('les-')?k:'osada/'+k)+'.webp?v='+(k.startsWith('les-tvor-')?'tvorove1':/^les-(dum-|vraky)/.test(k)?5:/^les-(kosile|kuze|vesta|plat|oblek|boty|ruce|hlavy)/.test(k)?4:['les-zem','les-objekty'].includes(k)?2:1);
             caches.set(k,image);
         }
         const img=caches.get(k);

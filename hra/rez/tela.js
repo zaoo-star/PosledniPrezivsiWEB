@@ -3,6 +3,8 @@
 window.PPTela=(()=>{
     'use strict';
     const base=new URL('.',document.currentScript.src);
+    // Tvorové s vlastní texturou mají i vlastní soubor, jinak by se kvůli kryse stahovala celá zvěř.
+    const own=new Set('obr chodec kralovna stroj vez pavouk pes divoky vlk bestie krysa kocka jester medved zaba ryba'.split(' '));
     const pack=new Map(),data=new Map(),loaded=new Map(),reading=new Map();
     const groups={
         lide:'tulak hlidka zena lecitel kupec mechanik rosa postacka technik hostinsky',
@@ -295,17 +297,17 @@ window.PPTela=(()=>{
     async function hide(id){
         if(soft)return null;
         const image=new Image();
-        image.src=new URL('tvor-'+id+'.webp?v=1',base);
+        image.src=new URL('tvor-'+id+'.webp?v=3',base);
         // Bez staženého obrázku zůstane tvor v základní barvě.
         return image.decode().then(()=>bindSurface(image)).catch(()=>null);
     }
     function add(id,bytes){data.set(id,bytes);}
     function getPack(id){
-        const group=id.startsWith('mut-')?'mutace':id.startsWith('role-')?'profese':pack.get(id)||'hrdina';
+        const group=id.startsWith('mut-')?'mutace':own.has(id)?'tvor-'+id:id.startsWith('role-')?'profese':pack.get(id)||'hrdina';
         if(!loaded.has(group))loaded.set(group,new Promise((resolve,reject)=>{
             const s=document.createElement('script');
             // Hrdina má nový formát sítě, soubor se starším názvem zůstává pro rozehrané stránky.
-            s.src=new URL(group==='hrdina'?'modely-hrdina2.js?v=1':'modely-'+group+'.js?v='+(group==='lidstvo'||group==='mutace'?'obr2':'pustina6'),base);
+            s.src=new URL(group==='hrdina'?'modely-hrdina2.js?v=1':'modely-'+group+'.js?v=tvorove1',base);
             s.onload=()=>{s.remove();resolve();};
             s.onerror=()=>{s.remove();reject(Error(group));};
             document.head.append(s);
