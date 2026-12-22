@@ -109,5 +109,5 @@ window.PPVysilani=(()=>{
             }
         };
     }
-    return {entry,open,stop,news};
+    return {entry,open,stop,news,playing:()=>mode!=='off'};
 })();
