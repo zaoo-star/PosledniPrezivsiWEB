@@ -174,7 +174,7 @@ window.PPSetkani = (() => {
         return item(types.find(([re])=>re.test(name))?.[1] || 'lore_book');
     }
     const rewardsCS={
-        'Companion':'Společnice','Legendary craft':'Legendární výroba','Upgrade zbraně':'Vylepšení zbraně',
+        'Companion':'Společnice','Upgrade zbraně':'Vylepšení zbraně',
         'Sirotek companion (+20% XP)':'Společník Sirotek (+20 % XP)','Med. trénink':'Zdravotnický výcvik',
         'Tech vylepšení':'Technické vylepšení','PRAVDA O KORYM':'Pravda o Korym'
     };
