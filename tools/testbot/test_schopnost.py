@@ -25,14 +25,18 @@ class Schopnost(unittest.TestCase):
     def test_cena_ucet_a_nick(self):
         for lang in ('cs','en'):
             self.start(lang)
-            self.js("()=>{state.char.name='Pepa';state.superAbility=null;state.superTrialUsed=true;isGuest=false;currentUser={displayName:'Pepa <b>Z</b>'}}")
+            self.js("()=>{state.char.name='Pepa';state.superAbility=null;state.superTrialUsed=true;isGuest=false;currentUser={displayName:'Pepa'}}")
             x=self.okno();self.foto('cena-'+lang)
             self.assertIn('150 Kč' if lang=='cs' else '150 CZK',x);self.assertNotIn('120',x)
-            self.assertIn('3103143163/0800',x);self.assertIn('SCHOPNOST Pepa <b>Z</b>',x)
+            for castka in ('6,50 €','7 $','BIC: GIBACZPX','CZ63 0800 0000 0031 0314 3163'): self.assertIn(castka,x)
+            self.assertIn('Ze zahraničí' if lang=='cs' else 'From abroad',x)
+            self.assertIn('3103143163/0800',x);self.assertIn('SCHOPNOST Pepa',x)
             self.assertNotIn('host' if lang=='cs' else 'guest',x.lower())
             self.js("()=>{isGuest=true;currentUser=null}");x=self.okno();self.foto('host-'+lang)
             if os.environ.get('FOTO') and lang=='cs': self.page.set_viewport_size({'width':1280,'height':800});self.js("()=>{isGuest=false;currentUser={displayName:'Pepa'}}");self.okno();self.foto('pc');self.page.set_viewport_size({'width':360,'height':800})
             self.assertIn('Hraješ jako host' if lang=='cs' else 'playing as a guest',x)
+        # nick se značkami se jen vypíše
+        self.js("()=>{isGuest=false;currentUser={displayName:'<b>Z</b>'}}");self.assertIn('SCHOPNOST <b>Z</b>',self.okno())
         self.assertEqual(self.errors,[])
 
     def test_appka_skryva_cenu_jen_v_appce(self):
@@ -43,7 +47,8 @@ class Schopnost(unittest.TestCase):
         self.page.goto(url+'?lang=cs&src=twa');self.page.wait_for_function("typeof state!=='undefined'&&typeof showSuperAbility==='function'")
         self.assertTrue(self.js("window.PP_TWA"));self.page.wait_for_timeout(1500)
         self.js("()=>{state.superAbility=null;state.superTrialUsed=true}");x=self.okno()
-        self.assertNotIn('3103143163',x);self.assertNotIn('150 Kč',x)
+        self.assertNotIn('3103143163',x);self.assertNotIn('150 Kč',x);self.assertNotIn('GIBACZPX',x);self.assertNotIn('6,50 €',x)
+        self.js("()=>_ppTwaHelpFilter()");self.assertNotRegex(self.js("JSON.stringify(GAME_HELP_DATA)"),r'150 Kč|6,50 €|GIBACZPX|3103143163')
         self.page.goto(url+'?lang=cs');self.page.wait_for_function("typeof state!=='undefined'")
         self.assertTrue(self.js("window.PP_TWA"),'v appce musí zůstat i po novém načtení')
 
