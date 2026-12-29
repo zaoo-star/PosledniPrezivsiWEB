@@ -1649,6 +1649,7 @@
       "-30% sleva": "-30% discount",
       "✅ -20% v obchodě frakce": "✅ -20% in the faction shop",
       "-20% v obchodě frakce": "-20% in the faction shop",
+      "-40% sleva (Spojenec)": "-40% discount (Ally)",
       "-30% sleva (Důvěryhodný)": "-30% discount (Trusted)",
       "🤝 DŮVĚRYHODNÝ: -30% ceny, speciální zboží": "🤝 TRUSTED: -30% prices, special goods",
       "⭐ Elitní zbraně jen pro spojence vojáků": "⭐ Elite weapons, for the Military’s allies only",

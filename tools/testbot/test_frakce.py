@@ -50,10 +50,13 @@ class Frakce(unittest.TestCase):
             self.start(lang)
             self.js("()=>{Object.assign(state.factions,{traders:30,scientists:60,mutants:0,raiders:0,military:100});const f=Object.keys(window).find(k=>/^show\\w*Factions?\\w*$/i.test(k)&&String(window[k]).includes('getFactionBonusText(faction.id)'));window[f]()}")
             self.page.wait_for_timeout(500);x=self.page.locator('#modal').inner_text();self.foto('frakce-'+lang)
+            self.assertNotIn('trusted',x);self.assertIn('Důvěryhodný' if lang=='cs' else 'Trusted',x)
             self.assertIn(sleva,x);self.assertIn(elita,x)
             self.assertIn('+5% efektivita' if lang=='cs' else '+5%',x)
             self.obchod('military',100);x=self.page.locator('#modal').inner_text();self.foto('vojaci-'+lang)
-            if lang=='en': self.assertIn('Elite weapons, for the Military',x)
+            if lang=='en':
+                self.assertIn('Elite weapons, for the Military',x);self.assertIn('-40% discount',x);self.assertNotIn('sleva',x)
+                self.assertIn('-30% discount',self.obchod('military',60))
         self.assertEqual(self.errors,[])
 
 if __name__=='__main__': unittest.main()
