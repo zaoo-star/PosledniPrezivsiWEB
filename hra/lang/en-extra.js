@@ -1643,6 +1643,8 @@
       "📝 PŘEZDÍVKA": "📝 NICKNAME",
       "Druhý nález v průzkumu": "Second find when exploring",
       "Efekty:": "Effects:",
+      "+15% lifesteal, +10 HP. Při <20% HP hráče: jednou za boj ho plně vyléčí.": "+15% lifesteal, +10 HP. When the player is below 20% HP: fully heals them once per battle.",
+      "+5% crit DMG, +1% legendární, +3% XP": "+5% crit DMG, +1% legendary, +3% XP",
       "Jen pro tebe": "Only for you",
       "Elixír působí jen na tebe.": "The elixir only works on you.",
       "🩸 Otevřela se ti rána a krvácíš.": "🩸 Your wound opened and you are bleeding.",

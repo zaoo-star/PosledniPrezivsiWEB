@@ -51,4 +51,15 @@ class Vlastnosti(unittest.TestCase):
             const g=getActiveSetEffects();for(const k in want)if(typeof want[k]==='number'?Math.abs((g[k]||0)-want[k])>1e-6:!g[k])o.push(c+'.'+k)}return o}""")
         self.assertEqual(chybi,[],'bonus setu slíbený v popisu se nedostane do výpočtu')
 
+    def test_kradez_da_co_ukaze(self):
+        self.priprav()
+        for npc,i,kde in (('doc_harris',0,"state.inv.find(i=>i.id==='stimpack')?.count"),('vet_dasa',0,"state.inv.find(i=>i.id==='stimpack')?.count"),('grandma_marta',0,"state.resources.herbs"),('tech_mila',0,"state.resources.electronics")):
+            n=self.js("async([n,i])=>{cisto();state.resources={};state.confirmed=true;PPVztahy.here=()=>true;Math.random=()=>.1;await attemptSteal(n,i);return "+kde+"}",[npc,i]);self.assertGreater(n or 0,0,npc)
+        self.assertGreater(self.js("async()=>{state.stats.totalThefts=0;const a=state.char.totalXP||0;await attemptSteal('grandma_marta',1);return (state.char.totalXP||0)-a}"),49,'recept dá skutečné XP')
+        for _ in range(3): self.assertTrue(self.js("()=>{const i=randomRareItem();return !!i&&!i.cantBuy&&i.type!=='quest'&&!isExclusiveItem(i)}"))
+
+    def test_trezor_ma_poklady(self):
+        self.priprav();self.assertEqual(self.js("()=>{const l=WORLD_LOCATIONS.find(l=>l.id==='ancient_vault');return generate3DLootBatch(l,400).length}"),400)
+        self.assertEqual(self.js("()=>WORLD_LOCATIONS.flatMap(l=>(l.loot||[]).filter(x=>x!=='rare'&&!ITEMS.some(i=>i.id===x)).map(x=>l.id+':'+x))"),[])
+
 if __name__=='__main__': unittest.main()
