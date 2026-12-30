@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=13"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=14"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -16407,7 +16407,7 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
         // === SPECIÁLNÍ SCHOPNOSTI POVOLÁNÍ ===
         const CLASS_ABILITIES = {
             scavenger: { name: 'Bystrý zrak', icon: '👁️', cooldown: 300, desc: 'Odhalí všechen loot na aktuálním hexu', action: 'revealLoot' },
-            raider: { name: 'Zuřivost', icon: '💢', cooldown: 180, desc: '+25% damage na 1 boj', action: 'rage' },
+            raider: { name: 'Zuřivost', icon: '💢', cooldown: 180, desc: '+50% damage na 60 sekund', action: 'rage' },
             berserker: { name: 'Krvavá lázeň', icon: '🩸', cooldown: 240, desc: 'Příští útok zasáhne všechny nepřátele', action: 'bloodbath' },
             medic: { name: 'Rychlé léčení', icon: '💉', cooldown: 240, desc: 'Okamžitě +40 HP', action: 'quickHeal' },
             engineer: { name: 'Nouzová oprava', icon: '🔧', cooldown: 300, desc: 'Opraví vybavení o 30%', action: 'emergencyRepair' },
@@ -16418,7 +16418,7 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
             tank: { name: 'Železná kůže', icon: '🛡️', cooldown: 240, desc: 'Blokuje 100% damage na 1 kolo', action: 'ironSkin' },
             alchemist: { name: 'Jedovatý oblak', icon: '☠️', cooldown: 300, desc: 'Otrávíš všechny nepřátele na 3 kola', action: 'poisonCloud' },
             hunter: { name: 'Stopování', icon: '🐾', cooldown: 180, desc: 'Najde nejbližší zvíře na mapě', action: 'track' },
-            demolitionist: { name: 'Mega bomba', icon: '💣', cooldown: 360, desc: '70 damage všem nepřátelům', action: 'megaBomb' },
+            demolitionist: { name: 'Mega bomba', icon: '💣', cooldown: 360, desc: '100 damage všem nepřátelům', action: 'megaBomb' },
             nomad: { name: 'Písečná bouře', icon: '🏜️', cooldown: 180, desc: '+30% úhyb na 60s', action: 'sandStorm' },
             mutant: { name: 'Radiační výbuch', icon: '☢️', cooldown: 300, desc: '35 damage + radiace nepřátelům', action: 'radBurst' },
             psychic: { name: 'Mentální útok', icon: '🔮', cooldown: 240, desc: 'Nepřítel přeskočí tah', action: 'mindBlast' }
@@ -40004,7 +40004,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 case 'radBurst':
                     // Mutant - radiační výbuch
                     state.combatBonuses.radBurst = { damage: 35, radiation: 20 };
-                    showModal(ability.icon + ' ' + ability.name, 'Radiační energie připravena! 50 damage + 20 radiace nepřátelům!');
+                    showModal(ability.icon + ' ' + ability.name, 'Radiační energie připravena! 35 damage všem nepřátelům!');
                     break;
                     
                 case 'mindBlast':
@@ -40026,7 +40026,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             const enemy = enemies[Math.floor(Math.random() * enemies.length)];
             
             // Po boji odměna
-            state.helpingSurvivor = true;
+            state.helpingSurvivor = Date.now();
             startCombat({ id: enemy.id });
         }
         
@@ -88796,6 +88796,45 @@ function openFullscreenMap() {
         }
         window._tryUndyingSave = _tryUndyingSave;
 
+        // Připravená schopnost třídy se vybije prvním zásahem hráče. Volá ruční i automatický útok.
+        function applyClassAbilities(cs, target, hit) {
+            const b = state.combatBonuses;
+            if (!b || !(hit > 0) || !(b.megaBomb > 0 || b.poisonCloud > 0 || b.radBurst || b.mindBlast || b.aoeNextAttack)) return;
+            const foes = cs.units.filter(u => u.team === 'enemy' && u.alive);
+            // Smrt hlavního cíle vyřeší útok sám
+            const hurt = (u, dmg) => {
+                u.hp = Math.max(0, u.hp - dmg);
+                if (u.hp <= 0 && u !== target) { u.alive = false; cs.log.push(`${u.name} je mrtvý.`); }
+            };
+            if (b.megaBomb > 0) { // Demoliční expert
+                PPSkody.blast(cs, target, 3);
+                cs.log.push(`💥 MEGA BOMBA: ${b.megaBomb} DMG všem (${foes.length} cílů)!`);
+                foes.forEach(u => hurt(u, b.megaBomb));
+                b.megaBomb = 0;
+            }
+            if (b.poisonCloud > 0) { // Alchymista
+                foes.forEach(u => { u.poisoned = Math.max(u.poisoned || 0, b.poisonCloud * 4); });
+                cs.log.push(`☣️ JEDOVÝ MRAK: všichni nepřátelé otráveni (${foes.length} cílů)!`);
+                b.poisonCloud = 0;
+            }
+            if (b.radBurst) { // Mutant
+                const dmg = b.radBurst.damage || 35;
+                PPSkody.blast(cs, target);
+                cs.log.push(`☢️ RADIAČNÍ VÝBUCH: ${dmg} DMG všem!`);
+                foes.forEach(u => hurt(u, dmg));
+                b.radBurst = null;
+            }
+            if (b.mindBlast) { // Psychik
+                target.stunned = true;
+                cs.log.push(`🔮 MENTÁLNÍ ÚTOK: ${target.name} vynechá tah!`);
+                b.mindBlast = false;
+            }
+            if (b.aoeNextAttack) { // Berserkr: zásah dostanou i všichni ostatní
+                cs.log.push(`🩸 KRVAVÁ LÁZEŇ: ${hit} DMG všem (${foes.length} cílů)!`);
+                foes.forEach(u => { if (u !== target) hurt(u, hit); });
+                b.aoeNextAttack = false;
+            }
+        }
         function performCombatAttack(attacker, target) {
             const cs = window.combatState;
             if (!cs) return;
@@ -88807,48 +88846,6 @@ function openFullscreenMap() {
                 return;
             }
             if (!attacker.alive || attacker.hp <= 0) return;
-            
-            // 🆕 [v6.3 FIX] Combat abilities aplikace (megaBomb/poisonCloud/radBurst) při prvním útoku hráče
-            try {
-                if ((attacker.isPlayer || (attacker.team === 'player' && !attacker.isCompanion)) && state.combatBonuses) {
-                    const allEnemies = (cs.units || []).filter(u => u.team === 'enemy' && u.alive);
-                    
-                    // 💥 MEGA BOMBA — 100 damage všem nepřátelům
-                    if (state.combatBonuses.megaBomb > 0) {
-                        const bombDmg = state.combatBonuses.megaBomb;
-                        PPSkody.blast(cs,target,3);
-                        allEnemies.forEach(e => {
-                            e.hp = Math.max(0, e.hp - bombDmg);
-                            if (e.hp <= 0) e.alive = false;
-                        });
-                        cs.log.push(`💥 MEGA BOMBA: ${bombDmg} DMG všem (${allEnemies.length} cílů)!`);
-                        state.combatBonuses.megaBomb = 0; // Spotřebováno
-                    }
-                    
-                    // ☣️ POISON CLOUD — jed 3 kola na všechny enemies
-                    if (state.combatBonuses.poisonCloud > 0) {
-                        const stacks = state.combatBonuses.poisonCloud * 4; // ~3 kola jedu
-                        allEnemies.forEach(e => {
-                            e.poisoned = Math.max(e.poisoned || 0, stacks);
-                        });
-                        cs.log.push(`☣️ JEDOVÝ MRAK: všichni nepřátelé otráveni (${allEnemies.length} cílů)!`);
-                        state.combatBonuses.poisonCloud = 0;
-                    }
-                    
-                    // ☢️ RAD BURST — aoe damage + radiation
-                    if (state.combatBonuses.radBurst) {
-                        const rb = state.combatBonuses.radBurst;
-                        const rbDmg = rb.damage || 35;
-                        PPSkody.blast(cs,target);
-                        allEnemies.forEach(e => {
-                            e.hp = Math.max(0, e.hp - rbDmg);
-                            if (e.hp <= 0) e.alive = false;
-                        });
-                        cs.log.push(`☢️ RADIAČNÍ VÝBUCH: ${rbDmg} DMG všem!`);
-                        state.combatBonuses.radBurst = null;
-                    }
-                }
-            } catch(e) { console.warn('Combat ability error:', e); }
             
             // [FIX v3.9.84] Bug reportoval Jano Valalík - melee jednotky mohly útočit ranged DMG
             // [FIX v3.9.86] Lepší detekce ranged - jen ammoType + name fallback
@@ -90097,6 +90094,8 @@ function openFullscreenMap() {
                     }
                 }
                 
+                if (attacker.isPlayer) applyClassAbilities(cs, target, finalDamage);
+                
                 // 🧛 Lifesteal (vampírské zbraně - special 'lifesteal')
                 // [v6.4.1] Léčí toho, kdo útočí (dřív vždy hráče — companion s upírskou zbraní se neléčil)
                 if (playerWeapon?.special === 'lifesteal' && finalDamage > 0) {
@@ -90577,6 +90576,8 @@ function openFullscreenMap() {
                     lastStandChance = Math.max(lastStandChance, playerSkillEffects.surviveChance);
                 }
                 
+                // ✨ Medik: Vzkříšení, Polní chirurgie, Zázrak
+                if (target.isPlayer) lastStandChance += getAllCompanionBonuses().resurrectChance || 0;
                 // ⛪ Požehnání sestry Anny: +20 % na 24 h
                 if (target.isPlayer && state.blessingActive > Date.now()) lastStandChance += 0.20;
                 
@@ -92353,6 +92354,15 @@ function openFullscreenMap() {
                     window._lastShotSilver = false;
                 }
                 
+                if (!isCompanion) {
+                    // 🏹 Lovecká kazajka: +50 % na zvířata
+                    const _beast = getActiveSetEffects().animalDamage || 0;
+                    if (_beast > 0 && /wolf|rat|dog|cat|bear|spider|frog|fish|hunt_|vlk|krysa|pes|medvěd|liška|pavouk/i.test(`${target.enemyId || target.id || ''} ${target.name || ''}`)) damage = Math.floor(damage * (1 + _beast));
+                    // Válečník a spol.: víc proti bossům
+                    const _boss = getAllCompanionBonuses().bossDamageBonus || 0;
+                    if (_boss > 0 && (target.isBoss || target.isWorldBoss || target.isRaidBoss)) damage = Math.floor(damage * (1 + _boss));
+                }
+                
                 // 🔥 plasma_burn: šance na DOT
                 if (weapon?.special === 'plasma_burn' && Math.random() < 0.25) {
                     target.burnDamage = (target.burnDamage || 0) + 6;
@@ -92823,6 +92833,7 @@ function openFullscreenMap() {
                     }
                 }
             }
+            if (!isCompanion) applyClassAbilities(cs, target, cappedDamage);
             if(isCompanion&&usedWeapon?.special==='splash'&&cappedDamage>0)PPSkody.blast(cs,target);
             // 💥 Splash AOE (raketomety, granátomety)
             // 🆕 [v6.3.1 BUG FIX] Pre-War Devastátor měl vždy 45% místo 60%
@@ -96162,6 +96173,7 @@ body.pa-theme #paOverlay{display:block}
             }
             window._combatDefeatHandled = true;
             if (state.dynamicEvents) delete state.dynamicEvents.pendingOutcome;
+            delete state.helpingSurvivor;
             try { if (typeof storyArcCombatLost === 'function') storyArcCombatLost(); } catch (e) {}
             
             // [FIX] Cleanup floating button
@@ -98044,10 +98056,16 @@ body.pa-theme #paOverlay{display:block}
                     if (healInjury(_hiId)) addLog(`🏥 Společník vyléčil zranění: ${(typeof INJURIES !== 'undefined' && INJURIES.find(x => x.id === _hiId)?.name) || _hiId}`, '🏥');
                 }
                 // cureDisease - Filosof: léčí nemoc
-                if (postCombatBonuses.cureDisease && state.diseases && state.diseases.length > 0) {
-                    const curedDisease = state.diseases.pop();
-                    const diseaseData = typeof DISEASES !== 'undefined' ? DISEASES.find(d => d.id === curedDisease) : null;
-                    addLog(`📿 Filosof vyléčil nemoc: ${diseaseData?.name || curedDisease}`, '📿');
+                if (postCombatBonuses.cureDisease && getActiveDiseases().length > 0) {
+                    const sick = getActiveDiseases()[0], sickId = sick.id || sick.diseaseId || sick;
+                    cureDisease(sickId);
+                    addLog(`📿 Filosof vyléčil nemoc: ${DISEASES.find(d => d.id === sickId)?.name || sickId}`, '📿');
+                }
+                // Protijed medika: po boji ubere část radiace
+                if (postCombatBonuses.radReduction > 0 && state.status.radiation > 0) {
+                    const less = Math.max(1, Math.round(state.status.radiation * Math.min(1, postCombatBonuses.radReduction)));
+                    state.status.radiation = Math.max(0, state.status.radiation - less);
+                    addLog(`🧪 Protijed: −${less} ☢️`, '🧪');
                 }
             } catch (e) {
                 console.warn('⚠️ Post-combat heal error:', e);
@@ -98286,6 +98304,16 @@ body.pa-theme #paOverlay{display:block}
             
             PPUkoly.victory(enemyUnits,cs.timedMission);
             eventBattleWon(enemyUnits);
+            // Přeživší v nouzi se odmění
+            if (state.helpingSurvivor) {
+                const recent = Date.now() - state.helpingSurvivor < 1800000;
+                delete state.helpingSurvivor;
+                if (recent) {
+                    const ev = state.dynamicEvents ||= { triggered: [], cooldown: 0 };
+                    (ev.won ||= []).push({ text: 'Přeživší ti děkuje za záchranu!', reward: { money: 50 + Math.floor(Math.random() * 100) } });
+                    giveEventRewards();
+                }
+            }
             
             // Debug
             console.log('🏆 handleCombatVictory - enemyData:', enemyData);
@@ -98788,8 +98816,23 @@ body.pa-theme #paOverlay{display:block}
                     }
                 }
                 
+                // 🐾 Aport psa (40 %) a 🥷 krádež havrana: jedna věc navíc
+                const extraFind = (chance, pool, label) => {
+                    if (!(chance > 0) || Math.random() >= chance) return;
+                    const found = pool[Math.floor(Math.random() * pool.length)];
+                    if (!found) return;
+                    if (found.type === 'resource') state.resources[found.id] = (state.resources[found.id] || 0) + 1;
+                    else addItemToInventory(found, 1, true);
+                    lootHtml += `<div style="color: #81c784;">${label}: ${itemIcon(found.id, found.icon, '1.35em')} ${getItemName(found)}</div>`;
+                };
+                extraFind(lootCompBonuses.fetchLoot ? 0.4 : 0, ITEMS.filter(i => i.type === 'consumable' && i.findChance > 0.2 && !isExclusiveItem(i)), '🐾 Aport');
+                extraFind(lootCompBonuses.stealChance, ITEMS.filter(i => ['consumable', 'resource'].includes(i.type) && i.findChance > 0.05 && !isExclusiveItem(i)), '🥷 Krádež');
+                
                 // Bonus peníze vždy
                 totalMoney += Math.floor(Math.random() * 20) + 10;
+                // 💰 Zlatý dotyk, Magnát, Monopol…
+                if (lootCompBonuses.moneyBonus > 0) totalMoney = Math.round(totalMoney * (1 + lootCompBonuses.moneyBonus));
+                if (lootCompBonuses.doubleMoneyLoot) totalMoney *= 2;
             }
             
             if (totalMoney > 0) {
