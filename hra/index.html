@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=11"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=12"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -96235,7 +96235,7 @@ body.pa-theme #paOverlay{display:block}
                 
                 // Nastav cooldown
                 if (multiplayerEnabled && firebaseDB) {
-                    const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                    const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                     firebaseDB.ref('warZone/cooldowns/' + myName).set(Date.now()).catch(e => console.warn('🔇 Firebase silent fail:', e?.message || e));
                 }
                 
@@ -98234,7 +98234,7 @@ body.pa-theme #paOverlay{display:block}
                 
                 // Přidej body a nastav cooldown
                 if (multiplayerEnabled && firebaseDB) {
-                    const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                    const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                     
                     // Nastav cooldown
                     firebaseDB.ref('warZone/cooldowns/' + myName).set(Date.now()).catch(e => console.warn('🔇 Firebase silent fail:', e?.message || e));
@@ -113732,7 +113732,7 @@ body.pa-theme #paOverlay{display:block}
                 });
                 for (const p of ['friends', 'ratings']) await step(p + ' u ostatních', async () => {
                     const upd = {};
-                    for (const [k, v] of Object.entries(await get(p) || {})) if (v && typeof v === 'object' && v[a] != null) { upd[k + '/' + b] = v[a]; upd[k + '/' + a] = null; }
+                    for (const [k, v] of Object.entries(await get(p) || {})) if (v && typeof v === 'object' && v[a] != null) { upd[k + '/' + b] = v[a].name === oldNick ? { ...v[a], name: newNick } : v[a]; upd[k + '/' + a] = null; }
                     if (Object.keys(upd).length) await firebaseDB.ref(p).update(upd);
                 });
                 await step('online', async () => {
@@ -113826,11 +113826,12 @@ body.pa-theme #paOverlay{display:block}
                 saveGame(true);
                 
                 try {
-                    await firebaseDB.ref('chat/global').push({
-                        from: 'SYSTEM',
-                        text: '📝 Hráč **' + oldNick + '** si změnil nick na **' + newNick + '**',
-                        timestamp: Date.now(),
-                        isSystem: true,
+                    await firebaseDB.ref('chat/messages').push({
+                        author: '📝 PŘEZDÍVKA',
+                        text: 'Hráč ' + oldNick + ' si změnil přezdívku na ' + newNick,
+                        text_en: 'Player ' + oldNick + ' changed their nickname to ' + newNick,
+                        timestamp: firebase.database.ServerValue.TIMESTAMP,
+                        system: true, level: 99, rankName: 'Systém', rankColor: '#2196f3',
                         nickChange: { from: oldNick, to: newNick }
                     });
                 } catch(e) { console.warn('chat broadcast failed:', e); }
@@ -113921,7 +113922,7 @@ body.pa-theme #paOverlay{display:block}
             
             try {
                 const playerName = getPlayerName();
-                const sanitizedName = playerName.replace(/[\\/\\.#$\\[\\]]/g, '_');
+                const sanitizedName = playerName.replace(/[\/\\.#$\[\]]/g, '_');
                 
                 // Zkontroluj jestli záznam hráče existuje v Firebase
                 const snap = await firebaseDB.ref('factionMembers/' + sanitizedName).once('value');
@@ -128467,28 +128468,19 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 const fbFriendNames = Object.keys(fbFriends);
                 console.log('👥 Přátelé z Firebase:', fbFriendNames);
                 
-                // Slouč s lokálním seznamem (přidej chybějící z Firebase)
-                let changed = false;
-                fbFriendNames.forEach(name => {
-                    if (!friendsList.includes(name)) {
-                        friendsList.push(name);
-                        changed = true;
-                    }
-                });
-                
-                // Ulož sloučený seznam lokálně
-                if (changed) {
-                    saveFriendsList();
-                    // Sync zpět do Firebase (pokud v localStorage byly extra)
+                // Databáze je jediná pravda: koho mi někdo odebral, přejmenoval nebo smazal, zmizí i tady.
+                // Přátelé uložení jen v prohlížeči (stará data) se jednou nahrají.
+                const synced = 'ppFriendsSynced_' + myName;
+                let done = false;
+                try { done = !!localStorage.getItem(synced); localStorage.setItem(synced, '1'); } catch (e) {}
+                if (!done && !fbFriendNames.length && friendsList.length) {
                     friendsList.forEach(name => {
-                        if (!fbFriendNames.includes(name)) {
-                            firebaseDB.ref('friends/' + myName + '/' + name).set({
-                                since: Date.now(),
-                                name: name
-                            }).catch(function(e){});
-                        }
+                        firebaseDB.ref('friends/' + myName + '/' + name).set({ since: Date.now(), name }).catch(function(e){});
                     });
+                    return;
                 }
+                friendsList = fbFriendNames;
+                saveFriendsList();
             });
             
             // Poslouchej notifikace (žádosti o přátelství a přijetí)
@@ -128543,14 +128535,18 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                         return;
                     }
                     
+                    // Žádost od někoho, kdo už přítel je (poslal ji dvakrát), jen uklidit
+                    if (v.type === 'friend_request' && friendsList.includes(v.from)) {
+                        firebaseDB.ref('notifications/' + myName + '/' + k).remove().catch(function(e){});
+                        return;
+                    }
                     if (v.type === 'friend_request') {
                         friendRequests.push({...v, id: k});
                         console.log('👥 Žádost o přátelství od:', v.from);
                     }
-                    // Když někdo přijal naši žádost, přidej ho do přátel
-                    if (v.type === 'friend_accepted' && !friendsList.includes(v.from)) {
-                        friendsList.push(v.from);
-                        saveFriendsList();
+                    // Někdo přijal naši žádost (do seznamu ho přidá databáze přátel)
+                    if (v.type === 'friend_accepted' && !processedRewards.has('friend_' + k)) {
+                        processedRewards.add('friend_' + k);
                         notifySuccess('Nový přítel!', `${v.from} přijal tvou žádost o přátelství`);
                         // Smaž notifikaci
                         firebaseDB.ref('notifications/' + myName + '/' + k).remove().catch(function(e){});
@@ -129306,9 +129302,13 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                     const foundPlayer = Object.values(allPlayers).find(p => 
                         p.name && p.name.toLowerCase() === targetName.toLowerCase()
                     );
+                    // Hráč na 1. úrovni v žebříčku ještě není — najde se podle účtu nebo přítomnosti online
+                    const nick = foundPlayer?.name
+                        || (await firebaseDB.ref('registeredNicks/' + sanitizeFirebasePath(targetName.toLowerCase())).once('value')).val()?.nick
+                        || (await firebaseDB.ref('online/' + sanitizeFirebasePath(targetName)).once('value')).val()?.name;
                     
-                    if (foundPlayer) {
-                        targetName = foundPlayer.name; // Použij správné jméno
+                    if (nick) {
+                        targetName = nick; // Použij správné jméno
                     } else {
                         notifyWarning('Hráč nenalezen', `Hráč "${targetName}" neexistuje nebo ještě nehrál.`);
                         return;
@@ -130584,7 +130584,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 await firebaseDB.ref('players/' + sanitizeFirebasePath(seller) + '/pendingMoney').transaction(current => (current || 0) + price);
                 
                 // 5. Pošli notifikaci prodávajícímu
-                await firebaseDB.ref(`privateMessages`).push({
+                await firebaseDB.ref('chat/private/' + sanitizeFirebasePath(seller)).push({
                     from: '🏦 Systém',
                     to: seller,
                     text: `${myName} koupil tvůj pozemek "${loc?.name || locationId}" za ${formatNumber(price)} 💰. Peníze ti byly připsány!`,
@@ -130973,8 +130973,9 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!isOwner && fee > 0 && buildingId !== 'workshop') {
                 state.money -= fee;
                 
-                // Celý poplatek jde na konto majitele — daň se strhne až při výběru
-                try {
+                // Celý poplatek jde na konto majitele — daň se strhne až při výběru.
+                // Na síť se nečeká: hráč zaplatil, službu dostane hned i při výpadku spojení.
+                (async () => { try {
                     const landRef = firebaseDB.ref('landOwnership/' + locationId);
                     
                     const snap = await landRef.once('value');
@@ -131001,7 +131002,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                     });
                 } catch (e) {
                     console.error('Land income error:', e);
-                }
+                } })();
                 
                 saveGame();
             }
@@ -142650,7 +142651,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             
             // Ulož do Firebase pro persistenci
             if (firebaseDB) {
-                await firebaseDB.ref('adminData/staffMembers/' + nick.replace(/[\\/\\.#$\\[\\]]/g, '_')).set(role);
+                await firebaseDB.ref('adminData/staffMembers/' + nick.replace(/[\/\\.#$\[\]]/g, '_')).set(role);
                 _setStaffUid(nick, true);
             }
             
@@ -142680,7 +142681,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             
             // Odeber z Firebase
             if (firebaseDB) {
-                await firebaseDB.ref('adminData/staffMembers/' + nick.replace(/[\\/\\.#$\\[\\]]/g, '_')).remove();
+                await firebaseDB.ref('adminData/staffMembers/' + nick.replace(/[\/\\.#$\[\]]/g, '_')).remove();
                 _setStaffUid(nick, false);
             }
             
@@ -145793,7 +145794,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             STAFF_MEMBERS[playerName] = role;
             
             if (firebaseDB) {
-                await firebaseDB.ref('adminData/staffMembers/' + playerName.replace(/[\\/\\.#$\\[\\]]/g, '_')).set(role);
+                await firebaseDB.ref('adminData/staffMembers/' + playerName.replace(/[\/\\.#$\[\]]/g, '_')).set(role);
                 _setStaffUid(playerName, true);
             }
             
@@ -146255,7 +146256,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             
             const myName = state.char.name;
             // Escapování pro Firebase - musí být stejné jako při ukládání notifikací
-            const safeName = myName.replace(/[\\/\\.#$\\[\\]]/g, '_');
+            const safeName = myName.replace(/[\/\\.#$\[\]]/g, '_');
             
             try {
                 let totalMoney = 0;
@@ -156892,7 +156893,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 return;
             }
             
-            const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+            const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
             const now = Date.now();
 
             // OKAMŽITĚ ulož lastAttack lokálně - zabrání dvojímu útoku než Firebase listener odpoví
@@ -157064,7 +157065,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             const boss = WORLD_BOSSES.find(b => b.id === raidData.bossId);
             if (!boss) { console.error('🐉 VICTORY: Boss not found:', raidData.bossId); return; }
             
-            const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+            const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
             const myData = raidData.participants?.[myName];
             
             console.log('🐉 VICTORY HANDLER:', { bossId: raidData.bossId, myName, myDamage: myData?.damage, participants: Object.keys(raidData.participants || {}) });
@@ -157486,7 +157487,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 const data = snap.val();
                 if (!data || !data.defeated) { notifyWarning('Chyba', 'Raid nenalezen'); return; }
                 
-                const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                 // Reset claimed flags
                 state._raidVictoryHandled = false;
                 const raidInstanceKey = `raidClaimed_${data.bossId}_${data.summonedAt || ''}`;
@@ -164244,7 +164245,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 if (!data || !data.active) { notifyWarning('Žádný raid', 'Raid neběží'); return; }
                 
                 // Nastav defeated flag
-                const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                 await firebaseDB.ref('worldBossRaid').update({
                     defeated: true,
                     defeatedAt: Date.now(),
@@ -165607,7 +165608,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 for (const [key, member] of Object.entries(members)) {
                     if (member.faction === winner) {
                         // Pošli notifikaci s odměnou
-                        const safeName = member.name.replace(/[\\/\\.#$\\[\\]]/g, '_');
+                        const safeName = member.name.replace(/[\/\\.#$\[\]]/g, '_');
                         await firebaseDB.ref('notifications/' + safeName).push({
                             type: 'war_reward',
                             title: '⚔️ Vítězství ve válečné zóně!',
@@ -165730,7 +165731,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 if (!playerFaction) return null;
                 
                 // Zkontroluj cooldown
-                const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                 const cooldownSnap = await firebaseDB.ref('warZone/cooldowns/' + myName).once('value');
                 const lastFight = cooldownSnap.val() || 0;
                 const cooldownMs = 10 * 60 * 1000; // 10 minut
@@ -165882,7 +165883,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             }
             
             try {
-                const myName = getPlayerName().replace(/[\\/\\.#$\\[\\]]/g, '_');
+                const myName = getPlayerName().replace(/[\/\\.#$\[\]]/g, '_');
                 
                 // Nastav cooldown
                 await firebaseDB.ref('warZone/cooldowns/' + myName).set(Date.now());

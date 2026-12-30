@@ -1640,6 +1640,7 @@
       "Ivan ti pomáhá s plánky: suroviny na Pre-War zbraně máš o 25 % levnější.": "Ivan helps you with blueprints: Pre-War weapons need 25% fewer materials.",
       "📜 Moje plánky": "📜 My blueprints",
       "💰 150 Kč": "💰 150 CZK",
+      "📝 PŘEZDÍVKA": "📝 NICKNAME",
       "Jméno musí mít 3 až 20 znaků: písmena, čísla, mezera, _ a -": "The name must be 3 to 20 characters: letters, numbers, space, _ and -",
       "Jméno nejde použít": "You can't use this name",
       "Jméno je zabrané": "Name already taken",
