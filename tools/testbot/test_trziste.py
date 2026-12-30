@@ -9,12 +9,12 @@ DB="""data=>{window._db=data;window._zruseno=[];window._zakaz=[];
  const snap=(v)=>({val:()=>v==null?null:JSON.parse(JSON.stringify(v)),exists:()=>v!=null,forEach:f=>Object.entries(v||{}).forEach(([key,x])=>f({key,val:()=>x}))});
  let n=0;
  const ref=(p,q)=>({transaction:async f=>{if(!/^marketplace\\/(offers|wanted)/.test(p)&&f(null)===undefined)return{committed:false};await 0;const v=f(JSON.parse(JSON.stringify(get(p))));if(v===undefined)return{committed:false,snapshot:snap(get(p))};put(p,v);return{committed:true,snapshot:snap(v)}},once:async()=>{let v=get(p);if(q?.f)v=Object.fromEntries(Object.entries(v||{}).filter(([,x])=>x?.[q.f]===q.e));return snap(v)},
-  set:async v=>{if(window._spadni)throw Error('sit');put(p,v)},update:async u=>{for(const k in u)put(p+'/'+k,u[k])},remove:async()=>put(p,null),
+  set:async v=>{if(window._spadni)throw Error('sit');put(p,v)},update:async u=>{if(window._spadni)throw Error('sit');for(const k in u)put(p+'/'+k,u[k]?.__inc?(get(p+'/'+k)||0)+u[k].__inc:u[k])},remove:async()=>put(p,null),
   push:async v=>{if(window._spadni)throw Error('sit');put(p+'/nove'+(++n),v)},on(){},off(){},orderByChild:f=>ref(p,{f}),orderByKey:()=>ref(p),limitToLast:()=>ref(p,q),child:c=>ref(p+'/'+c),equalTo:e=>ref(p,{...q,e}),
   onDisconnect:()=>({cancel:async()=>_zruseno.push(p),update:async()=>{}})});
  multiplayerEnabled=true;firebaseDB={ref};
  window._odhlasen=0;
- window.firebase={auth:Object.assign(()=>({currentUser:{email:'p@x.cz',reauthenticateWithCredential:async()=>{}},signOut:async()=>{_odhlasen++}}),{EmailAuthProvider:{credential:()=>({})}}),database:{ServerValue:{TIMESTAMP:Date.now()}}};
+ window.firebase={auth:Object.assign(()=>({currentUser:{email:'p@x.cz',reauthenticateWithCredential:async()=>{}},signOut:async()=>{_odhlasen++}}),{EmailAuthProvider:{credential:()=>({})}}),database:{ServerValue:{TIMESTAMP:Date.now(),increment:n=>({__inc:n})}}};
  currentUser={uid:'u1',email:'p@x.cz',displayName:'Pepa',delete:async()=>{window._smazan=1}};
  state.char.name='Pepa';state.confirmed=true;state.world.currentLocation='shelter';confirm=()=>true;window._nabidky=()=>{marketplaceOffers=Object.entries(_db.marketplace?.offers||{}).map(([id,v])=>({...v,id}));wantedAds=Object.entries(_db.marketplace?.wanted||{}).map(([id,v])=>({...v,id}))};window._veci=id=>state.inv.filter(i=>i.id===id).reduce((a,i)=>a+(i.count||1),0);showMarketplace=async()=>{};showWantedAds=async()=>{};}"""
 
