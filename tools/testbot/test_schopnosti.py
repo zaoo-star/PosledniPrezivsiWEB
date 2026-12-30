@@ -25,6 +25,11 @@ class Schopnosti(unittest.TestCase):
         for trida,dmg in (('demolitionist',100),('mutant',35)):
             self.schopnost(trida);a=self.js("_uder()");self.assertEqual((a[0],a[2]),(dmg,dmg),trida);b=self.js("_uder()");self.assertEqual((b[0],b[2]),(0,0),'jen jednou');self.assertEqual(self.errors,[]);self.tearDown();self.setUp()
 
+    def test_pevnostni_amulet_tlumi_zasahy(self):
+        self.boj("");R="()=>{Math.random=()=>.999;state.char.hp=_p.hp=300;_e[0].damage=60;performCombatAttack(_e[0],_p);return 300-_p.hp}"
+        a=self.js(R);b=self.js("()=>{state.inv.push({id:'fortress_pendant',type:'accessory',name:'Pevnostní amulet',bonus:{damageReduction:.5},count:1});state.equippedAccessory='fortress_pendant';return ("+R+")()}")
+        self.assertGreater(a,20);self.assertAlmostEqual(b/a,.5,delta=.06);self.assertEqual(self.errors,[])
+
     def test_krvava_lazen_jed_a_mysl(self):
         self.schopnost('berserker');a=self.js("_uder()");self.assertGreater(a[0],50);self.assertEqual(a[0],a[2]);self.assertEqual(self.js("_uder()")[0],0);self.tearDown();self.setUp()
         self.schopnost('alchemist');self.js("_uder()");self.assertTrue(self.js("_e.every(u=>u.poisoned>0)"));self.tearDown();self.setUp()

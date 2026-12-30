@@ -64,7 +64,7 @@ window.PPCesta = (() => {
         }
         if(hasClassPassive('travelSpeedBonus')) change('Nomád',-getClassPassiveValue('travelSpeedBonus'));
         if(state.char?.classId==='tank') change('Tank · těžká výstroj',0.15);
-        const agi=state.char?.attrs?.agi || 5;
+        const agi=getEffectiveAttr('agi');
         change('Obratnost ('+agi+')',-Math.max(0,agi-5)*0.02);
         // Průzkumník ze stromu schopností už je zahrnutý v getSkillTreeBonus.
         const tree=state.skillTree?.exploration;

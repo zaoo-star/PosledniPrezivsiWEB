@@ -1646,7 +1646,17 @@
       "ATRIBUTY": "ATTRIBUTES",
       "BONUSY": "BONUSES",
       "Voda regen (studna)": "Water regen (well)",
-      "Štěstí ovlivňuje náhodu ve tvůj prospěch. Víc nálezů v průzkumu a lepší eventy.": "Luck bends chance in your favor. More finds when exploring and better events.",
+      "Štěstí ovlivňuje náhodu ve tvůj prospěch. Víc nálezů v průzkumu a lepší úlovky.": "Luck bends chance in your favor. More finds when exploring and better catches.",
+      "Inteligence snižuje spotřebu surovin při craftingu (-3%/bod) a dává XP bonus.": "Intelligence lowers material use when crafting (-3%/point) and gives an XP bonus.",
+      "Odolnost nemocem": "Disease resistance",
+      "+6 HP za minutu místo 3, +40 HP": "+6 HP per minute instead of 3, +40 HP",
+      "+6 HP za minutu místo 3": "+6 HP per minute instead of 3",
+      "(masterCrafter — místo základních 50 %), +15% krit": "(masterCrafter — instead of the usual 50%), +15% crit",
+      "Poklad a zlatá rybka při rybaření": "Treasure and golden fish when fishing",
+      "Set Medika (2/3): +30% léčení, +30 HP": "Medic set (2/3): +30% healing, +30 HP",
+      "Set Medika (3/3): +15% léčení, +10% damage": "Medic set (3/3): +15% healing, +10% damage",
+      "Set Obchodníka (2/3): -15% ceny, +2 Štěstí": "Trader set (2/3): -15% prices, +2 Luck",
+      "Set Obchodníka (3/3): +20% loot, +10% krit": "Trader set (3/3): +20% loot, +10% crit",
       "(+1 za 2 body nad 5, nad 15 pomaleji (max +8))": "(+1 per 2 points above 5, slower above 15 (max +8))",
       "+15% šance na loot po boji, +7.5% na druhý nález v průzkumu": "+15% loot chance after combat, +7.5% for a second find when exploring",
       "+50% damage na 60 sekund": "+50% damage for 60 seconds",
@@ -4428,6 +4438,9 @@
     };
     Object.assign(dict.exact, dict.extra);
     Object.assign(dict.tpl, {
+      "🛡️ Redukce (set): -# DMG": "🛡️ Damage reduction (set): -# DMG",
+      "🛡️ Redukce (doplněk): -# DMG": "🛡️ Damage reduction (accessory): -# DMG",
+      "(+#kg za bod nad #)": "(+#kg per point above #)",
       "+#% krit za bod nad #": "+#% crit per point above #",
       "+# DMG za bod nad #": "+# DMG per point above #",
       "+# HP za bod nad #": "+# HP per point above #",
