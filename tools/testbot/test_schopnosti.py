@@ -21,6 +21,14 @@ class Schopnosti(unittest.TestCase):
         self.js("hp=>{triggerEnemyTurn=()=>{};const c=combatState;window._p=c.units.find(u=>u.isPlayer);window._e=c.units.filter(u=>u.team==='enemy');_e.forEach((u,k)=>{u.hp=u.maxHp=hp;u.defense=0;u.dodge=0;u.x=_p.x+1;u.y=_p.y+k-1});window._uder=()=>{window._cachedDamage=null;state.equipped.weapon={...ITEMS.find(i=>i.id==='axe'),damage:300};c.selectedUnit=_p;_p.actionsLeft=2;c._lastPlayerAttackAt=0;c._actionInProgress=false;const b=_e.map(u=>u.hp);playerAttackTarget(_e[1]);return _e.map((u,i)=>b[i]-u.hp)}}",hp)
     def schopnost(self,trida): self.boj("state.char.classId='"+trida+"';state.char.abilityLastUsed=0;state.combatBonuses={};useClassAbilityCore();closeModal();")
 
+    def test_povlaky_zbrane(self):
+        # Jed, zápalná pasta i zesílený povlak: jeden boj z počítadla, účinek po celý boj – i v tom posledním. (Úder je kritický, bonus se tedy násobí dvěma.)
+        for priprava,zisk,jed,pole in (("",0,0,""),("state.weaponCoating={effect:'poison',uses:2}",0,6,"state.weaponCoating.uses"),("state.weaponCoating={effect:'fire',uses:1}",10,0,"state.weaponCoating"),("state.weaponBuff={damage:10,fights:1}",20,0,"state.weaponBuff")):
+            self.boj(priprava);x=self.js("()=>{const o=[];for(let i=0;i<3;i++){_e.forEach(e=>e.poisoned=0);o.push(Math.max(..._uder()),Math.max(..._e.map(e=>e.poisoned||0)))}return o}")
+            if not priprava: zaklad_=x[0]
+            else: self.assertEqual(x,[zaklad_+zisk,jed]*3,priprava);self.assertEqual(self.js(pole),1 if jed else None)
+            self.assertEqual(self.errors,[]);self.tearDown();self.setUp()
+
     def test_mega_bomba_a_radiacni_vybuch(self):
         for trida,dmg in (('demolitionist',100),('mutant',35)):
             self.schopnost(trida);a=self.js("_uder()");self.assertEqual((a[0],a[2]),(dmg,dmg),trida);b=self.js("_uder()");self.assertEqual((b[0],b[2]),(0,0),'jen jednou');self.assertEqual(self.errors,[]);self.tearDown();self.setUp()

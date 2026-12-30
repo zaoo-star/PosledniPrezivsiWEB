@@ -42,4 +42,14 @@ class Parta(unittest.TestCase):
         self.js("()=>_pes('ai',['undying'])");n=self.js("_utok()[1]");self.assertAlmostEqual(self.js("()=>{_s.hp=0;_tryUndyingSave(_s,combatState);return [_s.hp,_utok()[1]]}")[1]/n,1.5,places=1)
         self.js("()=>{combatState.round=9}");self.assertEqual(self.js("()=>{_s.hp=100;return _utok()[1]}"),n);self.assertEqual(self.errors,[])
 
+    def test_technik(self):
+        self.start('cs')
+        self.js("()=>{window._t=s=>{state.companions=[{id:'engineer_npc',uniqueId:'t',name:'Technik',hp:90,maxHp:90,skills:s,level:20}];window._cachedDamage=null;return calculateDamage()}}")
+        a=self.js("_t([])");self.assertEqual([self.js("_t(['turret'])"),self.js("_t(['siege_engine'])"),self.js("_t(['mech_suit'])")],[a,a,a],'věžička střílí sama, k útoku hráče nepřidává')
+        self.js("()=>{closeModal();showAttackInfo()}");self.assertNotIn('Věžička',self.js("document.body.innerText"));self.tearDown();self.setUp()
+        for sk,past,vez,robot in ((['trap','turret','robot'],(10,20),0,12),(['trap','siege_engine'],(30,50),20,0),(['mech_suit'],(50,80),0,35)):
+            self.boj("state.companions=[{id:'engineer_npc',uniqueId:'t',name:'Technik',hp:90,maxHp:90,skills:%s,level:20}];"%sk)
+            log=' '.join(self.js("combatState.log"));import re
+            d=int(re.search(r"Past zasáhla .* za (\d+) DMG",log)[1]);self.assertTrue(past[0]<=d<=past[1],(sk,d));self.assertEqual(self.js("[combatState.turretDamage||0,combatState.robotDamage||0]"),[vez,robot],sk);self.tearDown();self.setUp()
+
 if __name__=='__main__': unittest.main()

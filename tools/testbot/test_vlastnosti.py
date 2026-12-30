@@ -36,6 +36,27 @@ class Vlastnosti(unittest.TestCase):
             z=self.js("()=>{cisto();"+uprava+";state.status.radiation=0;addRadiation(100);showStatInfo('name');const r=document.getElementById('modalContent').innerText.split('\\n');return [state.status.radiation,r[r.findIndex(x=>x.includes('Odolnost radiaci'))+1]]}")
             self.assertEqual(z,[100-ceka,f'{ceka}%'],uprava)
 
+    def test_alkohol_a_lektvary_plati_popis(self):
+        self.priprav()
+        for id_,zizen in (('alcohol',20),('vodka',25),('wine',-15),('whiskey',20)):
+            z=self.js("id=>{cisto();state.intoxication=null;state.status.thirst=50;const i=ITEMS.find(x=>x.id===id);state.inv=[{...i,count:1}];showItemDetails(0);const okno=document.getElementById('modalContent').innerText;closeModal();useItem(id,0);return [state.status.thirst-50,i.desc,okno]}",id_)
+            self.assertEqual(z[0],zizen,id_);self.assertIn(f'{zizen:+d} žízeň',z[1]);self.assertIn(f'{zizen:+d} žízeň',z[2])
+        D="()=>{const r=RECIPES.find(x=>x.id==='strength_elixir').result;state.inv=[{id:'strength_elixir',name:'E',icon:'x',type:'consumable',count:1,...r}];useItem('strength_elixir',0);return Math.round((state.buffs.strength.until-Date.now())/3.6e6*10)/10}"
+        self.assertEqual(self.js("()=>{cisto('raider');return ("+D+")()}"),2);self.assertEqual(self.js("()=>{cisto('alchemist');return ("+D+")()}"),4)
+        self.assertEqual(self.js("()=>{cisto('alchemist');dej('alchemist_set_armor','armor');return ("+D+")()}"),7,'nápověda slibuje 7 hodin')
+        self.assertEqual(self.errors,[])
+
+    def test_recepty_lektvaru_jdou_otevrit_a_uvarit(self):
+        self.priprav('en');self.js("()=>{cisto();Object.assign(state.resources,{herbs:9,raw_meat:1});state.inv=[{...ITEMS.find(i=>i.id==='alchemy_set'),count:1}];showActionModal('alchemy')}")
+        self.page.locator('button:visible',has_text='Potion recipes').click();self.page.wait_for_timeout(300)
+        t=self.js("document.getElementById('modalContent').innerText");self.assertIn('Elixir of strength',t);self.assertNotIn('Phoenix',t,'vzácné jen s Medikem')
+        self.assertEqual(self.js("()=>{document.querySelector(`#modalContent [onclick=\"brew('strength_elixir')\"]`).click();const i=state.inv.at(-1);return [i.id,i.value,state.resources.herbs,state.resources.raw_meat]}"),['strength_elixir',3,7,0])
+        self.assertEqual(self.js("()=>{const f=getAllCompanionBonuses;getAllCompanionBonuses=()=>({...f(),rareRecipes:true});state.resources.raw_meat=1;brew('strength_elixir');return state.inv.filter(i=>i.id==='strength_elixir').map(i=>[i.value,i.count])}"),[[3,1],[4,1]])
+        self.assertEqual(self.errors,[])
+
+    def test_michani_nebere_z_maleho_stohu(self):
+        self.priprav();self.assertEqual(self.js("()=>{cisto();state.resources.herbs=0;state.inv=[{id:'herbs',name:'B',count:1},{id:'herbs',name:'B',count:5}];brew('antidote');return state.inv.filter(i=>i.id==='herbs').map(i=>i.count)}"),[1,2])
+
     def test_okno_vlastnosti_anglicky(self):
         self.priprav('en')
         for a in ('str','end','agi','per','int','lck'):
