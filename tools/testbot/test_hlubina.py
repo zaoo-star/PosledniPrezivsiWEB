@@ -36,4 +36,28 @@ class Hlubina(unittest.TestCase):
         self.assertGreater(self.js(D),d*1.1);self.assertAlmostEqual(self.js("lootLuck()"),.2);self.assertEqual(self.js("smugglerBuff('ambushReduction')"),.3);self.assertEqual(self.js("state.inv.find(i=>i.id==='stimpack').count"),3)
         self.js("()=>{for(const k in state.buffs)state.buffs[k].until=1}");self.assertEqual(self.js("lootLuck()+smugglerBuff('damage')"),0)
 
+    def test_vlastnosti_zvysi_korist_v_pruzkumu(self):
+        N="()=>{let n=0;for(let i=0;i<6000;i++)n+=_fxRollLootEntry({locationId:'forest_edge'}).items.length;return n/6000}"
+        for jazyk,ceka in (('cs',('Druhý nález v průzkumu','(+2.5% za bod nad 5)')),('en',('Second find when exploring','(+2.5% per point above 5)'))):
+            self.start(jazyk)
+            self.js("()=>{state.buffs={};state.exoticBonuses={};state.fortuneBonus=0;state.skills={};state.skillTree={};state.equipped={};state.equippedAccessory=state.equippedAccessory2=null;state.inv=[];for(const a of ['per','lck'])state.char.attrs[a]=5}")
+            self.assertEqual(self.js("exploreLootChance()"),0);a=self.js(N)
+            self.js("()=>{state.char.attrs.per=3}");self.assertEqual(self.js("exploreLootChance()"),0,'slabé vnímání netrestá')
+            self.js("()=>{state.char.attrs.per=state.char.attrs.lck=10;state.skillTree={survival:{scavenger:2}};state.inv=[{id:'silver_ring',name:'Stříbrný prsten',type:'accessory',bonus:'luck',value:10,count:1}];state.equippedAccessory='silver_ring'}")
+            self.assertAlmostEqual(self.js("exploreLootChance()"),.45);self.assertTrue(1.37<self.js(N)/a<1.53)
+            self.js("()=>showAttrInfo('per')");self.page.wait_for_timeout(400);okno=self.js("document.getElementById('modalContent').innerText")
+            for text in ceka+('+12.5%',): self.assertIn(text,okno)
+            self.js("()=>showStatInfo('name')");self.page.wait_for_timeout(500);radky=self.js("document.getElementById('modalContent').innerText").split('\n')
+            self.assertEqual([radky[i+1] for i,r in enumerate(radky) if ceka[0] in r],['45%'],'přehled statistik')
+            self.assertEqual([radky[i+1] for i,r in enumerate(radky) if 'Loot bonus' in r],['+30%'],'po boji platí jen dovednost Sběrač')
+            self.js("()=>{state.char.attrs.per=40}");self.assertEqual(self.js("exploreLootChance()"),.75)
+
+    def test_popisy_vlastnosti_sedi_s_vypoctem(self):
+        self.start('en');self.js("()=>{state.equipped={};state.buffs={};for(const a of ['str','per','lck'])state.char.attrs[a]=5}")
+        M="a=>{const v=()=>{window._cachedDamage=null;return a==='str'?calculateDamage():Math.round(calculateCritChance()*100)},x=v();state.char.attrs[a]=10;const y=v();state.char.attrs[a]=5;return y-x}"
+        self.assertEqual([self.js(M,a) for a in ('str','per','lck')],[10,15,10])
+        self.js("()=>showStatInfo('name')");self.page.wait_for_timeout(500);okno=self.js("document.getElementById('modalContent').innerText")
+        for veta in ('+2 DMG per point above 5','+3% crit per point above 5','+2% crit per point above 5','+3 HP per point above 5'): self.assertIn(veta,okno)
+        self.assertNotIn('za bod',okno)
+
 if __name__=='__main__': unittest.main()
