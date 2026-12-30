@@ -17,7 +17,7 @@ class Pozemek(unittest.TestCase):
             const l=WORLD_LOCATIONS.find(l=>/billboard/i.test(l.id+l.name))||WORLD_LOCATIONS[5];window.LID=l.id;state.world.currentLocation=l.id;state.world.traveling=false;state.world.visitedLocations.push(l.id);
             const land={owner:'Milc3k',locationName:l.name,visitors:4,totalEarnings:13,pendingEarnings:13,buildings:{campfire:true,storage:true,bulletin:true,rest_stop:true,repair_shop:true},fees:{campfire:4}};
             _db.landOwnership={[l.id]:land};window.landOwnershipCache=JSON.parse(JSON.stringify(_db.landOwnership));window.landOwnershipCacheTime=Date.now();
-            const r=firebaseDB.ref;firebaseDB={ref:p=>{const x=r(p);if(p.startsWith('landOwnership/'))x.update=async u=>{(window._platby??=[]).push(u)};return x}}}""")
+            window.firebase={...(window.firebase||{}),database:{ServerValue:{TIMESTAMP:1,increment:n=>({__inc:n})}}};const r=firebaseDB.ref;firebaseDB={ref:p=>{const x=r(p);if(p.startsWith('landOwnership/'))x.update=async u=>{const ted=(await r(p).once('value')).val()||{};for(const k in u)if(u[k]?.__inc)u[k]=(ted[k]||0)+u[k].__inc;(window._platby??=[]).push(u)};return x}}}""")
     def okno(self): self.js("()=>{closeModal();window.landOwnershipCacheTime=Date.now();showLandManagement(LID)}");self.page.wait_for_timeout(500)
     def pouzij(self,b='campfire'): return self.page.locator(f'#modal button[onclick*="useLandService"][onclick*="{b}"]')
 
