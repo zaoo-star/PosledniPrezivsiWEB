@@ -1643,6 +1643,8 @@
       "📝 PŘEZDÍVKA": "📝 NICKNAME",
       "Druhý nález v průzkumu": "Second find when exploring",
       "Efekty:": "Effects:",
+      "Jen pro tebe": "Only for you",
+      "Elixír působí jen na tebe.": "The elixir only works on you.",
       "🩸 Otevřela se ti rána a krvácíš.": "🩸 Your wound opened and you are bleeding.",
       "ATRIBUTY": "ATTRIBUTES",
       "BONUSY": "BONUSES",

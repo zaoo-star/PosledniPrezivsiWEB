@@ -58,6 +58,38 @@ class Schopnosti(unittest.TestCase):
             if 'VÍTĚZSTVÍ' in self.js(OKNO).upper(): break
         self.assertIn('VÍTĚZSTVÍ',self.js(OKNO).upper());self.assertEqual(self.errors,[])
 
+    def test_ochranna_vybava_a_runy(self):
+        self.boj("");self.js("""()=>{for(const n of ['combatAttackVisual','combatHitEffect','combatBubble','playCombatSound'])window[n]=()=>0;
+          window._zasah=(kdo={},n=.999)=>{Math.random=()=>n;state.char.maxHp=_p.maxHp=300;state.char.hp=_p.hp=300;_p.alive=true;_p.stunned=false;_p.poisoned=0;state.char.stunCooldown=0;for(const k of ['canStun','canPoison','poisonDamage','weapon','enemyId'])delete _e[0][k];Object.assign(_e[0],{damage:100,hp:9000,alive:true},kdo);performCombatAttack(_e[0],_p);return 300-_p.hp};
+          window._ber=(slot,sp)=>{state.equipped={};if(slot)state.equipped[slot]={id:'x',type:slot,special:sp,defense:0}}}""")
+        z=self.js("()=>{_ber();state.char.attrs.end=5;state.char.attrs.agi=5;return _zasah()}")
+        for sp,kdo in (('insulated',{'enemyId':'electric_mutant','weapon':'elektřina'}),('fireproof',{'enemyId':'fire_mutant','weapon':'žhavé pařáty'})):
+            self.assertAlmostEqual(self.js("([s,k])=>{_ber('armor',s);return _zasah(k)}",[sp,kdo])/z,.3,places=1,msg=sp);self.assertEqual(self.js("()=>_zasah()"),z,'jiného nepřítele netlumí')
+        self.assertTrue(self.js("()=>{_ber();_zasah({canStun:true},.06);return _p.stunned}"));self.assertFalse(self.js("()=>{_ber('helmet','flash_protect');_zasah({canStun:true},.06);return _p.stunned}"))
+        self.assertEqual(self.js("()=>{_ber();_zasah({poisonDamage:10});const a=_p.poisoned;_ber('armor','mutant');_zasah({poisonDamage:10});const b=_p.poisoned;_ber('helmet','gas_filter');_zasah({poisonDamage:10});return [a,b,_p.poisoned]}"),[10,5,0])
+        self.assertEqual(self.js("()=>{_ber();state.activeRunewords=['rw_stin'];const r=[_zasah({},.18)>0,_zasah({},.16)];state.activeRunewords=['rw_tvrz'];_zasah({},.5);r.push(_p.defense-_zakl());state.activeRunewords=[];return r}".replace("_zakl()","5")),[True,0,10])
+        self.assertEqual(self.errors,[])
+
+    def test_otrava_spolecnika_neotravi_hrace(self):
+        self.boj("");self.assertEqual(self.js("()=>{Math.random=()=>.999;state.char.poisoned=0;const s={..._p,id:'pes',isPlayer:false,isCompanion:true,team:'player',name:'Pes',hp:100,maxHp:100,poisoned:0,defense:0};combatState.units.push(s);Object.assign(_e[0],{damage:20,poisonDamage:8});performCombatAttack(_e[0],s);return [s.poisoned,state.char.poisoned||0]}"),[8,0]);self.assertEqual(self.errors,[])
+
+    def test_granaty_demolicniho_experta(self):
+        G="async()=>{state.inv=[{id:'grenade',type:'throwable',name:'Granát',count:5}];combatState._actionInProgress=false;combatState.selectedUnit=_p;_p.actionsLeft=2;const a=_e[0].hp;await throwGrenade('grenade');return [a-_e[0].hp,state.inv[0].count]}"
+        self.boj("state.char.classId='raider';");self.js("()=>{Math.random=()=>.5}");a=self.js(G);self.tearDown();self.setUp()
+        self.boj("state.char.classId='demolitionist';");self.js("()=>{Math.random=()=>.5}");b=self.js(G);self.assertGreater(a[0],20);self.assertGreater(b[0]/a[0],1.35)
+        self.js("()=>{diceRoll=async()=>({success:false,fumble:true,d:1})}");self.assertGreater(self.js(G)[0],0,'nikdy neselže');self.assertEqual(self.errors,[])
+
+    def test_elixir_a_leceni_v_boji(self):
+        self.boj("");self.js("()=>{state.inv=[{id:'crystal_elixir',type:'consumable',name:'Silný elixír',effect:'all_stats',value:10,count:1}];Math.random=()=>.999}")
+        a=self.js("_uder()[1]");self.js("()=>{combatState._actionInProgress=false;combatState.selectedUnit=_p;_p.actionsLeft=2;useCombatBuff('crystal_elixir')}")
+        self.assertAlmostEqual(self.js("(state.buffs.allStats.until-Date.now())/36e5"),1,places=2);self.assertGreater(self.js("_uder()[1]"),a+15);self.assertEqual(self.js("state.inv.length"),0)
+        L="()=>{state.inv=[{id:'medkit',type:'consumable',name:'Lékárnička',effect:'health',value:40,count:1}];state.char.maxHp=_p.maxHp=900;_p.hp=100;combatState._actionInProgress=false;combatState.selectedUnit=_p;_p.actionsLeft=2;useItemInCombat('medkit');return [_p.hp-100,healingPreview({value:40}).healAmount]}"
+        x=self.js("()=>{state.equipped.armor={id:'v',type:'armor',special:'medic',defense:1};return ("+L+")()}");self.assertEqual(x[0],x[1]);self.assertGreater(x[0],60);self.assertEqual(self.errors,[])
+
+    def test_fenix_vstane_i_kdyz_spolecnik_bojuje(self):
+        self.boj("");x=self.js("()=>{state.equipped.armor={id:'f',type:'armor',special:'phoenix',defense:1};const s={..._p,id:'pes',isPlayer:false,isCompanion:true,name:'Pes',hp:100,maxHp:100};combatState.units.push(s);const smrt=()=>{_p.hp=0;_p.alive=false;const k=checkCombatEnd();return [_p.alive,_p.hp>0,k]};return [smrt(),smrt()]}")
+        self.assertEqual(x,[[True,True,False],[False,False,False]]);self.assertEqual(self.errors,[])
+
     def test_pevnostni_amulet_tlumi_zasahy(self):
         self.boj("");R="()=>{Math.random=()=>.999;state.char.hp=_p.hp=300;_e[0].damage=60;performCombatAttack(_e[0],_p);return 300-_p.hp}"
         a=self.js(R);b=self.js("()=>{state.inv.push({id:'fortress_pendant',type:'accessory',name:'Pevnostní amulet',bonus:{damageReduction:.5},count:1});state.equippedAccessory='fortress_pendant';return ("+R+")()}")

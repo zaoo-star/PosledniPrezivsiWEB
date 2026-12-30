@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=15"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=16"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -8053,7 +8053,7 @@ html body.pa-theme #modalContent .pp-rations header{position:static;height:auto;
                         bonusDesc: '+3 Vnímání, +3 Štěstí, +10% krit'
                     }
                 },
-                setBonus2: { dodgeChance: 0.10, radResist: 20, desertWalker: true, desc: '+10% úhyb, +20% odolnost radiaci, -30% žízeň' },
+                setBonus2: { dodgeChance: 0.10, radResist: 20, desertWalker: true, desc: '+25% úhyb, +20% odolnost radiaci, -30% žízeň' },
                 setBonus3: { npcTrust: 30, lootBonus: 0.20, desc: '+30 NPC důvěra, +20% loot' }
             },
             
@@ -63570,6 +63570,17 @@ const fieldArt=(()=>{
         }
 
 
+        // Elixír ke všem vlastnostem na hodinu. Alchymistovi účinkuje dvakrát víc a dvakrát déle.
+        function drinkAllStats(item) {
+            if (!state.buffs || Array.isArray(state.buffs)) state.buffs = {};
+            const boosted = state.char.classId === 'alchemist';
+            const value = Math.ceil(item.value * (1 + (boosted ? getClassPassiveValue('potionEffectBonus') || 0 : 0)));
+            const duration = Math.floor(3600000 * (1 + (boosted ? getClassPassiveValue('potionDurationBonus') || 0 : 0)));
+            state.buffs.allStats = { value, until: Date.now() + duration };
+            window._cachedDamage = null;
+            _setMaxHp(calculateMaxHp());
+            return { value, duration, boosted };
+        }
         function healingPreview(item) {
             let healAmount = item.value;
             if (state.char.classId === 'medic') {
@@ -64445,22 +64456,7 @@ const fieldArt=(()=>{
                 renderFull();
                 return;
             } else if (item.effect === 'all_stats') {
-                // Bonus ke všem statům dočasně
-                // OPRAVA: Změněno z 2h na 1h (3600000 ms)
-                if (!state.buffs || Array.isArray(state.buffs)) state.buffs = {};
-                let allStatsValue = item.value;
-                let allStatsDuration = 3600000; // 1 hodina
-                let alchBoosted = false;
-                
-                // [FIX v3.9.82] 🧪 ALCHEMIST - Lektvary +100% efekt, 2× déle
-                if (state.char.classId === 'alchemist' && typeof getClassPassiveValue === 'function') {
-                    const potEff = getClassPassiveValue('potionEffectBonus') || 0;
-                    const potDur = getClassPassiveValue('potionDurationBonus') || 0;
-                    if (potEff > 0) { allStatsValue = Math.ceil(allStatsValue * (1 + potEff)); alchBoosted = true; }
-                    if (potDur > 0) { allStatsDuration = Math.floor(allStatsDuration * (1 + potDur)); alchBoosted = true; }
-                }
-                
-                state.buffs.allStats = { value: allStatsValue, until: Date.now() + allStatsDuration };
+                const { value: allStatsValue, duration: allStatsDuration, boosted: alchBoosted } = drinkAllStats(item);
                 SoundSystem.play('pickup');
                 const allStatsHrs = Math.floor(allStatsDuration / 3600000);
                 const allStatsMin = Math.floor((allStatsDuration % 3600000) / 60000);
@@ -86633,24 +86629,6 @@ function openFullscreenMap() {
             });
             if (state.char.stunCooldown > 0) state.char.stunCooldown--;
             
-            // [FIX BUG audit] regenPerTurn — HP regenerace v boji z accessory itemů
-            // (titan_core +5/kolo, hydra_heart +8/kolo, plague_membrane +6/kolo, plague_heart +6/kolo)
-            // Před fixem: efekt definovaný v itemech ale nikdy se nikde neaplikoval
-            try {
-                const _setFxRound = typeof getActiveSetEffects === 'function' ? getActiveSetEffects() : {};
-                const _regenPerTurn = _setFxRound.regenPerTurn || 0;
-                if (_regenPerTurn > 0 && cs.round > 1) {
-                    // Najdi player unit a hojej
-                    const _playerUnit = cs.units.find(u => u.isPlayer && u.alive);
-                    if (_playerUnit && _playerUnit.hp < _playerUnit.maxHp) {
-                        const _healAmt = Math.min(_regenPerTurn, _playerUnit.maxHp - _playerUnit.hp);
-                        _playerUnit.hp += _healAmt;
-                        state.char.hp = _playerUnit.hp;
-                        cs.log.push(`💚 Regenerace artefaktu: +${_healAmt} HP`);
-                    }
-                }
-            } catch(e) { console.warn('regenPerTurn error:', e); }
-            
             // === VĚŽIČKA STŘÍLÍ KAŽDÉ KOLO ===
             if (cs.turretDamage && cs.turretDamage > 0) {
                 const enemies = cs.units.filter(u => u.team === 'enemy' && u.alive);
@@ -87131,7 +87109,19 @@ function openFullscreenMap() {
                      cs.log.push('☠️ ' + u.name + ' je mrtvý.');
                  }
              });
- const playerUnits = cs.units.filter(u => u.team === 'player' && u.alive);
+            // 🔥 Fénix (plášť nebo elixír): jednou za boj vstaneš, i když tým ještě bojuje
+            const fallen = cs.units.find(u => u.isPlayer && !u.alive);
+            const elixir = state.buffs?.phoenix?.active;
+            if (fallen && !cs._phoenixUsed && (elixir || getArmorSpecialEffects().phoenix)) {
+                fallen.alive = true;
+                fallen.hp = state.char.hp = Math.max(1, Math.floor(state.char.maxHp * (elixir ? 0.5 : 0.3)));
+                fallen.poisoned = fallen.bleeding = fallen.burnDamage = fallen.burnRounds = 0;
+                cs._phoenixUsed = true;
+                if (elixir) delete state.buffs.phoenix;
+                cs.log.push(`🔥 FÉNIX! Přežil jsi smrtelný úder s ${fallen.hp} HP!`);
+                try { renderHeroesCombatUI(); } catch(e) {}
+            }
+            const playerUnits = cs.units.filter(u => u.team === 'player' && u.alive);
             const enemyUnits = cs.units.filter(u => u.team === 'enemy' && u.alive);
             
             console.log(`🎮 checkCombatEnd: ${playerUnits.length} hráčů, ${enemyUnits.length} nepřátel živých`);
@@ -87171,26 +87161,6 @@ function openFullscreenMap() {
             }
             
             if (playerUnits.length === 0) {
-                // [FIX] Phoenix armor / phoenix elixir buff — 1× za boj přežij s 30% HP
-                const _playerUnit = cs.units.find(u => u.isPlayer);
-                if (_playerUnit && !cs._phoenixUsed) {
-                    const _armorFx = typeof getArmorSpecialEffects === 'function' ? getArmorSpecialEffects() : {};
-                    const hasPhoenixArmor = _armorFx.phoenix;
-                    const hasPhoenixBuff = state.buffs?.phoenix?.active;
-                    if (hasPhoenixArmor || hasPhoenixBuff) {
-                        const healPercent = hasPhoenixBuff ? 0.50 : 0.30;
-                        const revivedHp = Math.max(1, Math.floor(state.char.maxHp * healPercent));
-                        _playerUnit.alive = true;
-                        _playerUnit.hp = revivedHp;
-                        state.char.hp = revivedHp;
-                        cs._phoenixUsed = true;
-                        cs.log.push(`🔥 FÉNIX! Přežil jsi smrtelný úder s ${revivedHp} HP!`);
-                        // Spotřebuj elixír buff
-                        if (hasPhoenixBuff) delete state.buffs.phoenix;
-                        try { renderHeroesCombatUI(); } catch(e) {}
-                        return false; // boj pokračuje
-                    }
-                }
                 console.log('💀 Všichni hráči mrtví - PROHRA');
                 // Synchronizuj stav společníků při prohře
                 cs.units.filter(u => u.isCompanion).forEach(cu => {
@@ -88693,6 +88663,13 @@ function openFullscreenMap() {
                 b.aoeNextAttack = false;
             }
         }
+        // Otrava hráče: Mutantí kůže ji bere z poloviny, Krunýř Červa o čtvrtinu
+        function playerPoison(target, amount) {
+            if (!target.isPlayer) return amount;
+            if (hasEquippedSpecial('mutant')) amount *= 0.5;
+            if (hasEquippedSpecial('sandworm')) amount *= 0.75;
+            return Math.max(1, Math.floor(amount));
+        }
         function performCombatAttack(attacker, target) {
             const cs = window.combatState;
             if (!cs) return;
@@ -88871,7 +88848,7 @@ function openFullscreenMap() {
             }
             dodgeChance = Math.max(0, Math.min(0.9, dodgeChance)); // Clamp 0-90%
             // 🪬 Runeword dodge bonus
-            if ((target.team === 'player' || target.isPlayer) && typeof getRunewordBonuses === 'function') {
+            if (target.team === 'player' && !target.isPlayer) { // u hráče už je v calculateDodgeChance()
                 const rwbDodge = getRunewordBonuses();
                 if (rwbDodge.dodgeBonus > 0) dodgeChance = Math.min(0.9, dodgeChance + rwbDodge.dodgeBonus);
             }
@@ -89100,7 +89077,7 @@ function openFullscreenMap() {
             }
             
             // 🪬 Runeword defense bonus
-            if ((target.team === 'player' || target.isPlayer) && typeof getRunewordBonuses === 'function') {
+            if (target.team === 'player' && !target.isPlayer) { // u hráče už je v calculateDefense()
                 const rwbDef = getRunewordBonuses();
                 if (rwbDef.defenseFlat > 0) defense += rwbDef.defenseFlat;
             }
@@ -89437,6 +89414,20 @@ function openFullscreenMap() {
             }
             // Pojistka že finalDamage není záporný (mohl by léčit nepřítele)
             if (finalDamage < 0) finalDamage = 0;
+            
+            // 🧥 Ochranná výbava hráče
+            if (target.isPlayer && finalDamage > 0) {
+                const kind = `${attacker.enemyId || ''} ${attacker.weapon || ''} ${attacker.special || ''}`.toLowerCase();
+                if (hasEquippedSpecial('fireproof') && /fire|flame|plamenomet|žhav|dech zkázy/.test(kind)) {
+                    finalDamage = Math.floor(finalDamage * 0.3);
+                    if (cs.round === 1) cs.log.push(`Ohnivzdorný: -70% fire DMG.`);
+                }
+                if (hasEquippedSpecial('insulated') && /electric|elekt|tesla/.test(kind)) {
+                    finalDamage = Math.floor(finalDamage * 0.3);
+                    if (cs.round === 1) cs.log.push(`Izolace: -70% electric DMG.`);
+                }
+                if (hasEquippedSpecial('sturdy')) finalDamage = Math.floor(finalDamage * 0.95);
+            }
             
             // [FIX BUG #19] Mutace damageTaken (Berserker blood +15% damage taken)
             if (target.isPlayer && finalDamage > 0 && typeof getMutationBonuses === 'function') {
@@ -90219,7 +90210,7 @@ function openFullscreenMap() {
             
             // 🪬 RUNEWORD BLOCK (TVRZ) - redukce příchozího damage
             // (already factored into defense via defenseFlat above, blockChance is separate)
-            if ((target.team === 'player' || target.isPlayer) && typeof getRunewordBonuses === 'function') {
+            if (target.team === 'player' && !target.isPlayer) { // hráč má blok z TVRZE už výš
                 const rwbBlock = getRunewordBonuses();
                 if (rwbBlock.blockChance > 0 && Math.random() < rwbBlock.blockChance && finalDamage > 0) {
                     // Block = negate this hit (restore HP)
@@ -90232,15 +90223,15 @@ function openFullscreenMap() {
             if (attacker.poisonDamage && attacker.poisonDamage > 0 && target.alive !== false && target.hp > 0) {
                 // [FIX] Kontrola imunity proti jedu (Chitinový Exoskelet)
                 const _armorFx = (target.isPlayer || target.team === 'player') ? (typeof getArmorSpecialEffects === 'function' ? getArmorSpecialEffects() : {}) : {};
-                if (_armorFx.poisonImmune) {
+                if (_armorFx.poisonImmune || target.isPlayer && hasEquippedSpecial('gas_filter')) {
                     cs.log.push(`${target.name}: Imunita proti jedu! Jedový útok zablokován.`);
                 } else {
-                    const poisonDmg = attacker.poisonDamage;
+                    const poisonDmg = playerPoison(target, attacker.poisonDamage);
                     target.hp = Math.max(0, target.hp - poisonDmg);
                     cs.log.push(`${attacker.name}: jedový útok za ${poisonDmg} životů.`);
                     if (target.hp <= 0 && target.alive) { target.alive = false; cs.log.push(`☠️ ${target.name} podlehl jedu.`); }
                     // Aplikuj taky stav otravy
-                    if (target.isPlayer || target.team === 'player') {
+                    if (target.isPlayer) {
                         state.char.poisoned = Math.max(state.char.poisoned || 0, poisonDmg);
                         state.char.poisonRounds = Math.max(state.char.poisonRounds || 0, 3);
                     }
@@ -90258,9 +90249,10 @@ function openFullscreenMap() {
                     // [FIX] Hráčský perk stunImmune (god_of_rage, blood_frenzy, unstoppable, immovable)
                     const playerStunImmune = (target.isPlayer || target.team === 'player') 
                         && typeof getSkillTreeBonus === 'function' 
-                        && getSkillTreeBonus('stunImmune') > 0;
+                        && getSkillTreeBonus('stunImmune') > 0
+                        || target.isPlayer && hasEquippedSpecial('flash_protect'); // Svářečská maska
                     if (!compBonStun.stunImmune && !playerStunImmune && !hasStunCooldown && !target.stunned) {
-                        if (target.isPlayer || target.team === 'player') {
+                        if (target.isPlayer) {
                             state.char.stunned = true;
                             state.char.stunnedRounds = 1;
                         }
@@ -90285,7 +90277,7 @@ function openFullscreenMap() {
                 if (Math.random() < burnChance) {
                     const burnDmg = attacker.isBoss ? (attacker.isWorldBoss ? 8 : 5) : 3;
                     const burnRnds = 3;
-                    if (target.isPlayer || target.team === 'player') {
+                    if (target.isPlayer) {
                         state.char.burning = Math.max(state.char.burning || 0, burnDmg);
                         state.char.burnRounds = Math.max(state.char.burnRounds || 0, burnRnds);
                     }
@@ -90304,9 +90296,9 @@ function openFullscreenMap() {
                 } else {
                     const poisonChance = attacker.isBoss ? 0.30 : 0.18;
                     if (Math.random() < poisonChance) {
-                        const poisonDmg2 = attacker.isBoss ? (attacker.isWorldBoss ? 12 : 6) : 4;
+                        const poisonDmg2 = playerPoison(target, attacker.isBoss ? (attacker.isWorldBoss ? 12 : 6) : 4);
                         const poisonRnds = 4;
-                        if (target.isPlayer || target.team === 'player') {
+                        if (target.isPlayer) {
                             state.char.poisoned = Math.max(state.char.poisoned || 0, poisonDmg2);
                             state.char.poisonRounds = Math.max(state.char.poisonRounds || 0, poisonRnds);
                         }
@@ -90330,7 +90322,7 @@ function openFullscreenMap() {
                     } else {
                         const confuseDuration = attacker.isBoss ? 3 : 2;
                         target.confused = Math.max(target.confused || 0, confuseDuration);
-                        if (target.isPlayer || target.team === 'player') {
+                        if (target.isPlayer) {
                             state.char.confused = Math.max(state.char.confused || 0, confuseDuration);
                         }
                         cs.log.push(`${attacker.name} zmátl ${target.name}. (${confuseDuration} kol)`);
@@ -92333,55 +92325,6 @@ function openFullscreenMap() {
             // [FIX BUG #3] Hráčský lowHpDamage byl už aplikován výše (ř. ~82435)
             // přes playerSkillEffects.lowHpDamage. Tady byl duplikát.
             
-            // ========================================
-            // 🛡️ ITEM SPECIAL EFEKTY - OBRANA (když hráč je cíl)
-            // ========================================
-            if ((target.isPlayer || target.team === 'player') && typeof hasEquippedSpecial === 'function') {
-                // 🛡️ leviathan: +30% obrana
-                if (hasEquippedSpecial('leviathan')) {
-                    defense = Math.floor(defense * 1.3);
-                }
-                // 🪨 sturdy: -5% příchozí damage
-                if (hasEquippedSpecial('sturdy')) {
-                    damage = Math.floor(damage * 0.95);
-                }
-                // 🔥 fireproof: imunita na burn/fire damage
-                if (hasEquippedSpecial('fireproof') && (unit.special === 'fire' || unit.id?.includes('fire') || unit.id?.includes('flame'))) {
-                    damage = Math.floor(damage * 0.3);
-                    if (cs.round === 1) cs.log.push(`Ohnivzdorný: -70% fire DMG.`);
-                }
-                // ⚡ insulated: imunita na elektrické útoky
-                if (hasEquippedSpecial('insulated') && (unit.special === 'electric' || unit.id?.includes('electric') || unit.id?.includes('tesla'))) {
-                    damage = Math.floor(damage * 0.3);
-                    if (cs.round === 1) cs.log.push(`Izolace: -70% electric DMG.`);
-                }
-                // ☠️ gas_filter: imunita na jedy
-                if (hasEquippedSpecial('gas_filter')) {
-                    if (target.poisoned) { target.poisoned = 0; }
-                }
-                // 💫 flash_protect: imunita na omráčení
-                if (hasEquippedSpecial('flash_protect')) {
-                    if (target.stunned) { target.stunned = 0; }
-                }
-                // 🐛 sandworm: +25% odolnost proti jedu a kyselině
-                if (hasEquippedSpecial('sandworm')) {
-                    if (target.poisoned) target.poisoned = Math.floor(target.poisoned * 0.75);
-                }
-                // 🧬 mutant (armor): +50% odolnost vůči radiaci a jedům
-                if (hasEquippedSpecial('mutant')) {
-                    if (target.poisoned) target.poisoned = Math.floor(target.poisoned * 0.5);
-                }
-                // 🤸 dodge: šance na úhyb (10%)
-                if (hasEquippedSpecial('dodge') && Math.random() < 0.10) {
-                    damage = 0;
-                    cs.log.push(`🤸 Úhyb! Vyhnul ses zásahu!`);
-                }
-                // 🪖 headshot_protect: -50% šance na extra crit damage
-                if (hasEquippedSpecial('headshot_protect') && isCrit) {
-                    damage = Math.floor(damage * 0.75);
-                }
-            }
-            
             // Podmínky boje a pole, na kterém útočník stojí, platí pro obě strany
             if (cs.combatModifier?.effect === 'defense') defense = Math.max(0, Math.floor(defense * (1 + cs.combatModifier.value)));
             if (cs.combatModifier?.effect === 'firstRound' && cs.round === 1) damage = Math.floor(damage * (1 + cs.combatModifier.value));
@@ -93105,22 +93048,9 @@ function openFullscreenMap() {
                     if (typeof renderHeroesCombatUI === 'function') renderHeroesCombatUI();
                     return;
                 }
-                let healAmount = item.value || 30;
-                
-                // 💉 Medik třída: +50% efektivita léčiv (Fix: chybělo)
-                if (state.char.classId === 'medic') healAmount = Math.floor(healAmount * 1.50);
-                
-                // 💉 Medik passive: +10% heal v boji (Fix: chybělo)
-                const _medicPassive = CLASS_PASSIVES?.medic?.combatHealBonus || 0;
-                if (state.char.classId === 'medic' && _medicPassive > 0) healAmount = Math.floor(healAmount * (1 + _medicPassive));
-                
-                // Set healBonus (Fix: chybělo)
-                const _setFxCombat = typeof getActiveSetEffects === 'function' ? getActiveSetEffects() : {};
-                if (_setFxCombat.healBonus > 0) healAmount = Math.floor(healAmount * (1 + _setFxCombat.healBonus));
-                
-                // Companion healing bonus (Fix: chybělo)
-                const _compBonCombat = typeof getAllCompanionBonuses === 'function' ? getAllCompanionBonuses() : {};
-                if (_compBonCombat.healingBonus > 0) healAmount = Math.floor(healAmount * (1 + _compBonCombat.healingBonus));
+                // Stejný výpočet jako mimo boj (výbava, Výdrž, Alchymista, výcvik…)
+                let healAmount = healingPreview({ ...item, value: item.value || 30 }).healAmount;
+                if (state.char.classId === 'medic') healAmount = Math.floor(healAmount * (1 + (CLASS_PASSIVES.medic.combatHealBonus || 0)));
                 
                 const oldHp = unit.hp;
                 unit.hp = Math.min(unit.maxHp, unit.hp + healAmount);
@@ -93194,7 +93124,7 @@ function openFullscreenMap() {
                 html += '<div style="color: #4caf50; font-size: 0.9rem; margin-bottom: 0.3rem;">💚 Léčení:</div>';
                 healItems.forEach(item => {
                     html += `<button class="btn" onclick="useCombatHeal('${item.id}')" style="display: block; width: 100%; margin-bottom: 0.3rem; padding: 0.5rem; background: #2e7d32; text-align: left;">
-                        ${item.icon || '💊'} ${item.name} (+${item.value || 30} HP) x${item.count || 1}
+                        ${item.icon || '💊'} ${item.name} (+${healingPreview({ ...item, value: item.value || 30 }).healAmount} HP) x${item.count || 1}
                     </button>`;
                 });
             }
@@ -93371,13 +93301,9 @@ function openFullscreenMap() {
             const config = GRENADE_CONFIG[item.id] || GRENADE_CONFIG[item.special] || null;
             const baseDamage = config?.baseDmg || item.damage || item.result?.damage || item.value || 25;
             
-            // Demolisher class bonus: +1.5% DMG/level, nikdy neselhání
-            const isDemolisher = state.char?.classId === 'demolisher';
-            const playerLevel = state.char?.level || 1;
-            let dmgMult = 1.0;
-            if (isDemolisher) {
-                dmgMult += playerLevel * 0.015;
-            }
+            // Demoliční expert: výbuchy +70 % a granát mu nikdy neselže
+            const isDemolisher = !unit.isCompanion && state.char?.classId === 'demolitionist';
+            let dmgMult = isDemolisher ? 1.7 : 1.0;
             
             // 🎲 [v7.34] Hod granátem na kostky (OBR): 1 = selhání, neúspěch = jen okrajově, 20 = přímý zásah
             let _gRoll = null;
@@ -93530,9 +93456,11 @@ function openFullscreenMap() {
             if (!unit || unit.team !== 'player' || unit.actionsLeft <= 0) return;
             
             if (item.effect === 'all_stats') {
-                unit.damage = Math.floor(unit.damage * 1.25);
-                unit.defense = Math.floor(unit.defense * 1.25);
-                cs.log.push(`✨ +18% DMG/DEF [${unit.actionsLeft - 1} akce]`);
+                // Útok i obrana se počítají z vlastností při každém zásahu, samotné číslo jednotky nic nezmění
+                if (!unit.isPlayer) { notifyWarning('Jen pro tebe', 'Elixír působí jen na tebe.'); return; }
+                const drink = drinkAllStats(item);
+                unit.maxHp = Math.max(unit.maxHp, state.char.maxHp);
+                cs.log.push(`✨ +${drink.value} ke všem statům! [${unit.actionsLeft - 1} akce]`);
             } else if (item.effect === 'damage') {
                 unit.damage += (item.value || 10);
                 cs.log.push(`+${item.value || 10} DMG. [${unit.actionsLeft - 1} akce]`);
@@ -105417,7 +105345,7 @@ body.pa-theme #paOverlay{display:block}
                                 
                                 // ====== BLOKOVÁNÍ ======
                                 let blockChance = 0;
-                                try { const _pse = getPlayerCombatSkillEffects(); if (_pse.blockChance) blockChance = Math.round(_pse.blockChance * 100); } catch(e) {}
+                                try { const _pse = getPlayerCombatSkillEffects(); blockChance = Math.round(((_pse.blockChance || 0) + (getArmorSpecialEffects().bonusBlock || 0)) * 100); } catch(e) {}
                                 
                                 // ====== HP REGEN (v základně) ======
                                 let hpRegenPerMin = 0;
@@ -140606,7 +140534,7 @@ V kódu (řádek 55320, useItem):
 • 🧥 <strong>Cestovatelský plášť</strong> — DEF +16
 • 🦅 <strong>Pouštní orel</strong> — DMG 34
 
-<strong>★ 2/3 nasazené:</strong> +10% úhyb, +20% odolnost radiaci, <strong>-30% žízeň</strong> (desertWalker)
+<strong>★ 2/3 nasazené:</strong> +25% úhyb, +20% odolnost radiaci, <strong>-30% žízeň</strong> (desertWalker)
 <strong>★ 3/3 nasazené:</strong> +30 NPC důvěra, +20% loot
 
 💡 <strong>TIP:</strong> Nomád <strong>cestuje s méně vodou</strong> a NPCs ti víc důvěřují (lepší ceny + quest options).
