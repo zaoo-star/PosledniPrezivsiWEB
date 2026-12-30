@@ -39,6 +39,7 @@ MOCK = """name => {
             },
             off(event,fn){for(const [k,v] of listen)if(v===fn)listen.delete(k)},
             onDisconnect(){return {remove:async()=>{exit.push(path)},cancel:async()=>{}}},
+            once:async()=>({val:()=>null,exists:()=>false,forEach(){}}),
             async set(data){if(window.deny)throw Error('offline');writes.push({key:this.key,data})},
             async remove(){writes.push({key:this.key,data:null})}
         };
