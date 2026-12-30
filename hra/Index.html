@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=10"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=11"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -111932,8 +111932,8 @@ body.pa-theme #paOverlay{display:block}
             showPostApoModal('🗑️ Smazat účet a data', `
                 <div style="font-size:0.85rem;color:#ccc;line-height:1.5;">
                     <p style="color:#ff7043;font-weight:bold;">Tohle nejde vrátit zpět.</p>
-                    <p>Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznamy v žebříčcích, přátelé, avatar, zprávy v chatu, soukromá schránka, nabídky na tržišti, pozemky, členství v klanu, recenze a příspěvky na fóru.</p>
-                    <p>Klan, který vedeš, převezme jiný člen. Když jsi v něm sám, zanikne. Zprávy, které jsi někomu poslal soukromě, mu ve schránce zůstanou.</p>
+                    <p>Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznamy v žebříčcích, přátelé, avatar, zprávy v chatu, soukromá schránka, nabídky na tržišti, pozemky, recenze a příspěvky na fóru.</p>
+                    <p>Zprávy, které jsi někomu poslal soukromě, mu ve schránce zůstanou.</p>
                     <p>Pro potvrzení napiš své jméno: <strong style="color:#ffd700;">${escapeHtml(nick)}</strong></p>
                     <input id="delAccConfirm" type="text" autocomplete="off" style="width:100%;padding:0.5rem;background:#111;border:1px solid #555;color:#fff;border-radius:4px;">
                     ${pwUser
@@ -113649,7 +113649,7 @@ body.pa-theme #paOverlay{display:block}
                 '<li>3-20 znaků (písmena, čísla, _, -)</li>' +
                 '<li>Nick nesmí být zabraný</li>' +
                 '<li>Tvůj postup zůstane</li>' +
-                '<li>Změna se promítne do chatu, klanu, tržiště</li>' +
+                '<li>Přátelé, pozemky, tržiště a zprávy se převedou s tebou</li>' +
                 '</ul></div>' +
                 '<label style="color: #aaa; font-size: 0.85rem;">Nový nick:</label>' +
                 '<input type="text" id="newNickInput" maxlength="20" placeholder="zadej nový nick..." oninput="validateNickInput()" style="width: 100%; padding: 0.6rem; background: #1a1a1a; border: 1px solid #444; border-radius: 6px; color: #fff; margin-top: 0.3rem; font-size: 0.95rem;">' +
@@ -113686,6 +113686,51 @@ body.pa-theme #paOverlay{display:block}
         }
         window.validateNickInput = validateNickInput;
         
+        function _ppReload() { location.reload(); }
+        // Převede na nové jméno všechno, co je v databázi uložené pod starým. Vrací, co se nepovedlo.
+        async function _ppRenameRecords(oldNick, newNick, uid) {
+            const a = sanitizeFirebasePath(oldNick), b = sanitizeFirebasePath(newNick), left = [];
+            const get = async p => (await firebaseDB.ref(p).once('value')).val();
+            const step = async (label, fn) => { try { await fn(); } catch (e) { console.warn('rename', label, e); left.push(label); } };
+            if (a !== b) {
+                for (const p of ['players', 'friends', 'playerAvatars', 'notifications', 'gifts', 'factionMembers', 'pvpStats', 'pokerStats', 'ratings',
+                    'abyssLeaderboard', 'tradeHistory', 'chat/private', 'marketplace/notifications', 'marketplace/returns', 'marketplace/earnings']) await step(p, async () => {
+                    const v = await get(p + '/' + a);
+                    if (v === null) return;
+                    if (v && typeof v === 'object' && v.name === oldNick) v.name = newNick;
+                    await firebaseDB.ref(p + '/' + b).set(v);
+                    await firebaseDB.ref(p + '/' + a).remove();
+                });
+                for (const p of ['friends', 'ratings']) await step(p + ' u ostatních', async () => {
+                    const upd = {};
+                    for (const [k, v] of Object.entries(await get(p) || {})) if (v && typeof v === 'object' && v[a] != null) { upd[k + '/' + b] = v[a]; upd[k + '/' + a] = null; }
+                    if (Object.keys(upd).length) await firebaseDB.ref(p).update(upd);
+                });
+                await step('online', async () => {
+                    await firebaseDB.ref('online/' + a).onDisconnect().cancel();
+                    await firebaseDB.ref('online/' + a).remove();
+                    await firebaseDB.ref('presence/' + a).remove();
+                });
+            }
+            for (const [p, f] of [['marketplace/offers', 'seller'], ['marketplace/wanted', 'buyer'], ['landOwnership', 'owner']]) await step(p, async () => {
+                const upd = {};
+                for (const [k, v] of Object.entries(await get(p) || {})) {
+                    if (!v || typeof v !== 'object') continue;
+                    if (v[f] === oldNick) upd[k + '/' + f] = newNick;
+                    if (p === 'landOwnership' && v.offer?.seller === oldNick) upd[k + '/offer/seller'] = newNick;
+                    if (p === 'marketplace/wanted' && v.offers?.[a]?.seller === oldNick) {
+                        if (a !== b) upd[k + '/offers/' + a] = null;
+                        upd[k + '/offers/' + b] = { ...v.offers[a], seller: newNick };
+                    }
+                }
+                if (Object.keys(upd).length) await firebaseDB.ref(p).update(upd);
+            });
+            for (const [p, f] of [['leaderboard/user_' + uid, 'name'], ['reviews/' + uid, 'authorName']]) await step(p, async () => {
+                if (await get(p) !== null) await firebaseDB.ref(p + '/' + f).set(newNick);
+            });
+            return left;
+        }
+        
         async function confirmChangeNick() {
             const input = document.getElementById('newNickInput');
             const msg = document.getElementById('nickValidationMsg');
@@ -113708,8 +113753,20 @@ body.pa-theme #paOverlay{display:block}
                 const nickCheck = await firebaseDB.ref('registeredNicks/' + newKey).once('value');
                 if (nickCheck.exists()) {
                     const data = nickCheck.val();
-                    if (data?.uid !== currentUser.uid) {
+                    if ((data?.uid || data?.odid) !== currentUser.uid) {
                         msg.innerHTML = '<span style="color:#f44336;">❌ Tento nick je už zabraný!</span>';
+                        btn.disabled = false;
+                        btn.innerHTML = '✓ Změnit nick';
+                        return;
+                    }
+                }
+                
+                // Zákaz platí na jméno. Změnou přezdívky se mu nedá utéct.
+                const oldPath = sanitizeFirebasePath(oldNick);
+                for (const p of ['mutedPlayers/', 'marketplace/banned/', 'bannedPlayers/']) {
+                    const ban = (await firebaseDB.ref(p + oldPath).once('value')).val();
+                    if (ban && (ban.permanent || !ban.until || ban.until > Date.now())) {
+                        msg.innerHTML = '<span style="color:#f44336;">❌ Dokud máš zákaz, nejde přezdívku změnit.</span>';
                         btn.disabled = false;
                         btn.innerHTML = '✓ Změnit nick';
                         return;
@@ -113719,11 +113776,7 @@ body.pa-theme #paOverlay{display:block}
                 btn.innerHTML = '⏳ Měním...';
                 msg.innerHTML = '<span style="color:#ff9800;">⏳ Migrace dat...</span>';
                 
-                const oldSafe = oldNick.replace(/[.#$\[\]\/]/g, '_');
-                const newSafe = newNick.replace(/[.#$\[\]\/]/g, '_');
-                
-                await currentUser.updateProfile({ displayName: newNick });
-                
+                // Nejdřív jméno zabrat: kdyby ho mezitím vzal někdo jiný, nic se nezmění
                 await firebaseDB.ref('registeredNicks/' + newKey).set({
                     uid: currentUser.uid,
                     odid: currentUser.uid,
@@ -113732,46 +113785,12 @@ body.pa-theme #paOverlay{display:block}
                     previousNick: oldNick,
                     changedAt: firebase.database.ServerValue.TIMESTAMP
                 });
-                if (oldKey !== newKey) await firebaseDB.ref('registeredNicks/' + oldKey).remove();
-                
+                await currentUser.updateProfile({ displayName: newNick });
                 try { await firebaseDB.ref('users/' + currentUser.uid + '/nick').set(newNick); } catch(e) { console.warn('users update failed:', e); }
                 
-                try {
-                    const lbSnap = await firebaseDB.ref('leaderboard/' + oldSafe).once('value');
-                    if (lbSnap.exists()) {
-                        const data = lbSnap.val();
-                        data.name = newNick;
-                        await firebaseDB.ref('leaderboard/' + newSafe).set(data);
-                        if (oldSafe !== newSafe) await firebaseDB.ref('leaderboard/' + oldSafe).remove();
-                    }
-                } catch(e) { console.warn('leaderboard migrate failed:', e); }
-                
-                try {
-                    const presSnap = await firebaseDB.ref('presence/' + oldSafe).once('value');
-                    if (presSnap.exists()) {
-                        const data = presSnap.val();
-                        data.name = newNick;
-                        await firebaseDB.ref('presence/' + newSafe).set(data);
-                        if (oldSafe !== newSafe) await firebaseDB.ref('presence/' + oldSafe).remove();
-                    }
-                } catch(e) { console.warn('presence migrate failed:', e); }
-                
-                try {
-                    if (state.clan?.id) {
-                        const clanRef = firebaseDB.ref('clans/' + state.clan.id);
-                        const clanSnap = await clanRef.once('value');
-                        const clan = clanSnap.val();
-                        if (clan) {
-                            if (clan.members && clan.members[oldSafe]) {
-                                const memberData = clan.members[oldSafe];
-                                memberData.name = newNick;
-                                await clanRef.child('members/' + newSafe).set(memberData);
-                                if (oldSafe !== newSafe) await clanRef.child('members/' + oldSafe).remove();
-                            }
-                            if (clan.leader === oldNick) await clanRef.child('leader').set(newNick);
-                        }
-                    }
-                } catch(e) { console.warn('clan migrate failed:', e); }
+                const left = await _ppRenameRecords(oldNick, newNick, currentUser.uid);
+                if (oldKey !== newKey) await firebaseDB.ref('registeredNicks/' + oldKey).remove();
+                if (left.length) console.warn('Změna přezdívky, nepřevedeno:', left);
                 
                 state.char.name = newNick;
                 state.char.lastNickChange = Date.now();
@@ -113789,7 +113808,9 @@ body.pa-theme #paOverlay{display:block}
                 
                 closeModal();
                 notifySuccess('✅ Nick změněn!', 'Nyní jsi: ' + newNick);
-                setTimeout(() => { if (typeof renderFull === 'function') renderFull(); }, 200);
+                // Všechny posluchače databáze jedou na staré jméno, proto načíst znovu
+                await forceCloudSave('nick');
+                setTimeout(() => _ppReload(), 1200);
                 
             } catch (err) {
                 console.error('Change nick error:', err);
@@ -117441,7 +117462,7 @@ body.pa-theme #paOverlay{display:block}
             
             // [NEW] Adaptivní update interval — když cestuje, updatuj každých 10s; jinak 30s
             const updateOnlineStatus = () => {
-                if (multiplayerEnabled && !window._ppDeletingAccount) {
+                if (multiplayerEnabled && !window._ppDeletingAccount && getPlayerName() === playerName) {
                     playerRef.update(buildOnlineData()).catch(e => {});
                 }
             };
@@ -122025,7 +122046,7 @@ body.pa-theme #paOverlay{display:block}
             const def = ITEMS.find(i => i.id === raw.id), it = { ...(def || {}), ...raw };
             const left = raw.perishable && typeof raw.daysLeft === 'number'
                 ? raw.daysLeft - Math.max(0, Math.floor((Date.now() - (typeof since === 'number' ? since : Date.now())) / 86400000)) : null;
-            for (const k of ['count', 'stackId', 'seller', 'listedAt', 'listedDay', 'status', 'buyer', 'soldAt', 'perishable', 'perishDays', 'daysLeft', '_partial', '_isRune', '_isResource', '_isRuneListing', '_runeLetter', 'totalPrice']) delete it[k];
+            for (const k of ['count', 'stackId', 'seller', 'listedAt', 'listedDay', 'status', 'buyer', 'soldAt', 'perishable', 'perishDays', 'daysLeft', '_partial', '_isRune', '_isResource', '_isRuneListing', '_runeLetter', 'totalPrice', 'depositedBy', 'depositedAt']) delete it[k];
             if (def) for (const k of ['type', 'effect', 'weight', 'icon', '_originalIcon']) if (def[k] !== undefined) it[k] = def[k];
             const food = PERISHABLE_FOOD[it.id], today = state.time?.days || 1;
             let got = null;
@@ -122049,6 +122070,22 @@ body.pa-theme #paOverlay{display:block}
             let res = true;
             for (let i = 0; i < count; i++) if (put(1) === 'ground') res = 'ground';
             return res;
+        }
+        const ppCanStore = i => !isItemEquipped(i) && !i._ownedByCompanion;
+        // Ve skladu se slučují jen zaměnitelné kusy. Vylepšená zbraň má vlastní místo.
+        function ppSameStack(stored, item) {
+            if (!stored || stored.id !== item.id) return false;
+            if (item.type === 'resource' || PP_STACK.includes(item.type) || item.stackable) return true;
+            const keys = ['name', 'damage', 'defense', 'durability', 'maxDurability', 'special', 'enchantment', 'techUpgrades', 'technicianUpgrades', 'ivanUpgrades', '_smithyUpgrades', 'abyssShardUpgrades', 'aiUpgraded', 'labUpgraded'];
+            return keys.every(k => JSON.stringify(stored[k] || 0) === JSON.stringify(item[k] || 0));
+        }
+        function ppMergeStored(cur, entry) {
+            const add = { ...entry };
+            if (!cur) return add;
+            add.count = (cur.count || 0) + entry.count;
+            if (typeof cur.daysLeft === 'number' && typeof add.daysLeft === 'number')
+                add.daysLeft = Math.min(add.daysLeft, Math.max(0, cur.daysLeft - Math.floor((Date.now() - (cur.depositedAt || Date.now())) / 86400000)));
+            return { ...cur, ...add };
         }
         // Dvojí klepnutí: dokud běží první, druhé se nepustí
         const _ppBusy = {};
@@ -167846,11 +167883,12 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             }
         }
         
-        async function depositToClanStorage(locationId, itemId, quantity) {
+        function depositToClanStorage(l, i, q) { return ppOnce('sklad', () => _depositToClanStorage(l, i, q)); }
+        async function _depositToClanStorage(locationId, itemId, quantity) {
             quantity = Math.max(1, quantity || 1);
             
             // Najdi item v inventáři
-            const item = state.inv.find(i => i && i.id === itemId);
+            const item = state.inv.find(i => i && i.id === itemId && ppCanStore(i));
             if (!item) { notifyWarning('Chyba', 'Předmět nenalezen v inventáři!'); return; }
             
             const available = item.count || 1;
@@ -167865,65 +167903,24 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             const maxSlots = CLAN_CONFIG.buildings.clan_storage.maxSlots;
             
             // Zkontroluj slot limit (pokud item ještě není ve skladu, zabírá nový slot)
-            const existingSlot = Object.entries(storage).find(([k,v]) => v && v.id === itemId);
+            const existingSlot = Object.entries(storage).find(([k,v]) => ppSameStack(v, item));
             if (!existingSlot && Object.keys(storage).length >= maxSlots) {
                 notifyWarning('Sklad plný', `Max ${maxSlots} typů předmětů!`);
                 return;
             }
             
             try {
-                const storageKey = existingSlot ? existingSlot[0] : itemId.replace(/[.#$\/\[\]]/g, '_');
-                
-                // Ulož do Firebase (merge do jednoho záznamu per itemId)
-                // Pro power_armor a speciální itemy ukládáme VŠECHNA data
-                const storageEntry = {
-                    id: item.id,
-                    name: item.name,
-                    icon: item.icon || '📦',
-                    type: item.type,
-                    weight: item.weight || 0,
-                    price: item.price || 0,
-                    rarity: item.rarity || 'common',
-                    stackable: item.stackable !== false,
-                    depositedBy: getPlayerName(),
-                    depositedAt: Date.now()
-                };
-                // Power armor a vylepšené itemy - uložit extra vlastnosti
-                if (item.type === 'power_armor') {
-                    if (item.stats) storageEntry.stats = item.stats;
-                    if (item.carryBonus) storageEntry.carryBonus = item.carryBonus;
-                    if (item.slotsOccupied) storageEntry.slotsOccupied = item.slotsOccupied;
-                    if (item.fuelConsumption) storageEntry.fuelConsumption = item.fuelConsumption;
-                    if (item.speedPenalty) storageEntry.speedPenalty = item.speedPenalty;
-                }
-                if (item.damage) storageEntry.damage = item.damage;
-                if (item.defense) storageEntry.defense = item.defense;
-                if (item.durability !== undefined) storageEntry.durability = item.durability;
-                if (item.maxDurability) storageEntry.maxDurability = item.maxDurability;
-                if (item.techUpgrades) storageEntry.techUpgrades = item.techUpgrades;
-                if (item.ivanUpgrades) storageEntry.ivanUpgrades = item.ivanUpgrades;
-                if (item._smithyUpgrades) storageEntry._smithyUpgrades = item._smithyUpgrades;
-                if (item.ammoType) storageEntry.ammoType = item.ammoType;
-                if (item.special) storageEntry.special = item.special;
+                const base = itemId.replace(/[.#$\/\[\]]/g, '_');
+                const storageKey = existingSlot ? existingSlot[0] : storage[base] ? base + '_' + Date.now().toString(36) : base;
+                const storageEntry = { ...ppPackItem(item, transferCount), depositedBy: getPlayerName(), depositedAt: Date.now() };
                 // [FIX] Transaction místo set — zabraní ztrátě itemů při současném depositu 2 hráčů
-                const storageRef = firebaseDB.ref(`clans/${locationId}/clanStorage/${storageKey}`);
-                const transResult = await storageRef.transaction(current => {
-                    storageEntry.count = ((current?.count) || 0) + transferCount;
-                    return Object.assign({}, current || {}, storageEntry);
-                });
+                const transResult = await firebaseDB.ref(`clans/${locationId}/clanStorage/${storageKey}`).transaction(cur => ppMergeStored(cur, storageEntry));
                 if (!transResult.committed) {
                     notifyWarning('Chyba', 'Nepodařilo se vložit — zkus to znovu');
                     return;
                 }
                 
-                // Odeber z inventáře
-                if (transferCount >= available) {
-                    // Odeber celý stack
-                    const idx = state.inv.indexOf(item);
-                    if (idx > -1) state.inv.splice(idx, 1);
-                } else {
-                    item.count = available - transferCount;
-                }
+                removeItemFromInventory(item, transferCount);
                 if (typeof updateCarryWeight === 'function') updateCarryWeight();
                 
                 window.clanOwnershipCacheTime = 0;
@@ -167937,7 +167934,8 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         }
         
         // Vložení SUROVIN (state.resources) do klanového skladu
-        async function depositResourceToClanStorage(locationId, resId, quantity) {
+        function depositResourceToClanStorage(l, i, q) { return ppOnce('sklad', () => _depositResourceToClanStorage(l, i, q)); }
+        async function _depositResourceToClanStorage(locationId, resId, quantity) {
             quantity = Math.max(1, quantity || 1);
             const available = state.resources?.[resId] || 0;
             if (available <= 0) { notifyWarning('Nemáš suroviny', 'Tuto surovinu nemáš!'); return; }
@@ -167966,22 +167964,11 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 
                 // [FIX] Transaction místo set — zabraní ztrátě surovin při současném depositu
                 const resEntry = {
-                    id: resId,
-                    name: itemData?.name || label.split(' ')[1] || resId,
-                    icon: icon,
-                    type: 'resource',
-                    weight: itemData?.weight || 1,
-                    price: itemData?.price || 5,
-                    rarity: 'common',
-                    stackable: true,
+                    ...ppPackItem({ id: resId, name: itemData?.name || label.split(' ')[1] || resId, icon: icon, type: 'resource', weight: itemData?.weight || 1, price: itemData?.price || 5, rarity: 'common', stackable: true }, transferCount),
                     depositedBy: getPlayerName(),
                     depositedAt: Date.now()
                 };
-                const resRef = firebaseDB.ref(`clans/${locationId}/clanStorage/${storageKey}`);
-                const transResult = await resRef.transaction(current => {
-                    resEntry.count = ((current?.count) || 0) + transferCount;
-                    return Object.assign({}, current || {}, resEntry);
-                });
+                const transResult = await firebaseDB.ref(`clans/${locationId}/clanStorage/${storageKey}`).transaction(cur => ppMergeStored(cur, resEntry));
                 if (!transResult.committed) {
                     notifyWarning('Chyba', 'Nepodařilo se vložit — zkus to znovu');
                     return;
@@ -168031,7 +168018,8 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             `);
         }
         
-        async function withdrawFromClanStorage(locationId, itemKey, quantity) {
+        function withdrawFromClanStorage(l, k, q) { return ppOnce('sklad', () => _withdrawFromClanStorage(l, k, q)); }
+        async function _withdrawFromClanStorage(locationId, itemKey, quantity) {
             quantity = Math.max(1, quantity || 1);
             
             await loadClanData();
@@ -168059,41 +168047,22 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
             }
             
             try {
-                const storageRef = firebaseDB.ref(`clans/${locationId}/clanStorage/${itemKey}`);
-                const snap = await storageRef.once('value');
-                const serverItem = snap.val();
-                
-                if (!serverItem || !serverItem.id) {
+                // Atomicky: dva vybírající (nebo dvojí klepnutí) nedostanou tentýž kus
+                let serverItem = null, actualTransferCount = 0;
+                const res = await firebaseDB.ref(`clans/${locationId}/clanStorage/${itemKey}`).transaction(cur => {
+                    serverItem = null;
+                    if (cur === null) return null;
+                    if (!cur.id) return;
+                    serverItem = cur;
+                    actualTransferCount = Math.min(transferCount, cur.count || 1);
+                    const rest = (cur.count || 1) - actualTransferCount;
+                    return rest > 0 ? { ...cur, count: rest } : null;
+                });
+                if (!res.committed || !serverItem) {
                     notifyWarning('Chyba', 'Předmět již není ve skladu');
                     return;
                 }
-                
-                const serverCount = serverItem.count || 1;
-                const actualTransferCount = Math.min(transferCount, serverCount);
-                if (actualTransferCount <= 0) {
-                    notifyWarning('Chyba', 'Nic k vyzvednutí');
-                    return;
-                }
-                
-                const remaining = serverCount - actualTransferCount;
-                if (remaining <= 0) {
-                    await storageRef.remove();
-                } else {
-                    await storageRef.update({ count: remaining });
-                }
-                
-                // Přidej do inventáře - power_armor a jedinečné itemy se nikdy nestackují
-                const isUnstackable = item.type === 'power_armor' || item.stackable === false;
-                const existingInv = !isUnstackable ? state.inv.find(i => i && i.id === item.id && !i.techUpgrades && !i.ivanUpgrades && !i._smithyUpgrades) : null;
-                if (existingInv) {
-                    existingInv.count = (existingInv.count || 1) + actualTransferCount;
-                } else {
-                    // Rekonstruuj item ze skladu - zachovej všechna data
-                    const itemDef = typeof ITEMS !== 'undefined' ? ITEMS.find(i => i.id === item.id) : null;
-                    const newItem = Object.assign({}, itemDef || {}, item, { count: actualTransferCount });
-                    delete newItem.depositedBy; delete newItem.depositedAt; // Smazat metadata skladu
-                    state.inv.push(newItem);
-                }
+                ppGiveItem(serverItem, actualTransferCount, serverItem.depositedAt);
                 if (typeof updateCarryWeight === 'function') updateCarryWeight();
                 
                 window.clanOwnershipCacheTime = 0;

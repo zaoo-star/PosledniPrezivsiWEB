@@ -103,4 +103,35 @@ class Trziste(unittest.TestCase):
         self.js("()=>{_spadni=0;_db.gifts={Pepa:{a:{from:'Eva',item:{...ITEMS.find(i=>i.id==='medkit'),count:1}}}}}");self.js("async()=>{checkGifts();checkGifts();await new Promise(r=>setTimeout(r,600))}")
         self.assertEqual(self.js("_veci('medkit')"),2)
 
+    def sklad(self,obsah):
+        self.go({'clans':{'shelter':{'leader':'Pepa','members':{'Pepa':{'name':'Pepa'}},'buildings':{'clan_storage':{'level':1}},'clanStorage':obsah}}})
+        self.js("()=>{loadClanData=async()=>{};getClanData=l=>_db.clans[l];canManageClan=()=>true;showClanStorage=()=>{}}")
+
+    def test_klanovy_sklad_dvoji_vyber(self):
+        self.sklad({'medkit':{'id':'medkit','name':'L','type':'consumable','icon':'x','count':1},'wood':{'id':'wood','name':'D','type':'resource','icon':'x','count':9}})
+        self.js("()=>Promise.all([_withdrawFromClanStorage('shelter','medkit',1),_withdrawFromClanStorage('shelter','medkit',1)])");self.assertEqual(self.js("_veci('medkit')"),1)
+        self.js("()=>_withdrawFromClanStorage('shelter','wood',9)");self.assertEqual(self.js("[state.resources.wood,_veci('wood')]"),[59,0])
+
+    def test_klanovy_sklad_nemicha_vylepsene(self):
+        self.sklad({});self.js(MEC);self.js("()=>{const k=ITEMS.find(i=>i.id===state.inv[0].id);state.inv.push({...k,damage:7,durability:50,maxDurability:50})}")
+        self.js("async()=>{const id=state.inv[0].id;await _depositToClanStorage('shelter',id,1);await _depositToClanStorage('shelter',id,1);for(const k of Object.keys(_db.clans.shelter.clanStorage))await _withdrawFromClanStorage('shelter',k,9)}")
+        self.assertEqual(sorted(self.js("state.inv.map(i=>[i.damage,i._smithyUpgrades||0,i.durability])")),[[7,0,50],[99,3,40]])
+
+    def test_zmena_prezdivky_prevede_vsechno(self):
+        d={k:{'Pepa':{'x':1},'Eva':{'x':2}} for k in ('notifications','gifts','factionMembers','pvpStats','tradeHistory')}
+        d.update({'players':{'Pepa':{'superAbility':{'active':True}}},'playerAvatars':{'Pepa':'data:x'},'friends':{'Pepa':{'Eva':1},'Eva':{'Pepa':{'since':5}}},'online':{'Pepa':{'name':'Pepa'}},
+          'registeredNicks':{'pepa':{'odid':'u1'},'eva':{'odid':'u2'}},'leaderboard':{'user_u1':{'name':'Pepa','score':9}},'users':{'u1':{'nick':'Pepa'}},'reviews':{'u1':{'authorName':'Pepa','text':'t'}},
+          'landOwnership':{'a':{'owner':'Pepa','offer':{'seller':'Pepa','price':5}},'b':{'owner':'Eva'}},'chat':{'private':{'Pepa':{'z':1}}},
+          'marketplace':{'offers':{'a':{'seller':'Pepa'},'b':{'seller':'Eva'}},'wanted':{'a':{'buyer':'Pepa'},'b':{'buyer':'Eva','offers':{'Pepa':{'seller':'Pepa','item':{'id':'knife'}}}}},'notifications':{'Pepa':{'n':{'moneyToAdd':50}}}}})
+        self.go(d);self.js("()=>{window._znovu=0;_ppReload=()=>_znovu++;currentUser.updateProfile=async p=>{currentUser.displayName=p.displayName}}")
+        zmen="async n=>{closeModal();state.char.lastNickChange=0;showChangeNickModal();document.getElementById('newNickInput').value=n;await confirmChangeNick();return document.getElementById('nickValidationMsg')?.textContent}"
+        self.assertIn('zabraný',self.js(zmen,'Eva'));self.assertIn('Pepa',self.js("_db.players"))
+        self.js("()=>{_db.mutedPlayers={Pepa:{until:Date.now()+1e6}}}");self.assertIn('zákaz',self.js(zmen,'Karel'));self.js("()=>{delete _db.mutedPlayers}")
+        self.js(zmen,'Karel');self.page.wait_for_timeout(1500);db=self.js("_db");self.assertEqual(self.js("_znovu"),1)
+        chat=db['chat'].pop('global');self.assertEqual(len(chat),1);self.assertEqual(db['registeredNicks']['karel'].pop('previousNick'),'Pepa')
+        db.pop('cloudSaves',None);self.assertNotIn('Pepa',str(db));self.assertNotIn('pepa',str(db))
+        self.assertEqual(db['players']['Karel'],{'superAbility':{'active':True}});self.assertEqual(db['landOwnership'],{'a':{'owner':'Karel','offer':{'seller':'Karel','price':5}},'b':{'owner':'Eva'}})
+        self.assertEqual(db['friends'],{'Karel':{'Eva':1},'Eva':{'Karel':{'since':5}}});self.assertEqual(db['marketplace']['wanted']['b']['offers'],{'Karel':{'seller':'Karel','item':{'id':'knife'}}})
+        self.assertEqual(db['marketplace']['notifications'],{'Karel':{'n':{'moneyToAdd':50}}});self.assertEqual(db['leaderboard']['user_u1'],{'name':'Karel','score':9});self.assertEqual(db['notifications']['Eva'],{'x':2})
+
 if __name__=='__main__': unittest.main()
