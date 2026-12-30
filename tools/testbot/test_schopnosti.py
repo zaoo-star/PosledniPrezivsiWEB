@@ -25,6 +25,39 @@ class Schopnosti(unittest.TestCase):
         for trida,dmg in (('demolitionist',100),('mutant',35)):
             self.schopnost(trida);a=self.js("_uder()");self.assertEqual((a[0],a[2]),(dmg,dmg),trida);b=self.js("_uder()");self.assertEqual((b[0],b[2]),(0,0),'jen jednou');self.assertEqual(self.errors,[]);self.tearDown();self.setUp()
 
+    def test_podminky_boje_plati_i_pro_utok_hrace(self):
+        self.boj("");R="n=>{let x=Math.random;Math.random=()=>n;_e.forEach(u=>u.hp=9000);try{return _uder()[1]}finally{Math.random=x}}"
+        z=self.js(R,.999);self.assertGreater(z,200)
+        cm="m=>{combatState.combatModifier=m;combatState.round=1}";zmena=lambda m,n=.999:(self.js(cm,m),self.js(R,n))[1]
+        self.assertAlmostEqual(zmena({'effect':'firstRound','value':.1})/z,1.1,places=1)
+        self.js("()=>_e.forEach(u=>u.defense=100)");self.assertEqual(zmena({'effect':'defense','value':-.05})-zmena(None),5);self.js("()=>_e.forEach(u=>u.defense=0)")
+        krit=self.js("calculateCritChance()");self.assertAlmostEqual(zmena(None,krit+.01)/z,1,places=1,msg='nad šancí už krit není');self.assertGreater(zmena({'effect':'crit','value':.15},krit+.01)/z,1.8)
+        for m,sance in (({'effect':'accuracy','value':-.15},.15),({'effect':'miss','value':.1},.1),(None,0)):
+            self.js(cm,m);self.assertAlmostEqual(self.js("manualMissChance(_p)"),sance)
+        self.js("()=>{state.buffs.drunk={level:3,until:Date.now()+1e6}}");self.assertAlmostEqual(self.js("manualMissChance(_p)"),.2);self.assertEqual(self.js(R,.1),0,'opilý mine');self.js("()=>{state.buffs.drunk=null}")
+        self.js("()=>{state.abyss={inProgress:true,activeModifiers:['double_dmg','fog']}}");self.assertAlmostEqual(self.js("manualMissChance(_p)"),.2);self.assertAlmostEqual(self.js(R,.999)/z,1.5,places=1);self.js("()=>{state.abyss=null}")
+        self.js("()=>{combatState.terrain[_p.y][_p.x]={type:'glass',attackBonus:.1,name:'Střepy'}}");self.assertAlmostEqual(self.js(R,.999)/z,1.1,places=1);self.assertEqual(self.errors,[])
+
+    def test_krit_z_doplnku_a_bot_jen_jednou(self):
+        self.boj("state.inv.push({id:'leviathan_eye',type:'accessory',name:'Oko',bonus:{critChance:.15},count:1});state.equippedAccessory='leviathan_eye';state.char.attrs.per=5;state.char.attrs.lck=5;")
+        z=self.js("()=>{Math.random=()=>.999;return _uder()[1]}");k=self.js("calculateCritChance()")
+        self.assertAlmostEqual(self.js("k=>{Math.random=()=>k+.02;return _uder()[1]}",k)/z,1,places=1);self.assertGreater(self.js("k=>{Math.random=()=>k-.02;return _uder()[1]}",k)/z,1.8)
+
+    def test_souhra_a_poprava_spolecnika(self):
+        self.boj("");z=self.js("()=>{Math.random=()=>.999;return _uder()[1]}")
+        self.js("()=>{const g=getAllCompanionBonuses;getAllCompanionBonuses=()=>({...g(),synergyBonus:.25,executeBonus:.25})}")
+        self.assertAlmostEqual(self.js("_uder()[1]")/z,1.25,places=2);self.js("()=>{_e[1].hp=2000}");self.assertAlmostEqual(self.js("_uder()[1]")/z,1.5625,places=2)
+
+    def test_sud_pod_cilem_vybuchne(self):
+        self.boj("",400);self.js("()=>{Math.random=()=>.999;_e[1].hp=60;combatState.terrain[_e[1].y][_e[1].x]={type:'barrel',explode:true,name:'Výbušný sud',i:6}}")
+        k=self.js("state.stats.enemiesKilled||state.stats.kills||0");d=self.js("_uder()");self.page.wait_for_timeout(600)
+        self.assertGreater(d[0],0,'výbuch zasáhl souseda');self.assertFalse(self.js("_e[1].alive"));self.assertEqual(self.js("combatState.terrain[_e[1].y][_e[1].x].type"),'scorched')
+        self.js("()=>{_e[0].hp=_e[2].hp=1;_e[0].x=_e[2].x=_p.x+1;for(const u of [_e[0],_e[2]]){combatState.selectedUnit=_p;_p.actionsLeft=2;combatState._lastPlayerAttackAt=0;combatState._actionInProgress=false;playerAttackTarget(u)}}")
+        for _ in range(16):
+            self.page.wait_for_timeout(400)
+            if 'VÍTĚZSTVÍ' in self.js(OKNO).upper(): break
+        self.assertIn('VÍTĚZSTVÍ',self.js(OKNO).upper());self.assertEqual(self.errors,[])
+
     def test_pevnostni_amulet_tlumi_zasahy(self):
         self.boj("");R="()=>{Math.random=()=>.999;state.char.hp=_p.hp=300;_e[0].damage=60;performCombatAttack(_e[0],_p);return 300-_p.hp}"
         a=self.js(R);b=self.js("()=>{state.inv.push({id:'fortress_pendant',type:'accessory',name:'Pevnostní amulet',bonus:{damageReduction:.5},count:1});state.equippedAccessory='fortress_pendant';return ("+R+")()}")

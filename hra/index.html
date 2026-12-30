@@ -14645,7 +14645,6 @@ Někdy je nejlepší volba - nepodlehnout iluzi, že musíme volit.`}
             { id: 'insomniac', name: 'Nespavec', icon: '👁️', desc: 'Přežij 3 dny bez spánku', check: () => (state.stats?.daysWithoutSleep || 0) >= 3, reward: { xp: 150, money: 200 } },
             { id: 'caffeine_junkie', name: 'Kofeinový feťák', icon: '☕', desc: 'Vypij 50 energetických nápojů', check: () => (state.stats?.energyDrinksConsumed || 0) >= 50, reward: { xp: 200, money: 300 } },
             { id: 'iron_stomach', name: 'Železný žaludek', icon: '🥩', desc: 'Sněz 20x syrové maso', check: () => (state.stats?.rawMeatEaten || 0) >= 20, reward: { xp: 150, money: 200 } },
-            { id: 'cannibal', name: 'Kanibal', icon: '🍖', desc: 'Sněz lidské maso (pokud existuje)', check: () => (state.stats?.humanMeatEaten || 0) >= 1, hidden: true, reward: { xp: 50, money: 0 } },
             
             // === [v6.3] ENDGAME ACHIEVEMENTY S UNIQUE ODMĚNAMI ===
             // Hardcore boj
@@ -26536,7 +26535,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 critMod: 1.0,
                 dodgeMod: 1.0,
                 energyDrain: 1.0,
-                perceptionMod: 1.0
+                perceptionMod: 1.0,
+                bleedChance: 0
             };
             
             state.injuries.active.forEach(activeInjury => {
@@ -26550,6 +26550,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 if (injury.effects.dodgeMod) mods.dodgeMod *= injury.effects.dodgeMod;
                 if (injury.effects.energyDrain) mods.energyDrain *= injury.effects.energyDrain;
                 if (injury.effects.perceptionMod) mods.perceptionMod *= injury.effects.perceptionMod;
+                if (injury.effects.bleedChance) mods.bleedChance = Math.max(mods.bleedChance, injury.effects.bleedChance);
             });
             
             return mods;
@@ -89200,6 +89201,7 @@ function openFullscreenMap() {
             
             // Combat modifier crit bonus
             if (cs.combatModifier?.effect === 'crit') critChanceMod += cs.combatModifier.value;
+            if (target.isPlayer && attacker.team === 'enemy') critChanceMod *= getCurseModifiers().enemyCritMod; // prokletí Hrůza
             let isCrit = Math.random() < critChanceMod;
             // ⛑️ Crit immunity check (Balistická helma / Titan armor)
             if (isCrit && target.isPlayer) {
@@ -89615,11 +89617,11 @@ function openFullscreenMap() {
             // [FIX] Nemoc "krvácivá rána" (bleedChance) - extra šance na krvácení při zásahu hráče
             // Předtím jen v legacy attack(), v hex combatu se neaplikovalo
             if (target.isPlayer && finalDamage > 0 && typeof getDiseaseModifiers === 'function') {
-                const _diseaseBleedMod = getDiseaseModifiers();
-                if (_diseaseBleedMod.bleedChance > 0 && Math.random() < _diseaseBleedMod.bleedChance && !target.bleeding) {
+                const woundBleed = Math.max(getDiseaseModifiers().bleedChance, getInjuryModifiers().bleedChance); // řezná rána je zranění, ne nemoc
+                if (woundBleed > 0 && Math.random() < woundBleed && !target.bleeding) {
                     target.bleeding = Math.max(target.bleeding || 0, 2);
                     target.bleedRounds = Math.max(target.bleedRounds || 0, 3);
-                    cs.log.push(`🩸 Krvácivá rána! Nemoc způsobila krvácení.`);
+                    cs.log.push(`🩸 Otevřela se ti rána a krvácíš.`);
                 }
             }
             
@@ -91505,9 +91507,17 @@ function openFullscreenMap() {
         function manualMissChance(unit,weapon=getUnitWeapon(unit)) {
             const cs=window.combatState;
             const confusion=!unit.isCompanion && unit.confused>0 ? .4 : 0;
-            if(!cs?.les||cs._openingStrike||!weapon?.ammoType||weapon.id==='chainsaw')return confusion;
-            const accuracy=weapon.accuracy;
-            return accuracy>0&&accuracy<1?Math.min(.95,confusion+1-accuracy):confusion;
+            if(!cs||cs._openingStrike)return confusion;
+            let miss=confusion;
+            // Podmínky boje platí pro všechny: písečná bouře, silný vítr, mlha v Propasti
+            const mod=cs.combatModifier;
+            if(mod?.effect==='accuracy'||mod?.effect==='miss')miss+=Math.abs(mod.value);
+            if(state.abyss?.inProgress&&state.abyss.activeModifiers?.includes('fog'))miss+=.2;
+            const drunk=state.buffs?.drunk;
+            if(!unit.isCompanion&&drunk?.until>Date.now())miss+=[0,.05,.1,.2][drunk.level]||0;
+            const accuracy=weapon?.accuracy;
+            if(cs.les&&weapon?.ammoType&&weapon.id!=='chainsaw'&&accuracy>0&&accuracy<1)miss+=1-accuracy;
+            return Math.min(.95,miss);
         }
         function playerAttackTarget(target, tactic = '') {
             const cs = window.combatState;
@@ -91978,16 +91988,8 @@ function openFullscreenMap() {
             // [v7.33] Skill Kritický zásah je už v calculateCritChance() (getSkillTreeBonus) → hráči se nepřičítá podruhé
             let critChance = baseCritChance + (isCompanion ? (companionSkillEffects.critChance || 0) : 0);
             
-            // 🥾 combat_stance: +5% crit z bot
-            if (!isCompanion && typeof hasEquippedSpecial === 'function' && hasEquippedSpecial('combat_stance')) {
-                critChance += 0.05;
-            }
-            
-            // [FIX] Armor/accessory critBonus z bonus objektů (assassin weapon, scavenger helmet, boss loot)
-            if (!isCompanion && typeof getArmorSpecialEffects === 'function') {
-                const _armorFx = getArmorSpecialEffects();
-                if (_armorFx.critBonus > 0) critChance += _armorFx.critBonus;
-            }
+            // Boty, zbroj, doplňky i očarování hráče už jsou v calculateCritChance() → nepřičítat podruhé
+            if (cs.combatModifier?.effect === 'crit') critChance += cs.combatModifier.value; // 🌙 Noční boj
             
             // ✨ OPRAVA: Enchant "Kritický úder" - +15% crit chance, +25% crit damage
             // [FIX] Funguje i pro companiony s jejich vlastní zbraní
@@ -91998,7 +92000,7 @@ function openFullscreenMap() {
             if (_critEnchWeapon?.enchantment === 'critical') {
                 const critEnch = ENCHANTMENTS.find(e => e.id === 'critical');
                 if (critEnch?.effect) {
-                    critChance += critEnch.effect.critChance || 0;
+                    if (isCompanion) critChance += critEnch.effect.critChance || 0;
                     enchantCritDamageBonus = critEnch.effect.critDamage || 0;
                 }
             }
@@ -92380,9 +92382,30 @@ function openFullscreenMap() {
                 }
             }
             
+            // Podmínky boje a pole, na kterém útočník stojí, platí pro obě strany
+            if (cs.combatModifier?.effect === 'defense') defense = Math.max(0, Math.floor(defense * (1 + cs.combatModifier.value)));
+            if (cs.combatModifier?.effect === 'firstRound' && cs.round === 1) damage = Math.floor(damage * (1 + cs.combatModifier.value));
+            const ownTile = cs.terrain?.[unit.y]?.[unit.x];
+            if (ownTile?.attackBonus) {
+                const tileBonus = Math.floor(damage * ownTile.attackBonus);
+                damage += tileBonus;
+                if (tileBonus > 0) cs.log.push(window.PP_LANG === 'en' ? `${unit.name}: terrain bonus +${tileBonus}.` : `${unit.name}: terénní bonus +${tileBonus}. (${ownTile.name})`);
+            }
+            
             // Aplikuj damage
             const force=window.PPTactics?.boost(cs,unit,target,damage,tactic) ?? damage;
-            const finalDamage = Math.max(1, force - defense);
+            let finalDamage = Math.max(1, force - defense);
+            if (!isCompanion) {
+                // Společníci: poprava slabých nepřátel a souhra stejné třídy
+                const team = getAllCompanionBonuses();
+                if (team.executeBonus > 0 && target.hp < target.maxHp * 0.25) {
+                    finalDamage = Math.floor(finalDamage * (1 + team.executeBonus));
+                    cs.log.push(`☠️ Poprava: +${Math.round(team.executeBonus * 100)}% DMG na slabého nepřítele!`);
+                }
+                if (team.synergyBonus > 0) finalDamage = Math.floor(finalDamage * (1 + team.synergyBonus));
+            }
+            // 🕳️ Propast: poškození ×1,5 platí pro všechny
+            if (state.abyss?.inProgress && state.abyss.activeModifiers?.includes('double_dmg')) finalDamage = Math.floor(finalDamage * 1.5);
             
             // 🎯 [VISUAL] Zobraz projektil/melee efekt útoku HRÁČE (playerAttackTarget path)
             try {
@@ -92452,6 +92475,13 @@ function openFullscreenMap() {
                     else _showVisuals();
                 }
             } catch(e) {}
+            
+            // 🛢️ Výbušný sud pod cílem vybuchne i po zásahu hráče
+            const targetTile = cs.terrain?.[target.y]?.[target.x];
+            if (targetTile?.explode && cappedDamage > 0) {
+                PPSkody.blast(cs, target, 1);
+                cs.terrain[target.y][target.x] = { type: 'scorched', icon: '💨', name: 'Spáleniště', damage: 2, desc: '2 DMG (žhavý popel)' };
+            }
             
             // === SET EFEKTY PO ZÁSAHU ===
             if (!isCompanion && typeof getActiveSetEffects === 'function') {

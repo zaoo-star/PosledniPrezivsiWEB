@@ -1643,6 +1643,7 @@
       "📝 PŘEZDÍVKA": "📝 NICKNAME",
       "Druhý nález v průzkumu": "Second find when exploring",
       "Efekty:": "Effects:",
+      "🩸 Otevřela se ti rána a krvácíš.": "🩸 Your wound opened and you are bleeding.",
       "ATRIBUTY": "ATTRIBUTES",
       "BONUSY": "BONUSES",
       "Voda regen (studna)": "Water regen (well)",
