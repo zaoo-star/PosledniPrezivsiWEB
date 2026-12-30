@@ -24,6 +24,8 @@ MOCK = """name => {
     window.fire=(evt,data,key='other')=>{
         const cb=listen.get(evt);if(cb)cb({key,val:()=>data});
     };
+    // Opožděný start skutečné databáze by na napodobenině spadl a vypnul online režim.
+    firebaseConfig.apiKey='TVUJ_API_KEY';
     window.firebase={database:{ServerValue:{get TIMESTAMP(){return Date.now()}}}};
     function ref(path){
         return {
