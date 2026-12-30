@@ -789,7 +789,7 @@ window.PPLes = (() => {
                 const b=document.createElement('button');
                 b.type='button';b.textContent=title;b.disabled=disabled;
                 b.onclick=()=>{
-                    if(!free()||s.aim!==aim||(!far&&dist(v.hero,q)>1))return;
+                    if(!free()||s.aim!==aim||(!far&&(o?footprint(o):[q]).every(cell=>dist(v.hero,cell)>1)))return;
                     cancel(E);fn();ve2Kick(350);
                 };
                 panel.lastChild.appendChild(b);

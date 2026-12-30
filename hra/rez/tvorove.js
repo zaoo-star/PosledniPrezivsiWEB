@@ -88,6 +88,11 @@ window.PPTvorove=(()=>{
     model('stroj','security_bot factory_overlord mech_titan',1.17,'#6e503d','blesk');
     model('general','cyber_overlord titan_overlord',1.09,'#385776','blesk');
     model('medved','cave_bear behemoth',1.47);
+    // Zvěř z lovu, která po minutí zaútočí
+    model('medved','hunt_bear',1.12);
+    model('medved','hunt_boar',.68,'#4a3a2c');
+    model('vlk','hunt_wolf_pack',.775);
+    model('bestie','hunt_mutant_beast',1.02,'#5d802b','jed');
     model('cerv','sandworm tunnel_dweller',1.19);
     model('cerv','ancient_leviathan',1.44,'#2d6661','led');
     model('hydra','rad_hydra nuclear_abomination',1.37,'#7c9248','jed');

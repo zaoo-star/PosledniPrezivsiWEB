@@ -239,6 +239,27 @@ class Vrakoviste(unittest.TestCase):
         self.page.locator('#ve2choice button',has_text='Dokončit').tap()
         self.assertTrue(self.js('ty.gone&&getAmmoCount("arrow")===45'))
 
+    def test_vozidlo_reaguje_z_kazde_strany(self):
+        """Auto zabírá víc polí. Tlačítka musí fungovat i u konce, který není jeho hlavní pole."""
+        ok=self.js("""()=>{
+            E.enemies=[];const M=PPKraj.view(E).map,d=M.dist;
+            for(const o of M.objects.filter(o=>!o.gone&&!o.wall&&o.p?.extra?.length&&/auta/i.test(PPTabor.type(o)||''))){
+                for(const q of o.p.extra){
+                    for(const [x,y] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1],[0,2],[0,-2]]){
+                        const h={x:q.x+x,y:q.y+y};
+                        if(h.x<0||h.y<0||E.les&&PPLes.scenery(E).targets.some(a=>a.x===h.x&&a.y===h.y))continue;
+                        if(d(h,q)===1&&d(h,o)>1){window.auto=o;E.ve2.hero=h;ve2Kick(650);return [o.x,o.y];}
+                    }
+                }
+            }
+            return null;
+        }""")
+        self.assertTrue(ok,'na vrakovišti není auto s více poli')
+        self.hold_cell(*ok)
+        b=self.page.locator('#ve2choice button',has_text='Rozebrat')
+        self.page.locator('#ve2choice button',has_text='Kufr / auto').tap()
+        self.page.wait_for_function("document.body.innerText.toUpperCase().includes('PROHLEDEJ ZAVAZADLOVÝ PROSTOR')",timeout=4000)
+
     def test_uhaseni_a_zasypani(self):
         self.js("""()=>{
             E.enemies=[];E.ve2.hero={x:3,y:21};ve2Kick(620);
