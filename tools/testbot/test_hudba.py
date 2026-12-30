@@ -59,7 +59,8 @@ class Hudba(unittest.TestCase):
             state.world.currentLocation=l.id;state.world.visitedLocations.push(l.id);
             switchTab('map');closeModal();show3DExploration(l.id);
         }""")
-        self.page.wait_for_function("window._explore3D?.ve2?.hero&&_explore3D.enemies?.length");self.play('pustina')
+        self.page.wait_for_function("window._explore3D?.ve2?.hero&&_explore3D.enemies?.length");self.play(self.js("PPHudba.scene()"))
+        self.assertEqual(self.js("PPHudba.scene()"),'podzemi' if self.js("state.time.hours>=21||state.time.hours<6") else 'pustina')
         self.js("()=>{const E=_explore3D;E.inCombat=true;start3DCombat(E.enemies.find(e=>e.alive!==false))}")
         self.play('boj');self.assertTrue(self.js("!!window.combatState"))
 
