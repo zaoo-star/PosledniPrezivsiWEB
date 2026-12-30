@@ -25014,6 +25014,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
         function isImmuneTo(diseaseId) {
             initDiseases();
             const now = Date.now();
+            if (state.diseaseImmunityUntil > now) return true; // 48 h po frakční léčebně
             const isImmune = state.diseases.immune.some(i => i.diseaseId === diseaseId && i.until > now);
             if (isImmune) {
                 const immunity = state.diseases.immune.find(i => i.diseaseId === diseaseId && i.until > now);
@@ -26996,7 +26997,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                     }
                 }
                 
-                showModal(
+                // Až po okně, které k akci patří (výhra, trénink, obchod), jinak by ho hned přepsalo
+                const showLevel = () => showModal(
                     isImproved ? ('🎉 Reputace vzrostla!') : ('⚠️ Reputace klesla!'),
                     `<div style="text-align: center;">
                         <div style="font-size: 3rem;">${faction?.icon || '👥'}</div>
@@ -27012,6 +27014,11 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                         ${specialBonusText}
                     </div>`
                 );
+                const whenFree = (tries) => setTimeout(() => {
+                    const busy = document.querySelector('.modal.show') || window.combatState || window._explore3D || state.activeCombat;
+                    if (!busy) showLevel(); else if (tries > 0) whenFree(tries - 1);
+                }, 700);
+                whenFree(400);
             }
             
             // Rivalové - některé frakce jsou protichůdné
@@ -29620,6 +29627,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             if (companionBonuses.turretDamage > 0) {
                 flatBonuses.push({ name: '🤖 Věžička', value: companionBonuses.turretDamage });
             }
+            
+            flatBonuses.push(...npcDamageBonuses());
             
             // [FIX v3.9.99] Companion party damage (inspire, commander, war_cry, brotherhood, last_resort, soulmate atd.)
             // - flat DMG bonus od companion skillů. Předtím chyběl v UI breakdown.
@@ -35209,7 +35218,9 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             
             let lootDisplay = [];
             Object.entries(animal.loot).forEach(([item, baseAmount]) => {
-                const amount = Math.max(1, Math.floor(baseAmount * 0.7 * hunterLootMult)); // -30% base, pak hunter bonus
+                let amount = Math.max(1, Math.floor(baseAmount * 0.7 * hunterLootMult)); // -30% base, pak hunter bonus
+                // 🏹 Viktorovy lovecké tipy: +25 % (zlomek kusu je šance na celý)
+                if (state.secrets?.includes('viktor_hunting_tips')) amount += Math.floor(amount * 0.25 + Math.random());
                 if (item === 'meat') {
                     addResource('raw_meat', amount, true);
                     markFoodAsNew('raw_meat', amount);
@@ -65977,7 +65988,7 @@ function openFullscreenMap() {
             const renderRecipe = (recipe, canCraftAny) => {
                 const adjustedRequires = {};
                 Object.entries(recipe.requires).forEach(([res, amt]) => {
-                    adjustedRequires[res] = Math.ceil(amt * engineerReduction);
+                    adjustedRequires[res] = recipeCost(recipe, amt, engineerReduction);
                 });
                 
                 const needsWorkshop = recipe.portable !== true;
@@ -66076,7 +66087,7 @@ function openFullscreenMap() {
             const _canNow = (r, any) => {
                 const nw = r.portable !== true;
                 if (!any || (nw && !hasWorkshop)) return false;
-                return Object.entries(r.requires).every(([res, amt]) => getTotalResource(res, nw) >= Math.ceil(amt * engineerReduction));
+                return Object.entries(r.requires).every(([res, amt]) => getTotalResource(res, nw) >= recipeCost(r, amt, engineerReduction));
             };
             const onlyAvail = !!state.craftOnlyAvailable;
             const prep = (list, any) => {
@@ -66113,9 +66124,11 @@ function openFullscreenMap() {
         }
         
         // Jedna dávka se vždy zaokrouhluje před vynásobením počtem dávek.
+        // 📜 Tajný recept babičky Marty: Super Stimpak za polovinu
+        const recipeCost = (recipe, amount, multiplier) => Math.ceil(amount * multiplier * (recipe.id === 'super_stim' && state.secrets?.includes('marta_secret_recipe') ? 0.5 : 1));
         function craftCosts(recipe, multiplier) {
             return Object.entries(recipe.requires).map(([id, amount]) => ({
-                id, cost: Math.ceil(amount * multiplier)
+                id, cost: recipeCost(recipe, amount, multiplier)
             }));
         }
 
@@ -73139,7 +73152,7 @@ function openFullscreenMap() {
         
         function turnInStoryQuest(npcId, questId) {
             const quest = NPC_QUESTS[questId];
-            if (!quest) return;
+            if (!quest || state.npcQuests?.[npcId]?.id !== questId || !checkStoryQuestRequirements(quest.requirement)) return;
             
             // Odebrání zdrojů
             if (quest.requirement.resource) {
@@ -73191,9 +73204,12 @@ function openFullscreenMap() {
             }
             
             // Zavolej kompletaci
+            const ending = state.storyKarma?.ending;
             completeBucoviceQuest(npcId, questId);
+            saveGame(true);
             
-            // Refresh UI
+            // Okno s vítězným koncem příběhu zůstane otevřené
+            if (state.storyKarma.ending !== ending) return;
             closeModal();
             showStoryNPC(npcId);
         }
@@ -73252,7 +73268,7 @@ function openFullscreenMap() {
                         <div style="text-align: center;">
                             <div style="font-size: 5rem;">😈🔥</div>
                             <h2 style="color: #e91e63;">Chaos vítězí!</h2>
-                            <p>Díky tvé pomoci Kory ovládl Projekt Genesise. Město je nyní centrem anarchie a svobody.</p>
+                            <p>Díky tvé pomoci Kory ovládl Projekt Genesis. Město je nyní centrem anarchie a svobody.</p>
                             <p style="color: #ff9800;">Kory tě jmenoval čestným členem gangu!</p>
                         </div>
                         <button class="btn" onclick="closeModal()" style="width: 100%; margin-top: 1rem;">🎉 Oslavit</button>
@@ -73266,7 +73282,7 @@ function openFullscreenMap() {
                         <div style="text-align: center;">
                             <div style="font-size: 5rem;">😇⚖️</div>
                             <h2 style="color: #2196f3;">Řád vítězí!</h2>
-                            <p>Díky tvé pomoci Koudy nastolil pořádek v Projekt Genesisích. Město vzkvétá pod jeho vedením.</p>
+                            <p>Díky tvé pomoci Koudy nastolil pořádek v Projektu Genesis. Město vzkvétá pod jeho vedením.</p>
                             <p style="color: #4caf50;">Koudy tě jmenoval čestným strážcem!</p>
                         </div>
                         <button class="btn" onclick="closeModal()" style="width: 100%; margin-top: 1rem;">🎉 Oslavit</button>
@@ -73296,7 +73312,7 @@ function openFullscreenMap() {
                     { karma: 0, text: '"Dobrý den. Mohu ti nějak pomoci? Řád je základ civilizace."' },
                     { karma: 30, text: '"Vítej příteli. Vidím, že si ceníš pořádku a spravedlnosti."' },
                     { karma: 60, text: '"Jsem rád, že jsi na naší straně. Společně obnovíme mír."' },
-                    { karma: 100, text: '"Jsi můj nejcennější spojenec. Projekt Genesise ti budou vděčné navždy!"' }
+                    { karma: 100, text: '"Jsi můj nejcennější spojenec. Projekt Genesis ti bude vděčný navždy!"' }
                 ];
             }
             
@@ -74687,7 +74703,7 @@ function openFullscreenMap() {
             if (state.secrets.includes('novak_military_training')) return;
             
             state.secrets.push('novak_military_training');
-            state.char.bonusDamage = (state.char.bonusDamage || 0) + 5;
+            window._cachedDamage = null;
             
             showModal('🎖️ Vojenský výcvik!', `
                 <div style="text-align: center;">
@@ -75191,7 +75207,7 @@ function openFullscreenMap() {
             
             const fortunes = [
                 { text: 'Vidím cestu plnou zlata...', effect: () => { addMoney(100); return '+100💰'; } },
-                { text: 'Tvá síla vzroste...', effect: () => { state.char.bonusDamage = (state.char.bonusDamage || 0) + 3; return '+3 DMG (24h)'; } },
+                { text: 'Tvá síla vzroste...', effect: () => { state.fortuneDamageUntil = Date.now() + 24*60*60*1000; window._cachedDamage = null; return '+3 DMG (24h)'; } },
                 { text: 'Štěstěna ti přeje...', effect: () => { state.fortuneBonus = Date.now() + 24*60*60*1000; return '+25% loot (24h)'; } },
                 { text: 'Uzdravení přichází...', effect: () => { state.char.hp = state.char.maxHp; return 'Plné HP'; } },
                 { text: 'Energie tě naplňuje...', effect: () => { state.status.energy = 100; return 'Plná energie'; } }
@@ -90512,6 +90528,9 @@ function openFullscreenMap() {
                     lastStandChance = Math.max(lastStandChance, playerSkillEffects.surviveChance);
                 }
                 
+                // ⛪ Požehnání sestry Anny: +20 % na 24 h
+                if (target.isPlayer && state.blessingActive > Date.now()) lastStandChance += 0.20;
+                
                 if (lastStandChance > 0 && Math.random() < lastStandChance) {
                     target.hp = 1;
                     // [v7.33] state.char.hp se zapsal (0) už před touto kontrolou → srovnat, jinak hráč „přežije“ jen v UI boje
@@ -98428,6 +98447,8 @@ body.pa-theme #paOverlay{display:block}
                         noDropChance = Math.max(0.10, noDropChance - 0.15 * oldScavLevel);
                     }
                 }
+                // 🃏 Věštba Rosy: +25 % loot na 24 h
+                if (state.fortuneBonus > Date.now()) noDropChance = Math.max(0.10, noDropChance - 0.25);
                 // Companion lootChance bonus
                 if (lootCompBonuses.lootChance > 0) {
                     noDropChance = Math.max(0.10, noDropChance - lootCompBonuses.lootChance);
@@ -99170,6 +99191,12 @@ body.pa-theme #paOverlay{display:block}
             return getPlayerSkillBonus('lucky');
         }
         
+        function npcDamageBonuses() {
+            const b = [];
+            if (state.secrets?.includes('novak_military_training')) b.push({ name: '🎖️ Výcvik kapitána Nováka', value: 5 });
+            if (state.fortuneDamageUntil > Date.now()) b.push({ name: '🃏 Věštba', value: 3 });
+            return b;
+        }
         function calculateDamage() {
             // Cache: vrať cachovanou hodnotu pokud je < 2s stará (stabilní zobrazení)
             const now = Date.now();
@@ -99210,6 +99237,9 @@ body.pa-theme #paOverlay{display:block}
             if (companionBonuses.turretDamage > 0) {
                 baseDmg += companionBonuses.turretDamage;
             }
+            
+            // 🎖️ Výcvik kapitána Nováka (+5 napořád) a věštba Rosy (+3 na 24 h)
+            baseDmg += npcDamageBonuses().reduce((s, b) => s + b.value, 0);
             
             // [FIX] 🤝 partyDamage - bonus damage hráči z companion skills (inspire, commander, war_cry, brotherhood, etc.)
             if (companionBonuses.partyDamage > 0) {
@@ -149329,7 +149359,8 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         }
 
         // [v6.4.1] Dokoupení žetonů (rebuy) — nabízí se když hráč padne na nulu. Respektuje denní limit.
-        async function pokerRebuy(amount) {
+        function pokerRebuy(amount) { return ppOnce('pokerRebuy', () => _pokerRebuy(amount)); }
+        async function _pokerRebuy(amount) {
             if (!_currentPokerTable || !firebaseDB) return;
             const tableId = _currentPokerTable;
             const myName = getPlayerName();
@@ -163108,7 +163139,8 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
         }
         
         // Koupit lístek
-        async function buyTombolaTicket(count = 1) {
+        function buyTombolaTicket(count = 1) { return ppOnce('tombola', () => _buyTombolaTicket(count)); }
+        async function _buyTombolaTicket(count) {
             if (!multiplayerEnabled || !firebaseDB) return;
             
             // [v4.0.1] Tombola ban check
@@ -163187,7 +163219,10 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                         return;
                     }
                     
+                    // Lístek je zapsaný, tak hned zaplatit. Co následuje, už nákup nezruší.
                     transactionSuccess = true;
+                    removeMoney(totalCost);
+                    saveGame(true);
                     const resultData = ticketResult.snapshot.val();
                     finalCount = resultData?.count || count;
                     wasNewParticipant = !resultData?.chatNotified;
@@ -163195,7 +163230,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     // Aktualizuj total pomocí transakce
                     await firebaseDB.ref('tombola/active/totalTickets').transaction(current => {
                         return (current || 0) + count;
-                    });
+                    }).catch(e => console.warn('totalTickets:', e));
                     
                 } catch (firebaseError) {
                     console.error('Firebase transaction error:', firebaseError);
@@ -163203,11 +163238,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                     return;
                 }
                 
-                // AŽ POTOM odečti peníze (Firebase transakce uspěla)
                 if (transactionSuccess) {
-                    removeMoney(totalCost);
-                    saveGame(true);
-                    
                     notifySuccess('🎟️ Lístek koupen!', `Máš ${finalCount} lístků`);
                     addLog(`Koupen lístek do tomboly "${escapeHtml(tombola.name)}" za ${totalCost} 💰`, '🎟️');
                     

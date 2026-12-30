@@ -8,7 +8,7 @@ DB="""data=>{window._db=data;window._zruseno=[];window._zakaz=[];
  const put=(p,v)=>{if(_zakaz.some(z=>p.startsWith(z)))throw Error('PERMISSION_DENIED');const k=p.split('/'),l=k.pop();let o=_db;for(const x of k){if(o[x]==null){if(v===null)return;o[x]={}}o=o[x]}if(v===null)delete o[l];else o[l]=v};
  const snap=(v)=>({val:()=>v==null?null:JSON.parse(JSON.stringify(v)),exists:()=>v!=null,forEach:f=>Object.entries(v||{}).forEach(([key,x])=>f({key,val:()=>x}))});
  let n=0;
- const ref=(p,q)=>({transaction:async f=>{if(!/^marketplace\\/(offers|wanted)/.test(p)&&f(null)===undefined)return{committed:false};await 0;const v=f(JSON.parse(JSON.stringify(get(p))));if(v===undefined)return{committed:false,snapshot:snap(get(p))};put(p,v);return{committed:true,snapshot:snap(v)}},once:async()=>{let v=get(p);if(q?.f)v=Object.fromEntries(Object.entries(v||{}).filter(([,x])=>x?.[q.f]===q.e));return snap(v)},
+ const ref=(p,q)=>({transaction:async f=>{if(!/^marketplace\\/(offers|wanted)/.test(p)&&f(null)===undefined)return{committed:false};await 0;const v=f(JSON.parse(JSON.stringify(get(p))));if(v===undefined)return{committed:false,snapshot:snap(get(p))};put(p,v);return{committed:true,snapshot:snap(v)}},once:async()=>{let v=get(p);if(q?.f){v=Object.fromEntries(Object.entries(v||{}).filter(([,x])=>x?.[q.f]===q.e));if(!Object.keys(v).length)v=null}return snap(v)},
   set:async v=>{if(window._spadni)throw Error('sit');put(p,v)},update:async u=>{if(window._spadni)throw Error('sit');for(const k in u)put(p+'/'+k,u[k]?.__inc?(get(p+'/'+k)||0)+u[k].__inc:u[k])},remove:async()=>put(p,null),
   push:async v=>{if(window._spadni)throw Error('sit');put(p+'/nove'+(++n),v)},on(){},off(){},orderByChild:f=>ref(p,{f}),orderByKey:()=>ref(p),limitToLast:()=>ref(p,q),child:c=>ref(p+'/'+c),equalTo:e=>ref(p,{...q,e}),
   onDisconnect:()=>({cancel:async()=>_zruseno.push(p),update:async()=>{}})});
@@ -128,7 +128,7 @@ class Trziste(unittest.TestCase):
         self.assertIn('zabraný',self.js(zmen,'Eva'));self.assertIn('Pepa',self.js("_db.players"))
         self.js("()=>{_db.mutedPlayers={Pepa:{until:Date.now()+1e6}}}");self.assertIn('zákaz',self.js(zmen,'Karel'));self.js("()=>{delete _db.mutedPlayers}")
         self.js(zmen,'Karel');self.page.wait_for_timeout(1500);db=self.js("_db");self.assertEqual(self.js("_znovu"),1)
-        chat=db['chat'].pop('global');self.assertEqual(len(chat),1);self.assertEqual(db['registeredNicks']['karel'].pop('previousNick'),'Pepa')
+        chat=db['chat'].pop('messages');self.assertTrue(any('Karel' in m['text'] and m['system'] for m in chat.values()));self.assertEqual(db['registeredNicks']['karel'].pop('previousNick'),'Pepa')
         db.pop('cloudSaves',None);self.assertNotIn('Pepa',str(db));self.assertNotIn('pepa',str(db))
         self.assertEqual(db['players']['Karel'],{'superAbility':{'active':True}});self.assertEqual(db['landOwnership'],{'a':{'owner':'Karel','offer':{'seller':'Karel','price':5}},'b':{'owner':'Eva'}})
         self.assertEqual(db['friends'],{'Karel':{'Eva':1},'Eva':{'Karel':{'since':5}}});self.assertEqual(db['marketplace']['wanted']['b']['offers'],{'Karel':{'seller':'Karel','item':{'id':'knife'}}})
