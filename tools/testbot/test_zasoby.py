@@ -202,7 +202,7 @@ CASES = {
     state.char.points=0;
     state.starterToolChosen=false;
     state.char.name='PokusQA';
-    confirmCharacter();
+    await confirmCharacter();
     if(!state.confirmed)throw Error('Postava nevznikla');
     if(!state.equipped?.weapon){
       state.equipped.weapon=state.inv.find(x=>x.type==='weapon');
