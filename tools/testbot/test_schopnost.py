@@ -52,6 +52,27 @@ class Schopnost(unittest.TestCase):
         self.page.goto(url+'?lang=cs');self.page.wait_for_function("typeof state!=='undefined'")
         self.assertTrue(self.js("window.PP_TWA"),'v appce musí zůstat i po novém načtení')
 
+    def test_nova_appka_nema_platby(self):
+        """Appka z Google Play (WebView) se pozná podle PPApp v prohlížeči, i bez ?src=twa."""
+        zakaz=r'3103143163|CZ63|GIBACZPX|150 Kč|6,50 €|spořitelna'
+        self.page.add_init_script("Object.defineProperty(navigator,'userAgent',{get:()=>'Mozilla/5.0 (Linux; Android 16; wv) Chrome/140 Mobile Safari/537.36 PPApp/1.0.3'})")
+        self.start()
+        self.assertTrue(self.js("window.PP_TWA"))
+        self.js("()=>{state.superAbility=null;state.superTrialUsed=true;isGuest=false;currentUser={displayName:'Pepa'}}")
+        self.assertNotRegex(self.okno(),zakaz)
+        for i in range(1,5):
+            self.js("i=>{closeModal();window['showDonateStep'+i]()}",i);self.page.wait_for_timeout(300)
+            self.assertNotRegex(self.page.locator('body').inner_text(),zakaz)
+        self.assertFalse(self.js("()=>{showDonateStep4();return document.body.innerText.toUpperCase().includes('LEGENDA!')}"))
+        self.js("()=>_ppTwaHelpFilter()");h=self.js("JSON.stringify(GAME_HELP_DATA)")
+        self.assertNotRegex(h,zakaz+r'|tip jar|Vrácení peněz|Platba je')
+        self.assertEqual(self.errors,[])
+
+    def test_web_platby_dal_ukazuje(self):
+        self.start();self.assertFalse(self.js("window.PP_TWA"))
+        self.js("()=>showDonateStep4()");self.page.wait_for_timeout(300)
+        self.assertIn('3103143163/0800',self.page.locator('body').inner_text())
+
     def test_zapnuti_po_platbe(self):
         self.start()
         ZAPNI="async n=>{isAdmin=()=>true;await adminGrantSuperAbility(n);isAdmin=()=>false}"
