@@ -121992,6 +121992,84 @@ body.pa-theme #paOverlay{display:block}
             }
         }
         
+        // === PŘEDMĚTY MEZI HRÁČI ===
+        // Jediné místo, kde se předmět balí do nabídky a zase rozbaluje. Vylepšení, očarování
+        // i opotřebení zůstávají a každý kus se vydá právě jednou.
+        const PP_STACK = ['consumable', 'ammo', 'food', 'throwable', 'material', 'lore', 'component', 'trophy'];
+        function ppCanTrade(item) {
+            if (!item || !item.id || item.type === 'quest' || item.questItem || item.fromBlueprint || item._ownedByCompanion || isItemEquipped(item)) return false;
+            const def = ITEMS.find(i => i.id === item.id);
+            return !!(item.marketOnly || def?.marketOnly) || !(item.cantSell || def?.cantSell);
+        }
+        function ppPackItem(item, count) {
+            const it = JSON.parse(JSON.stringify(item));
+            if (typeof it.icon === 'string' && it.icon.includes('<img')) it.icon = (it.icon.match(/alt="([^"]*)"/) || [])[1] || it._originalIcon || '📦';
+            for (const k of ['stackId', '_partial', '_originalIcon', 'perishable', 'daysLeft', 'perishDays', 'listedDay', 'listedAt']) delete it[k];
+            it.count = count;
+            const food = PERISHABLE_FOOD[it.id];
+            if (food) {
+                const today = state.time?.days || 1;
+                let age = 0;
+                if (it.type === 'resource') { const t = state.foodTimestamps?.[it.id]; if (t != null && t <= today) age = today - t; }
+                else if (it.obtainedDay) age = today - it.obtainedDay;
+                else if (it.cookedAt) age = Math.floor((Date.now() - it.cookedAt) / 86400000);
+                it.perishable = true; it.perishDays = food.days; it.daysLeft = Math.max(0, food.days - age);
+                delete it.obtainedDay;
+            }
+            return it;
+        }
+        // since = kdy byl předmět odložen (jídlo mezitím stárne), home = při plném batohu na zem v úkrytu
+        function ppGiveItem(raw, count, since, home) {
+            if (!raw || !raw.id) return false;
+            count = Math.max(1, parseInt(count) || 1);
+            const def = ITEMS.find(i => i.id === raw.id), it = { ...(def || {}), ...raw };
+            const left = raw.perishable && typeof raw.daysLeft === 'number'
+                ? raw.daysLeft - Math.max(0, Math.floor((Date.now() - (typeof since === 'number' ? since : Date.now())) / 86400000)) : null;
+            for (const k of ['count', 'stackId', 'seller', 'listedAt', 'listedDay', 'status', 'buyer', 'soldAt', 'perishable', 'perishDays', 'daysLeft', '_partial', '_isRune', '_isResource', '_isRuneListing', '_runeLetter', 'totalPrice']) delete it[k];
+            if (def) for (const k of ['type', 'effect', 'weight', 'icon', '_originalIcon']) if (def[k] !== undefined) it[k] = def[k];
+            const food = PERISHABLE_FOOD[it.id], today = state.time?.days || 1;
+            let got = null;
+            if (food && left !== null) got = Math.min(today, today - (food.days - Math.max(0, left))) || -1;
+            if (it.type === 'resource') {
+                const had = state.resources[it.id] || 0, old = state.foodTimestamps?.[it.id];
+                addItemToInventory(it, count, true);
+                if (got !== null) (state.foodTimestamps ||= {})[it.id] = had > 0 && old != null ? Math.min(old, got) : got;
+                return true;
+            }
+            if (got !== null) { it.obtainedDay = got; delete it.cookedAt; }
+            const put = n => {
+                const one = JSON.parse(JSON.stringify(it));
+                if (home && !canAddItem(one, n)) { addToGroundLoot({ ...one, count: n }, 'shelter'); return 'ground'; }
+                const ok = addItemToInventory(one, n, true);
+                if (ok) return ok;
+                addToGroundLoot({ ...one, count: n }, home ? 'shelter' : null); // druhý kus unikátu
+                return 'ground';
+            };
+            if (it.type === 'rune' || PP_STACK.includes(it.type) || it.stackable) return put(count);
+            let res = true;
+            for (let i = 0; i < count; i++) if (put(1) === 'ground') res = 'ground';
+            return res;
+        }
+        // Dvojí klepnutí: dokud běží první, druhé se nepustí
+        const _ppBusy = {};
+        async function ppOnce(key, fn) {
+            if (_ppBusy[key]) return;
+            _ppBusy[key] = true;
+            try { return await fn(); } finally { delete _ppBusy[key]; }
+        }
+        // Atomicky vezme záznam z databáze. Kdo přijde druhý, dostane null.
+        async function ppTake(path, ok) {
+            let took = null;
+            const res = await firebaseDB.ref(path).transaction(cur => {
+                took = null;
+                if (cur === null) return null; // Firebase napřed zkusí prázdnou hodnotu, až pak skutečnou
+                if (ok && !ok(cur)) return;
+                took = cur;
+                return null;
+            });
+            return res.committed ? took : null;
+        }
+
         // === MARKETPLACE (Obchod mezi hráči) ===
         function listenToMarketplace() {
             if (!multiplayerEnabled || !firebaseDB) return;
@@ -122063,44 +122141,21 @@ body.pa-theme #paOverlay{display:block}
                 const offerAge = now - (offer.timestamp || 0);
                 
                 if (offerAge > maxAge) {
-                    console.log('📦 Stahování expirované nabídky:', itemData.name);
-                    
-                    try {
-                        // Rekonstruuj item pro inventář
-                        const returnedItem = {
-                            id: itemData.id,
-                            name: itemData.name,
-                            icon: itemData.icon,
-                            type: itemData.type
-                        };
-                        if (itemData.damage) returnedItem.damage = itemData.damage;
-                        if (itemData.defense) returnedItem.defense = itemData.defense;
-                        if (itemData.rarity) returnedItem.rarity = itemData.rarity;
-                        if (itemData.effect) returnedItem.effect = itemData.effect;
-                        if (itemData.value) returnedItem.value = itemData.value;
-                        if (itemData.weight) returnedItem.weight = itemData.weight;
-                        if (itemData.cookedAt) returnedItem.cookedAt = itemData.cookedAt;
-                        
-                        const fullItem = ITEMS.find(i => i.id === itemData.id) || returnedItem;
-                        const count = offer.count || 1;
-                        const itemToReturn = {...fullItem, ...returnedItem, count: count};
-                        
-                        // Zkus přidat do inventáře
-                        if (typeof canAddItem === 'function' && canAddItem(itemToReturn, count)) {
-                            addItemToInventory(itemToReturn, count, true);
-                            notifySuccess('📦 Nabídka stažena', `${itemData.name} (${count}x) vrácen do inventáře - uplynuly 3 dny`);
-                        } else {
-                            // Plný inventář → polož na zem v základně
-                            addToGroundLoot({...itemToReturn}, 'shelter');
-                            notifyWarning('📦 Nabídka stažena', `${itemData.name} (${count}x) položen na zem v základně - plný inventář!`);
+                    await ppOnce('expire_' + offer.id, async () => {
+                        try {
+                            const own = await ppTake('marketplace/offers/' + offer.id, o => o.status === 'active' && o.seller === myName);
+                            if (!own?.item) return;
+                            const count = own.count || 1;
+                            if (ppGiveItem(own.item, count, own.timestamp, true) === 'ground') {
+                                notifyWarning('📦 Nabídka stažena', `${own.item.name} (${count}x) položen na zem v základně - plný inventář!`);
+                            } else {
+                                notifySuccess('📦 Nabídka stažena', `${own.item.name} (${count}x) vrácen do inventáře - uplynuly 3 dny`);
+                            }
+                            saveGame(true);
+                        } catch (e) {
+                            console.error('Chyba při stahování nabídky:', e);
                         }
-                        
-                        // Smaž nabídku z Firebase
-                        await firebaseDB.ref('marketplace/offers/' + offer.id).remove();
-                        saveGame(true);
-                    } catch (e) {
-                        console.error('Chyba při stahování nabídky:', e);
-                    }
+                    });
                 }
             }
         }
@@ -122150,69 +122205,13 @@ body.pa-theme #paOverlay{display:block}
                 }
             }
             
-            // Vyfiltruj všechny undefined hodnoty pro Firebase
-            // [FIX] Uložit vždy čisté emoji, ne <img> HTML z patchCustomIcons
-            let cleanIcon = item.icon || '📦';
-            if (typeof cleanIcon === 'string' && cleanIcon.includes('<img')) {
-                // Extrahuj originální emoji z alt atributu
-                const altMatch = cleanIcon.match(/alt="([^"]*)"/);
-                cleanIcon = altMatch ? altMatch[1] : (item._originalIcon || '📦');
-            }
-            const cleanItem = {
-                id: item.id || 'unknown',
-                name: item.name || 'Předmět',
-                icon: cleanIcon,
-                type: item.type || 'misc',
-                damage: typeof item.damage === 'number' ? item.damage : 0,
-                defense: typeof item.defense === 'number' ? item.defense : 0
-            };
-            
-            // Přidej další hodnoty pokud existují
-            if (item.rarity && typeof item.rarity === 'string') cleanItem.rarity = item.rarity;
-            if (item.effect && typeof item.effect === 'string') cleanItem.effect = item.effect;
-            if (typeof item.value === 'number') cleanItem.value = item.value;
-            if (typeof item.weight === 'number') cleanItem.weight = item.weight;
-            if (typeof item.price === 'number') cleanItem.price = item.price;
-            if (item.desc && typeof item.desc === 'string') cleanItem.desc = item.desc;
-            if (item.special && typeof item.special === 'string') cleanItem.special = item.special;
-            if (item.ammoType && typeof item.ammoType === 'string') cleanItem.ammoType = item.ammoType;
-            if (typeof item.critBonus === 'number') cleanItem.critBonus = item.critBonus;
-            if (item.cantSell) cleanItem.cantSell = true;
-            if (typeof item.abyssShardUpgrades === 'number') cleanItem.abyssShardUpgrades = item.abyssShardUpgrades;
-            if (typeof item.technicianUpgrades === 'number') cleanItem.technicianUpgrades = item.technicianUpgrades;
-            if (typeof item.ivanUpgrades === 'number') cleanItem.ivanUpgrades = item.ivanUpgrades;
-            if (item.aiUpgraded) cleanItem.aiUpgraded = true;
-            if (typeof item.techUpgrades === 'number') cleanItem.techUpgrades = item.techUpgrades;
-            if (item.labUpgraded) cleanItem.labUpgraded = true;
-            if (typeof item._smithyUpgrades === 'number') cleanItem._smithyUpgrades = item._smithyUpgrades;
-            if (item.enchantment) cleanItem.enchantment = item.enchantment;
-            if (item.setId) cleanItem.setId = item.setId;
-            if (typeof item.durability === 'number') cleanItem.durability = item.durability;
-            if (typeof item.maxDurability === 'number') cleanItem.maxDurability = item.maxDurability;
-            // Sjednocená čerstvost pro tržnici - všechno přes daysLeft
-            if (PERISHABLE_FOOD[item.id]) {
-                const currentDay = state.time?.days || 1;
-                let daysSince = 0;
-                if (item.obtainedDay) {
-                    daysSince = currentDay - item.obtainedDay;
-                } else if (item.cookedAt) {
-                    daysSince = Math.floor((Date.now() - item.cookedAt) / (1000 * 60 * 60 * 24));
-                }
-                const perishDays = PERISHABLE_FOOD[item.id].days;
-                const daysLeft = Math.max(0, perishDays - daysSince);
-                cleanItem.perishable = true;
-                cleanItem.daysLeft = daysLeft;
-                cleanItem.perishDays = perishDays;
-                cleanItem.listedAt = Date.now(); // Legacy
-                cleanItem.listedDay = state.time?.days || 0; // Herní den = reálný den
-                // Legacy kompatibilita
-                if (item.cookedAt) cleanItem.cookedAt = item.cookedAt;
-            }
-            
+            const count = item.count || 1;
             const offer = {
                 seller: getPlayerName(),
-                item: cleanItem,
+                item: ppPackItem(item, count),
                 price: price || 100,
+                totalPrice: (price || 100) * count,
+                count: count,
                 timestamp: firebase.database.ServerValue.TIMESTAMP,
                 status: 'active'
             };
@@ -122397,7 +122396,9 @@ body.pa-theme #paOverlay{display:block}
             `;
         }
         
-        async function buyMarketOffer(offerId, buyCount = 1) {
+        function buyMarketOffer(offerId, buyCount = 1) { return ppOnce('buy', () => _buyMarketOffer(offerId, buyCount)); }
+        async function _buyMarketOffer(offerId, buyCount) {
+            buyCount = Math.max(1, parseInt(buyCount) || 1);
             if (!multiplayerEnabled || !firebaseDB) return;
             
             // [v4.0.1] Marketplace ban check - banovaný hráč nemůže ani kupovat
@@ -122485,102 +122486,8 @@ body.pa-theme #paOverlay{display:block}
                 // Odečti peníze KUPUJÍCÍMU (správně přes funkci)
                 removeMoney(totalPrice);
                 
-                // Přidej item do inventáře - použij actualBuyCount jako druhý parametr
-                const newItem = {
-                    ...offer.item
-                };
-                // [FIX] Odstraň marketplace/Firebase properties které brání stackování
-                delete newItem.stackId;      // z rozděleného stacku při listování
-                delete newItem.count;        // marketplace počet — addItemToInventory má vlastní count parametr
-                delete newItem.seller;       // marketplace metadata
-                delete newItem.listedAt;
-                delete newItem.status;
-                delete newItem.buyer;
-                delete newItem.soldAt;
-                delete newItem.cookedAt;     // legacy timestamp
-                delete newItem.listedDay;
-                delete newItem.perishable;   // marketplace flag
-                // OPRAVA: Doplň VŠECHNY properties z ITEMS definice (marketplace ukládá jen subset)
-                const fullItemDef = ITEMS.find(i => i.id === newItem.id);
-                if (fullItemDef) {
-                    // Doplň chybějící properties z definice (ale NEpřepisuj ty co přišly z marketplace - mohou mít vylepšení)
-                    for (const [key, val] of Object.entries(fullItemDef)) {
-                        if (newItem[key] === undefined || newItem[key] === null) {
-                            newItem[key] = val;
-                        }
-                    }
-                    // Speciálně: effect a type VŽDY z definice (tyto se nemění upgrady)
-                    if (fullItemDef.effect) newItem.effect = fullItemDef.effect;
-                    if (fullItemDef.type) newItem.type = fullItemDef.type;
-                    if (fullItemDef.weight !== undefined) newItem.weight = fullItemDef.weight;
-                }
-                // Jídlo z tržnice - nastav obtainedDay podle zbývající čerstvosti
-                if (newItem.perishable && newItem.daysLeft !== undefined) {
-                    const currentDay = state.time?.days || 1;
-                    const listedDay = newItem.listedDay || 0;
-                    const daysPassed = Math.max(0, currentDay - listedDay);
-                    const adjustedDaysLeft = Math.max(0, newItem.daysLeft - daysPassed);
-                    const perishDays = newItem.perishDays || PERISHABLE_FOOD[newItem.id]?.days || 3;
-                    // Nastav obtainedDay tak, aby zbývající dny odpovídaly
-                    newItem.obtainedDay = currentDay - (perishDays - adjustedDaysLeft);
-                }
-                // OPRAVA: Použij actualBuyCount jako druhý parametr pro správný počet
-                // Pokud addItemToInventory selže (plný inventář), item spadne na zem
-                
-                // 🆕 [v6.3.1] BFG bug fix: zachovej originální upgrade hodnoty + ověř po přidání
-                // Hráč ze screenshotu: "Koupil jsem BFG s 242dmg a přepsalo se mi to na mých 202"
-                // Generuj nový _uniqueId aby nová zbraň byla rozlišitelná od jiné stejné v inv
-                if (!newItem._uniqueId && (newItem.type === 'weapon' || newItem.type === 'armor' || newItem.type === 'helmet' || newItem.type === 'gloves' || newItem.type === 'boots')) {
-                    newItem._uniqueId = Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-                }
-                
-                const _origDamage = newItem.damage;
-                const _origDefense = newItem.defense;
-                const _origUpgrades = {
-                    aiUpgraded: newItem.aiUpgraded,
-                    techUpgrades: newItem.techUpgrades,
-                    technicianUpgrades: newItem.technicianUpgrades,
-                    ivanUpgrades: newItem.ivanUpgrades,
-                    labUpgraded: newItem.labUpgraded,
-                    _smithyUpgrades: newItem._smithyUpgrades,
-                    abyssShardUpgrades: newItem.abyssShardUpgrades,
-                    enchantment: newItem.enchantment,
-                    special: newItem.special,
-                    name: newItem.name
-                };
-                
-                const addResult = addItemToInventory(newItem, actualBuyCount, true);
-                if (!addResult) {
-                    // Plný inventář - item spadne na zem (zachovat upgrade)
-                    const groundItem = { ...newItem, count: actualBuyCount };
-                    addToGroundLoot(groundItem);
+                if (ppGiveItem(offer.item, actualBuyCount, offer.timestamp) === 'ground') {
                     notifyWarning('📦 Plný inventář!', `${offer.item.icon || '📦'} ${offer.item.name} spadl na zem! Seber ho na aktuální lokaci.`);
-                } else {
-                    // 🆕 [v6.3.1] Ověření že upgrade hodnoty se zachovaly (POSLEDNÍ item v inv = ten co byl právě přidán)
-                    // Důvod: někdy se kvůli race condition/sync zmizí upgrade. Najdi po _uniqueId nebo poslední.
-                    try {
-                        const _addedItem = state.inv[state.inv.length - 1];
-                        if (_addedItem && _addedItem.id === newItem.id) {
-                            let _restored = 0;
-                            if (typeof _origDamage === 'number' && _origDamage > 0 && _addedItem.damage !== _origDamage) {
-                                _addedItem.damage = _origDamage;
-                                _restored++;
-                            }
-                            if (typeof _origDefense === 'number' && _origDefense > 0 && _addedItem.defense !== _origDefense) {
-                                _addedItem.defense = _origDefense;
-                                _restored++;
-                            }
-                            for (const [key, val] of Object.entries(_origUpgrades)) {
-                                if (val !== undefined && val !== null && _addedItem[key] !== val) {
-                                    _addedItem[key] = val;
-                                    _restored++;
-                                }
-                            }
-                            if (_restored > 0) {
-                                console.warn(`🔧 Marketplace buy: obnoveno ${_restored} upgrade vlastností (${_addedItem.name})`);
-                            }
-                        }
-                    } catch(e) { console.warn('Marketplace upgrade restore error:', e); }
                 }
                 
                 // [FIX v4.0.1] Track daily quest progress "Nákupčí" (Kup 2 věci)
@@ -122687,80 +122594,16 @@ body.pa-theme #paOverlay{display:block}
             window._cancellingOffers[offerId] = true;
             
             try {
-                // [FIX v3.9.99] Atomic claim s vrácením offer dat - dříve race condition
-                // s Firebase listenerem mohla vyčistit lokální cache PŘEDTÍM než jsme stihli
-                // získat offer data → refund se přeskočil → hráč ztratil item.
-                // Nyní: získáme data ze snapshotu PŘED smazáním v transakci.
-                let offerData = null;
-                
-                // Pokus 1: získej data z lokálního cache PŘED transakcí (než ji listener smaže)
-                offerData = marketplaceOffers.find(o => o.id === offerId);
-                
-                // Pokus 2: pokud cache už neobsahuje, fetch přímo z Firebase (před smazáním)
-                if (!offerData) {
-                    try {
-                        const directSnap = await firebaseDB.ref('marketplace/offers/' + offerId).once('value');
-                        offerData = directSnap.val();
-                        if (offerData) offerData.id = offerId;
-                    } catch(e) { console.warn('Direct fetch failed:', e); }
-                }
-                
-                // Atomická transakce: smaž PUZE pokud existuje
-                const txResult = await firebaseDB.ref('marketplace/offers/' + offerId).transaction(current => {
-                    if (!current) return; // Už neexistuje → abort
-                    return null; // Smaž atomicky
-                });
-                
-                if (!txResult.committed) {
-                    console.warn('🔒 Cancel: transaction abort, nabídka už neexistuje');
+                // Vrací se přesně to, co v databázi zbylo, a prodaná nabídka už se vrátit nedá
+                const offer = await ppTake('marketplace/offers/' + offerId, o => o.status === 'active' && o.seller === getPlayerName());
+                if (!offer?.item) {
                     notifyWarning('⚠️ Nabídka neexistuje', 'Už byla zrušena nebo koupena.');
                     return;
                 }
-                
-                // Použij offerData (získaná před transakcí) místo cache lookup po smazání
-                const offer = offerData;
-                
-                if (!offer || !offer.item) {
-                    console.error('❌ Cancel: offer data lost - cannot refund!', { offerId, offerData });
-                    notifyWarning('⚠️ Chyba refundu', 'Nabídka byla zrušena ale data se nepodařilo získat. Pošli screenshot adminovi.');
-                    return;
-                }
-                
                 {
-                    // Vrať předmět do inventáře nebo resources
                     const count = offer.count || 1;
-                    
-                    if (offer.item.type === 'resource') {
-                        // Surovina → zpět do state.resources
-                        state.resources[offer.item.id] = (state.resources[offer.item.id] || 0) + count;
-                    } else if (offer.item.type === 'rune' || offer.item.id?.startsWith('rune_')) {
-                        // 🆕 [v6.3 - OwerLord bug fix] Runa: jde do runeBooku, ne do inv
-                        const letter = offer.item.id?.replace('rune_', '') || offer.item._runeLetter;
-                        if (letter) {
-                            if (!state.runeBook) state.runeBook = {};
-                            state.runeBook[letter] = (state.runeBook[letter] || 0) + count;
-                            notifySuccess('📖 Runová kniha', `+${count}× 🪬 ${offer.item.name}`);
-                        }
-                    } else {
-                        const returnItem = {...offer.item, count: count};
-                        // Zachovej cookedAt
-                        if (offer.item.cookedAt) returnItem.cookedAt = offer.item.cookedAt;
-                        
-                        // Zkus přidat do inventáře, pokud plný → na zem
-                        if (typeof canAddItem === 'function' && canAddItem(returnItem, count)) {
-                            const existingItem = state.inv.find(i => i.id === offer.item.id);
-                            if (existingItem && (existingItem.type === 'consumable' || existingItem.type === 'ammo')) {
-                                existingItem.count = (existingItem.count || 1) + count;
-                            } else {
-                                for (let i = 0; i < count; i++) {
-                                    state.inv.push({...offer.item, count: 1});
-                                }
-                            }
-                        } else {
-                            // Plný inventář → polož na zem v základně
-                            addToGroundLoot({...returnItem}, 'shelter');
-                            notifyWarning('📦 Plný inventář!', `${offer.item.name} položen na zem v základně.`);
-                        }
+                    if (ppGiveItem(offer.item, count, offer.timestamp, true) === 'ground') {
+                        notifyWarning('📦 Plný inventář!', `${offer.item.name} položen na zem v základně.`);
                     }
                     
                     addLog(`📦 Vráceno z tržiště: ${offer.item.icon} ${offer.item.name}${count > 1 ? ' (' + count + 'x)' : ''}`, '🏪');
@@ -123859,40 +123702,37 @@ body.pa-theme #paOverlay{display:block}
             
             let ok = 0, failed = 0;
             for (const entry of selected) {
-                const { item, invIdx, suggestedPrice, qty, customPrice } = entry;
+                const { item, suggestedPrice, qty, customPrice } = entry;
                 const finalPrice = customPrice ?? suggestedPrice;
                 try {
                     // Odeber z inventáře/zdrojů
+                    let packed;
                     if (item._isResource) {
-                        const available = state.resources[item.id] || 0;
-                        if (available <= 0) { failed++; continue; }
-                        const sellCount = Math.min(qty, available);
-                        state.resources[item.id] = available - sellCount;
-                        const resDef = ITEMS.find(i => i.id === item.id);
-                        // [FIX] Uložit čisté emoji, ne <img> HTML
-                        let _bulkIcon = item.icon || '📦';
-                        if (typeof _bulkIcon === 'string' && _bulkIcon.includes('<img')) { const _m = _bulkIcon.match(/alt="([^"]*)"/); _bulkIcon = _m ? _m[1] : '📦'; }
-                        const itemForOffer = { id: item.id, name: item.name, icon: _bulkIcon, type: 'resource', price: resDef?.price || item.price || 5 };
-                        const offer = { seller: getPlayerName(), item: itemForOffer, price: finalPrice, count: sellCount, totalPrice: finalPrice * sellCount, timestamp: firebase.database.ServerValue.TIMESTAMP, status: 'active' };
-                        await firebaseDB.ref('marketplace/offers').push(offer);
+                        const sellCount = Math.min(qty, state.resources[item.id] || 0);
+                        if (sellCount < 1) { failed++; continue; }
+                        const def = ITEMS.find(i => i.id === item.id);
+                        packed = ppPackItem({ id: item.id, name: item.name, icon: item.icon, type: 'resource', price: def?.price || item.price || 5, ...(def?.rarity ? { rarity: def.rarity } : {}) }, sellCount);
+                        state.resources[item.id] -= sellCount;
+                        if (state.resources[item.id] <= 0) delete state.resources[item.id];
+                    } else if (item._isRune) {
+                        const have = state.runeBook?.[item._runeLetter] || 0, sellCount = Math.min(qty, have);
+                        if (sellCount < 1) { failed++; continue; }
+                        packed = { id: item.id, name: item.name, icon: item.icon, type: 'rune', rarity: item.rarity, price: item.price, weight: 0.1, count: sellCount };
+                        state.runeBook[item._runeLetter] = have - sellCount;
                     } else {
-                        const invItem = state.inv[invIdx];
-                        if (!invItem || isItemEquipped(invItem)) { failed++; continue; }
-                        
-                        // Zkontroluj zkažené jídlo
-                        if (PERISHABLE_FOOD[invItem.id]) {
-                            let isSpoiled = false;
-                            if (invItem.obtainedDay) isSpoiled = (state.time?.days || 1) - invItem.obtainedDay >= PERISHABLE_FOOD[invItem.id].days;
-                            else if (invItem.cookedAt) isSpoiled = Date.now() - invItem.cookedAt > PERISHABLE_FOOD_EXPIRY_MS;
-                            if (isSpoiled) { failed++; continue; }
-                        }
-                        
-                        const sellCount = Math.min(qty, invItem.count || 1);
-                        const itemCopy = JSON.parse(JSON.stringify(invItem));
-                        const removed = removeItemFromInventory(invItem, sellCount);
-                        if (!removed) { failed++; continue; }
-                        
-                        await createMarketOffer({...itemCopy, count: sellCount}, finalPrice);
+                        // Podle předmětu, ne podle pořadí: to se po každém odebrání posune
+                        if (!state.inv.includes(item) || !ppCanTrade(item)) { failed++; continue; }
+                        const food = PERISHABLE_FOOD[item.id];
+                        if (food && (item.obtainedDay ? (state.time?.days || 1) - item.obtainedDay >= food.days : item.cookedAt && Date.now() - item.cookedAt > PERISHABLE_FOOD_EXPIRY_MS)) { failed++; continue; }
+                        const sellCount = Math.min(qty, item.count || 1);
+                        packed = ppPackItem(item, sellCount);
+                        if (!removeItemFromInventory(item, sellCount)) { failed++; continue; }
+                    }
+                    try {
+                        await firebaseDB.ref('marketplace/offers').push({ seller: getPlayerName(), item: packed, price: finalPrice, count: packed.count, totalPrice: finalPrice * packed.count, timestamp: firebase.database.ServerValue.TIMESTAMP, status: 'active' });
+                    } catch (e) {
+                        ppGiveItem(packed, packed.count);
+                        throw e;
                     }
                     ok++;
                 } catch(e) {
@@ -124015,7 +123855,8 @@ body.pa-theme #paOverlay{display:block}
             `);
         }
         
-        async function confirmSellResourceToMarket(resourceId) {
+        function confirmSellResourceToMarket(resourceId) { return ppOnce('sell', () => _confirmSellResourceToMarket(resourceId)); }
+        async function _confirmSellResourceToMarket(resourceId) {
             if (!multiplayerEnabled || !firebaseDB) {
                 notifyWarning('Offline', 'Tržiště není dostupné');
                 return;
@@ -124031,6 +123872,7 @@ body.pa-theme #paOverlay{display:block}
             const resDef = ITEMS.find(i => i.id === resourceId && i.type === 'resource');
             if (!resDef) return;
             
+            if (count < 1) { notifyWarning('Chyba', 'Neplatný počet'); return; }
             const available = state.resources[resourceId] || 0;
             if (available < count) { notifyWarning('Nedostatek', `Máš jen ${available}x ${resDef.name}`); return; }
             
@@ -124143,7 +123985,8 @@ body.pa-theme #paOverlay{display:block}
             `);
         }
         
-        async function confirmSellRuneToMarket(letter) {
+        function confirmSellRuneToMarket(letter) { return ppOnce('sell', () => _confirmSellRuneToMarket(letter)); }
+        async function _confirmSellRuneToMarket(letter) {
             if (!multiplayerEnabled || !firebaseDB) {
                 notifyWarning('Offline', 'Tržiště není dostupné');
                 return;
@@ -124227,7 +124070,8 @@ body.pa-theme #paOverlay{display:block}
             `;
         }
         
-        async function confirmSellToMarket(invIndex) {
+        function confirmSellToMarket(invIndex) { return ppOnce('sell', () => _confirmSellToMarket(invIndex)); }
+        async function _confirmSellToMarket(invIndex) {
             // Kontrola že je multiplayer aktivní
             if (!multiplayerEnabled || !firebaseDB) {
                 notifyWarning('Offline', 'Tržiště není dostupné - multiplayer není připojen');
@@ -124249,10 +124093,16 @@ body.pa-theme #paOverlay{display:block}
                 notifyWarning('Chyba', 'Předmět nenalezen v inventáři');
                 return;
             }
+            if (count < 1) { notifyWarning('Chyba', 'Neplatný počet'); return; }
             
             // Blokuj prodej nasazeného vybavení (zejména Power Armor)
             if (isItemEquipped(item)) {
                 notifyWarning('Nasazeno!', `${item.icon} ${item.name} máš nasazený/ou! Nejdříve sundej.`);
+                return;
+            }
+            
+            if (!ppCanTrade(item)) {
+                notifyWarning('🚫 Nelze prodat', 'Tento předmět nejde prodat ani darovat.');
                 return;
             }
             
@@ -124286,7 +124136,8 @@ body.pa-theme #paOverlay{display:block}
             const sellCount = Math.min(count, availableCount);
             
             // Odeber z inventáře PŘED vytvořením nabídky
-            const itemCopy = JSON.parse(JSON.stringify(item)); // Deep copy pro nabídku
+            const itemCopy = JSON.parse(JSON.stringify(item));
+            const packed = ppPackItem(item, sellCount); // s vylepšením, opotřebením i čerstvostí
             const removeSuccess = removeItemFromInventory(item, sellCount);
             
             if (!removeSuccess) {
@@ -124297,42 +124148,7 @@ body.pa-theme #paOverlay{display:block}
             // Uložíme hru ihned po odebrání
             saveGame();
             
-            // Vytvoř kopii itemu pro nabídku
-            // [FIX] Uložit čisté emoji, ne <img> HTML
-            let _sellIcon = itemCopy.icon || '📦';
-            if (typeof _sellIcon === 'string' && _sellIcon.includes('<img')) { const _m = _sellIcon.match(/alt="([^"]*)"/); _sellIcon = _m ? _m[1] : (itemCopy._originalIcon || '📦'); }
-            const itemForOffer = {
-                id: itemCopy.id || 'unknown',
-                name: itemCopy.name || 'Předmět',
-                icon: _sellIcon,
-                type: itemCopy.type || 'misc',
-                damage: typeof itemCopy.damage === 'number' ? itemCopy.damage : 0,
-                defense: typeof itemCopy.defense === 'number' ? itemCopy.defense : 0,
-                count: sellCount
-            };
-            
-            // Přidej další hodnoty pokud existují
-            if (itemCopy.rarity && typeof itemCopy.rarity === 'string') itemForOffer.rarity = itemCopy.rarity;
-            if (itemCopy.effect && typeof itemCopy.effect === 'string') itemForOffer.effect = itemCopy.effect;
-            if (typeof itemCopy.value === 'number') itemForOffer.value = itemCopy.value;
-            // Sjednocená čerstvost pro tržnici
-            if (PERISHABLE_FOOD[itemCopy.id]) {
-                const currentDay = state.time?.days || 1;
-                let daysSince = 0;
-                if (itemCopy.obtainedDay) {
-                    daysSince = currentDay - itemCopy.obtainedDay;
-                } else if (itemCopy.cookedAt) {
-                    daysSince = Math.floor((Date.now() - itemCopy.cookedAt) / (1000 * 60 * 60 * 24));
-                }
-                const perishDays = PERISHABLE_FOOD[itemCopy.id].days;
-                const daysLeft = Math.max(0, perishDays - daysSince);
-                itemForOffer.perishable = true;
-                itemForOffer.daysLeft = daysLeft;
-                itemForOffer.perishDays = perishDays;
-                itemForOffer.listedAt = Date.now();
-                itemForOffer.listedDay = currentDay;
-                if (itemCopy.cookedAt) itemForOffer.cookedAt = itemCopy.cookedAt;
-            }
+            const itemForOffer = packed;
             
             const totalPrice = price * sellCount;
             
@@ -124361,7 +124177,7 @@ body.pa-theme #paOverlay{display:block}
             } catch (e) {
                 console.error('Chyba při vytváření nabídky:', e);
                 // DŮLEŽITÉ: Vrátit item zpět do inventáře pokud Firebase selže
-                addItemToInventory(itemCopy, sellCount, true);
+                ppGiveItem(packed, sellCount);
                 saveGame();
                 notifyWarning('Chyba', ('Nepodařilo se vytvořit nabídku: ') + (e.message || 'Neznámá chyba'));
             }
@@ -124373,7 +124189,7 @@ body.pa-theme #paOverlay{display:block}
             const myName = getPlayerName();
             
             try {
-                const snapshot = await firebaseDB.ref('marketplace/notifications/' + myName).once('value');
+                const snapshot = await firebaseDB.ref('marketplace/notifications/' + sanitizeFirebasePath(myName)).once('value');
                 const notifications = snapshot.val() || {};
                 const notifList = Object.entries(notifications).map(([key, val]) => ({...val, id: key}));
                 
@@ -124455,6 +124271,7 @@ body.pa-theme #paOverlay{display:block}
             if (!multiplayerEnabled || !firebaseDB) return 0;
             
             const myName = getPlayerName();
+            await autoCollectReturns();
             
             try {
                 const sanitizedName = sanitizeFirebasePath(myName);
@@ -124486,22 +124303,11 @@ body.pa-theme #paOverlay{display:block}
                         totalFees += notif.fee || 0;
                         totalSoldCount += notif.count || 1;
                     } else if (notif.type === 'expired_return' || notif.type === 'offer_returned') {
-                        // Vrácení expirované/stažené nabídky - vrať item do inventáře
-                        if (notif.item) {
-                            const returnItem = {...notif.item};
-                            const count = notif.count || 1;
-                            const templateItem = ITEMS.find(i => i.id === returnItem.id);
-                            const itemToAdd = templateItem ? {...templateItem, ...returnItem} : returnItem;
-                            if (typeof canAddItem === 'function' && canAddItem(itemToAdd, count)) {
-                                addItemToInventory(itemToAdd, count, true);
-                                returnedItems.push(`${count > 1 ? count + 'x ' : ''}${itemToAdd.icon || '📦'} ${itemToAdd.name || '?'}`);
-                            } else {
-                                // Plný inventář - polož na zem
-                                for (let ri = 0; ri < count; ri++) {
-                                    addToGroundLoot({...itemToAdd}, 'shelter');
-                                }
-                                returnedItems.push(`${count > 1 ? count + 'x ' : ''}${itemToAdd.icon || '📦'} ${itemToAdd.name || '?'} (na zemi)`);
-                            }
+                        // Věci z poptávek vrací složka marketplace/returns, tady je to jen zpráva
+                        if (notif.item && notif.type === 'expired_return') {
+                            const count = notif.count || notif.item.count || 1;
+                            const where = ppGiveItem(notif.item, count, undefined, true);
+                            returnedItems.push(`${count > 1 ? count + 'x ' : ''}${notif.item.icon || '📦'} ${notif.item.name || '?'}${where === 'ground' ? ' (na zemi)' : ''}`);
                         }
                     }
                 });
@@ -129929,9 +129735,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!multiplayerEnabled || !firebaseDB) return;
             
             // Vyfiltruj itemy které lze darovat
-            const giftableItems = state.inv.filter(item => 
-                item && item.id && !item.questItem && (item.price || item.value) > 0
-            );
+            const giftableItems = state.inv.filter(item => ppCanTrade(item) && (item.price || item.value) > 0);
             
             if (giftableItems.length === 0) {
                 showModal('🎁 Odeslat dárek', `
@@ -129964,25 +129768,21 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!multiplayerEnabled || !firebaseDB) return;
             
             const item = state.inv[itemIdx];
-            if (!item) return;
+            if (!ppCanTrade(item) || _ppBusy.gift) return;
+            _ppBusy.gift = true;
             
             const myName = getPlayerName();
+            const giftItem = ppPackItem(item, 1);
+            let sent = false;
             
             try {
-                // Odeber z inventáře
-                const giftItem = {...item, count: 1};
-                if (item.count > 1) {
-                    state.inv[itemIdx].count--;
-                } else {
-                    state.inv.splice(itemIdx, 1);
-                }
-                
-                // Pošli dárek
-                await firebaseDB.ref('gifts/' + friendName).push({
+                if (!removeItemFromInventory(item, 1)) return;
+                await firebaseDB.ref('gifts/' + sanitizeFirebasePath(friendName)).push({
                     from: myName,
                     item: giftItem,
                     timestamp: firebase.database.ServerValue.TIMESTAMP
                 });
+                sent = true;
                 
                 // Notifikace
                 await firebaseDB.ref('notifications/' + friendName).push({
@@ -129996,7 +129796,10 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 saveGame();
                 showFriendsModal();
             } catch (e) {
-                notifyWarning('Chyba', 'Nepodařilo se odeslat dárek');
+                if (!sent) { ppGiveItem(giftItem, 1); notifyWarning('Chyba', 'Nepodařilo se odeslat dárek'); }
+                saveGame();
+            } finally {
+                delete _ppBusy.gift;
             }
         }
         
@@ -130005,20 +129808,16 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!multiplayerEnabled || !firebaseDB) return;
             
             const myName = getPlayerName();
-            firebaseDB.ref('gifts/' + myName).once('value', async (snap) => {
-                const gifts = snap.val();
+            // Nejdřív dárky z databáze vzít, pak rozdat. Dvě kontroly naráz by je jinak vydaly dvakrát.
+            ppTake('gifts/' + sanitizeFirebasePath(myName)).then(gifts => {
                 if (!gifts) return;
-                
-                for (const [key, gift] of Object.entries(gifts)) {
-                    // Přidej item
-                    addItemToInventory(gift.item, 1, true);
+                for (const gift of Object.values(gifts)) {
+                    if (!gift?.item) continue;
+                    ppGiveItem(gift.item, gift.item.count || 1, gift.timestamp);
                     notifySuccess('🎁 Dárek!', `${gift.from} ti poslal ${gift.item.name}`);
-                    
-                    // Smaž z databáze
-                    await firebaseDB.ref('gifts/' + myName + '/' + key).remove();
                 }
                 saveGame();
-            });
+            }).catch(e => console.warn('gifts', e));
         }
         
         // === VYLEPŠENÉ OBCHODOVÁNÍ ===
@@ -132207,7 +132006,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             await autoCollectReturns();
             
             const myName = getPlayerName();
-            const myKey = myName.replace(/[.#$/\\[\\]]/g, '_');
+            const myKey = myName.replace(/[.#$\/\[\]]/g, '_');
             const activeAds = wantedAds.filter(a => a.status === 'active');
             const myAds = activeAds.filter(a => a.buyer === myName);
             const otherAds = activeAds.filter(a => a.buyer !== myName);
@@ -132540,30 +132339,13 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             window._cancellingOffers[lockKey] = true;
             
             try {
-                // [FIX BUG] Atomicky smaž ve Firebase — pokud už neexistuje, vrať item jen jednou
-                const txResult = await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + sellerKey).transaction(current => {
-                    if (!current) return; // Už neexistuje
-                    return null; // Smaž
-                });
-                
-                if (!txResult.committed) {
+                const mine = await ppTake('marketplace/wanted/' + adId + '/offers/' + sellerKey, o => o.seller === getPlayerName());
+                if (!mine?.item) {
                     notifyWarning('⚠️ Nabídka neexistuje', 'Už byla vrácena nebo přijata.');
                     return;
                 }
-                
-                // Vrať předmět do inventáře nebo resources (jen pokud transakce smazala)
-                const returnCount = offer.item.count || 1;
-                if (offer.item.type === 'resource') {
-                    // Surovina → zpět do state.resources
-                    state.resources[offer.item.id] = (state.resources[offer.item.id] || 0) + returnCount;
-                } else {
-                    const existingItem = state.inv.find(i => i.id === offer.item.id && i.name === offer.item.name);
-                    if (existingItem && (existingItem.count !== undefined || offer.item.type === 'consumable')) {
-                        existingItem.count = (existingItem.count || 1) + returnCount;
-                    } else {
-                        state.inv.push({...offer.item, count: returnCount});
-                    }
-                }
+                const returnCount = mine.item.count || 1;
+                ppGiveItem(mine.item, returnCount, mine.createdAt, true);
                 
                 notifySuccess('Nabídka zrušena', `${offer.item.icon} ${offer.item.name} ×${returnCount} vrácen`);
                 saveGame(true);
@@ -132579,11 +132361,10 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
         // Vyzvednout vrácené předměty
         async function collectReturnedItems() {
             const myName = getPlayerName();
-            const myKey = myName.replace(/[.#$/\\[\\]]/g, '_');
+            const myKey = myName.replace(/[.#$\/\[\]]/g, '_');
             
             try {
-                const snap = await firebaseDB.ref('marketplace/returns/' + myKey).once('value');
-                const returns = snap.val();
+                const returns = await ppTake('marketplace/returns/' + myKey);
                 
                 if (!returns || Object.keys(returns).length === 0) {
                     notifyInfo('Prázdné', 'Nemáš žádné vrácené předměty');
@@ -132591,30 +132372,12 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 }
                 
                 let collected = [];
-                for (const [key, ret] of Object.entries(returns)) {
-                    if (ret.item) {
-                        if (ret.item.type === 'resource') {
-                            // Surovina → zpět do state.resources
-                            state.resources[ret.item.id] = (state.resources[ret.item.id] || 0) + (ret.item.count || 1);
-                        } else if (ret.item.type === 'rune' || ret.item._isRune) {
-                            // 🆕 [v6.3.1] Runa → zpět do state.runeBook
-                            if (!state.runeBook) state.runeBook = {};
-                            const letter = ret.item._runeLetter || ret.item.id.replace('rune_', '');
-                            state.runeBook[letter] = (state.runeBook[letter] || 0) + (ret.item.count || 1);
-                        } else {
-                            const existingItem = state.inv.find(i => i.id === ret.item.id && i.name === ret.item.name);
-                            if (existingItem && (existingItem.count !== undefined || ret.item.type === 'consumable')) {
-                                existingItem.count = (existingItem.count || 1) + 1;
-                            } else {
-                                state.inv.push({...ret.item, count: 1});
-                            }
-                        }
-                        collected.push(`${ret.item.icon} ${ret.item.name}`);
-                    }
+                for (const ret of Object.values(returns)) {
+                    if (!ret?.item) continue;
+                    const count = ret.item.count || 1;
+                    const where = ppGiveItem(ret.item, count, ret.timestamp, true);
+                    collected.push(`${ret.item.icon} ${ret.item.name}${count > 1 ? ' ×' + count : ''}${where === 'ground' ? ' (na zemi)' : ''}`);
                 }
-                
-                // Smaž vrácené předměty z Firebase
-                await firebaseDB.ref('marketplace/returns/' + myKey).remove();
                 
                 if (collected.length > 0) {
                     notifySuccess('📦 Předměty vyzvednuty!', collected.join(', '));
@@ -132630,7 +132393,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
         // Automaticky vyzvednout vrácené předměty při otevření poptávek
         async function autoCollectReturns() {
             const myName = getPlayerName();
-            const myKey = myName.replace(/[.#$/\\[\\]]/g, '_');
+            const myKey = myName.replace(/[.#$\/\[\]]/g, '_');
             
             try {
                 const snap = await firebaseDB.ref('marketplace/returns/' + myKey).once('value');
@@ -132647,7 +132410,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
         // Nabídnout cenu na poptávku
         function makeOfferToWanted(adId, itemName) {
             // Všechny prodejné předměty z inventáře
-            const allItems = state.inv.filter(i => i.name && i.type !== 'quest');
+            const allItems = state.inv.filter(i => i.name && ppCanTrade(i));
             
             // Přidej suroviny z state.resources
             const resourceItems = [];
@@ -132789,7 +132552,13 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
         }
         
         // Odeslat nabídku na poptávku - ODEBERE PŘEDMĚT Z INVENTÁŘE
-        async function submitOfferToWanted(adId) {
+        function submitOfferToWanted(adId) { return ppOnce('offer', () => _submitOfferToWanted(adId)); }
+        async function _submitOfferToWanted(adId) {
+            // Nabídka je uložená pod jménem, takže druhá by první i s předmětem přepsala
+            if (wantedAds.find(a => a.id === adId)?.offers?.[sanitizeFirebasePath(getPlayerName())]) {
+                notifyWarning('Už jsi nabídl', 'Na tuhle poptávku už nabídku máš. Nejdřív ji zruš.');
+                return;
+            }
             const price = parseInt(document.getElementById('offerPrice')?.value);
             const message = document.getElementById('offerMessage')?.value?.trim();
             const itemSelect = document.getElementById('offerItemSelect');
@@ -132824,10 +132593,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 state.resources[item.id] = (state.resources[item.id] || 0) - count;
                 if (state.resources[item.id] <= 0) delete state.resources[item.id];
                 
-                const itemData = {
-                    id: item.id, name: item.name, icon: item.icon,
-                    type: 'resource', price: item.price, weight: item.weight, count: count
-                };
+                const itemData = ppPackItem({ id: item.id, name: item.name, icon: item.icon, type: 'resource', price: item.price, weight: item.weight }, count);
                 if (item.rarity) itemData.rarity = item.rarity;
                 
                 const offer = {
@@ -132839,7 +132605,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 };
                 
                 try {
-                    await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$/\\[\\]]/g, '_')).set(offer);
+                    await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$\/\[\]]/g, '_')).set(offer);
                     notifySuccess('✓ Nabídka odeslána!', `${item.icon} ${item.name} ×${count} za ${price} 💰`);
                     addLog(`💰 Nabídnuto ${item.name} ×${count} za ${price} na poptávku`, '💰');
                     saveGame(true);
@@ -132889,7 +132655,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 };
                 
                 try {
-                    await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$/\\[\\]]/g, '_')).set(offer);
+                    await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$\/\[\]]/g, '_')).set(offer);
                     notifySuccess('✓ Nabídka odeslána!', `${item.icon} ${item.name} ×${count} za ${price} 💰`);
                     addLog(`💰 Nabídnuto ${item.name} ×${count} za ${price} na poptávku`, '💰');
                     saveGame(true);
@@ -132905,8 +132671,8 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             
             // Standardní inventory item
             // Najdi předmět v inventáři a odeber ho
-            const invIndex = state.inv.findIndex(i => i.id === item.id && i.name === item.name);
-            if (invIndex === -1) {
+            const invIndex = state.inv.indexOf(item);
+            if (invIndex === -1 || !ppCanTrade(item)) {
                 notifyWarning('Chyba', 'Předmět už nemáš v inventáři!');
                 return;
             }
@@ -132916,8 +132682,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             const count = Math.min(offerCount, availableCount);
             
             // Ulož kompletní data předmětu pro pozdější přenos
-            const itemData = JSON.parse(JSON.stringify(invItem));
-            itemData.count = count;
+            const itemData = ppPackItem(invItem, count);
             
             // Odeber z inventáře (N kusů)
             if (availableCount > count) {
@@ -132935,19 +132700,14 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             };
             
             try {
-                await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$/\\[\\]]/g, '_')).set(offer);
+                await firebaseDB.ref('marketplace/wanted/' + adId + '/offers/' + myName.replace(/[.#$\/\[\]]/g, '_')).set(offer);
                 notifySuccess('✓ Nabídka odeslána!', `${item.icon} ${item.name} ×${count} za ${price} 💰`);
                 addLog(`💰 Nabídnuto ${item.name} ×${count} za ${price} na poptávku`, '💰');
                 saveGame(true);
                 showWantedAds();
             } catch (e) {
                 // Vrať předměty zpět při chybě
-                const existing = state.inv.find(i => i.id === itemData.id && i.name === itemData.name);
-                if (existing && existing.count !== undefined) {
-                    existing.count += count;
-                } else {
-                    state.inv.push({...itemData, count: count});
-                }
+                ppGiveItem(itemData, count);
                 console.error('Chyba při odesílání nabídky:', e);
                 notifyError('Chyba', 'Nepodařilo se odeslat nabídku');
             }
@@ -133004,7 +132764,8 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
         }
         
         // Přijmout nabídku - PŘEDMĚT SE PŘIDÁ KUPUJÍCÍMU
-        async function acceptWantedOffer(adId, sellerName, price) {
+        function acceptWantedOffer(adId, sellerName, price) { return ppOnce('accept', () => _acceptWantedOffer(adId, sellerName, price)); }
+        async function _acceptWantedOffer(adId, sellerName, price) {
             if (state.money < price) {
                 notifyWarning('Nedostatek peněz', `Potřebuješ ${price} 💰`);
                 return;
@@ -133014,47 +132775,28 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!ad) return;
             
             // Najdi nabídku od prodejce
-            const sellerKey = sellerName.replace(/[.#$/\\[\\]]/g, '_');
-            const offer = ad.offers?.[sellerKey];
+            const sellerKey = sellerName.replace(/[.#$\/\[\]]/g, '_');
+            let offer = ad.offers?.[sellerKey];
             if (!offer || !offer.item) {
                 notifyWarning('Chyba', 'Nabídka neobsahuje předmět!');
                 return;
             }
             
+            let paid = false;
             const myName = getPlayerName();
             
             try {
-                // Odečti peníze kupujícímu
-                state.money -= price;
-                
-                // PŘIDEJ PŘEDMĚT KUPUJÍCÍMU
-                const itemToAdd = {...offer.item};
-                const addCount = itemToAdd.count || 1;
-                delete itemToAdd.count;
-                // [FIX] Odstraň marketplace properties které brání stackování
-                delete itemToAdd.stackId;
-                delete itemToAdd.seller;
-                delete itemToAdd.listedAt;
-                delete itemToAdd.cookedAt;
-                
-                if (itemToAdd.type === 'resource') {
-                    // Surovina → do state.resources
-                    state.resources[itemToAdd.id] = (state.resources[itemToAdd.id] || 0) + addCount;
-                } else if (itemToAdd.type === 'rune' || itemToAdd._isRune) {
-                    // 🆕 [v6.3.1] Runa → do state.runeBook
-                    if (!state.runeBook) state.runeBook = {};
-                    const letter = itemToAdd._runeLetter || itemToAdd.id.replace('rune_', '');
-                    state.runeBook[letter] = (state.runeBook[letter] || 0) + addCount;
-                } else {
-                    const existingItem = state.inv.find(i => i.id === itemToAdd.id && i.name === itemToAdd.name && !i.damage && !i.defense);
-                    if (existingItem && existingItem.count !== undefined) {
-                        existingItem.count = (existingItem.count || 1) + addCount;
-                    } else if (existingItem && (itemToAdd.type === 'consumable' || itemToAdd.type === 'ammo')) {
-                        existingItem.count = (existingItem.count || 1) + addCount;
-                    } else {
-                        state.inv.push({...itemToAdd, count: addCount});
-                    }
+                // Nejdřív nabídku zabrat, teprve pak platit: prodejce ji mohl mezitím zrušit
+                offer = await ppTake('marketplace/wanted/' + adId + '/offers/' + sellerKey, o => o.item && o.price === price);
+                if (!offer) {
+                    notifyWarning('⚠️ Nabídka neexistuje', 'Už byla vrácena nebo přijata.');
+                    return;
                 }
+                state.money -= price;
+                paid = true;
+                const addCount = offer.item.count || 1;
+                ppGiveItem(offer.item, addCount, offer.createdAt);
+                saveGame(true);
                 
                 // Přidej peníze prodávajícímu (5% poplatek do veřejné kasy)
                 const marketplaceFee = Math.floor(price * 0.05);
@@ -133132,7 +132874,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 });
                 
                 // Záznam do osobní historie obchodů - kupující
-                const buyerPathKey = myName.replace(/[.#$/\\[\\]]/g, '_');
+                const buyerPathKey = myName.replace(/[.#$\/\[\]]/g, '_');
                 await firebaseDB.ref('tradeHistory/' + buyerPathKey).push({
                     type: 'buy',
                     itemName: offer.item.name,
@@ -133182,8 +132924,9 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 
             } catch (e) {
                 console.error('Chyba při přijímání nabídky:', e);
-                state.money += price; _acIn(price); // Vrať peníze
-                notifyError('Chyba', 'Nepodařilo se přijmout nabídku');
+                // Zaplaceno a předáno = obchod platí, selhal jen některý zápis okolo
+                if (paid) { saveGame(true); showWantedAds(); }
+                else notifyError('Chyba', 'Nepodařilo se přijmout nabídku');
             }
         }
         
