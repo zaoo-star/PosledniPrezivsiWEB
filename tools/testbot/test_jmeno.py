@@ -46,4 +46,23 @@ class Jmeno(unittest.TestCase):
         o=self.js("_on");self.assertIn('-notifications/Karel',o);self.assertIn('+notifications/Pepa',o);self.assertEqual(o.count('+notifications/Pepa'),1)
         self.assertEqual(sorted(self.js("Object.keys(_db.online)")),['Gromm','Pepa'])
 
+    def test_start_hry_opravdu_napoji_online_casti(self):
+        zdroj=zaklad.HRA.joinpath('index.html').read_text(encoding='utf8')
+        self.assertNotIn('setTimeout(initFirebase,',zdroj,'odkaz na původní verzi přeskočí přátele, dárky i oznámení')
+        self.go();self.js('''()=>{window._volano=[];initTombolaListener=()=>_volano.push('tombola');startWorldBossRaidListeners=()=>_volano.push('boss');refreshEventBannerData=()=>{};ppSyncName=()=>_volano.push('jmeno');
+            window._onlineSystemsOn=false;firebaseConfig.apiKey='x';window.firebaseReady=false;firebase.initializeApp=()=>{throw Error('test')};initFirebase();multiplayerEnabled=true}''')
+        self.page.wait_for_timeout(1500);self.assertEqual(self.js("_volano"),[],'čeká na přihlášení')
+        self.js("()=>{window.firebaseReady=true;initFirebase();multiplayerEnabled=true}");self.page.wait_for_timeout(2600)
+        v=self.js("_volano");self.assertEqual((v.count('tombola'),v.count('boss')),(1,1));self.assertIn('jmeno',v)
+
+    def test_nahromadena_oznameni(self):
+        n={f'l{i}':{'type':'land_income','amount':5,'from':'Eva','service':'x','locationName':'y','timestamp':9e12} for i in range(30)}
+        n.update({'s':{'type':'crisis_sickness','timestamp':9e12},'m':{'type':'mayor_tax_resource','timestamp':9e12},'k':{'type':'clan_kicked','timestamp':9e12},'z':{'type':'friend_request','from':'Eva','timestamp':9e12},'g':{'type':'admin_reward','money':70,'timestamp':9e12}})
+        self.go({'notifications':{'Karel':n},'friends':{}})
+        self.js('''()=>{const r=firebaseDB.ref;const w=(p,x)=>({...x,on:(e,f)=>{const s=()=>r(p).once('value').then(f);s();if(p.startsWith('notifications'))window._znovu=s;},orderByChild:f=>w(p,x.orderByChild(f)),limitToLast:n=>w(p,x)});firebaseDB={ref:p=>w(p,r(p))};
+            window._ok=[];notifySuccess=(a,b)=>_ok.push(a);checkAchievements=()=>{};state.char.name='Karel';state.confirmed=true;state.money=100;state.char.createdAt=0;ppSyncName()}''')
+        self.page.wait_for_timeout(300);self.js("()=>_znovu()");self.page.wait_for_timeout(2500)
+        self.assertEqual(self.js("state.money"),170,'odměna jednou, příjem z pozemku se vybírá na pozemku');self.assertEqual([x for x in self.js("_ok") if 'Pozemky' in x],['🏗️ Pozemky vydělaly 150 💰'])
+        self.assertEqual(self.js("friendRequests.length"),1);self.assertEqual(list(self.js("_db.notifications.Karel")),['z']);self.assertEqual(self.errors,[])
+
 if __name__=='__main__': unittest.main()

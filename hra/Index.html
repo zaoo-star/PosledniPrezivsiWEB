@@ -110819,7 +110819,7 @@ body.pa-theme #paOverlay{display:block}
                 if (typeof firebase === 'undefined') {
                     console.log('⚠️ Firebase SDK není načtené - zkusím znovu za 2s');
                     updateOnlineIndicator('loading');
-                    setTimeout(initFirebase, 2000);
+                    setTimeout(() => initFirebase(), 2000);
                     return false;
                 }
                 
@@ -111338,7 +111338,7 @@ body.pa-theme #paOverlay{display:block}
         }
         
         // Inicializuj po načtení stránky
-        setTimeout(initFirebase, 1500);
+        setTimeout(() => initFirebase(), 1500);
         
         // Nastav loading stav hned
         setTimeout(() => updateOnlineIndicator('loading'), 100);
@@ -122097,6 +122097,7 @@ body.pa-theme #paOverlay{display:block}
             window._ppBoundName = name;
             initFriendsSystem();
             listenToPrivateMessages();
+            listenToTradeHistory();
             checkGifts();
         }
 
@@ -128537,6 +128538,11 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                         return;
                     }
                     
+                    if (window.REMOVED_FEATURES?.enabled && /^(clan|scheduled|pvp|mayor|crisis)_/.test(v.type || '')) {
+                        firebaseDB.ref('notifications/' + myName + '/' + k).remove().catch(function(e){});
+                        return;
+                    }
+                    
                     if (v.type === 'friend_request') {
                         friendRequests.push({...v, id: k});
                         console.log('👥 Žádost o přátelství od:', v.from);
@@ -128566,11 +128572,17 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                     }
                     // Příjem z pozemku
                     if (v.type === 'land_income' && !v.claimed) {
-                        firebaseDB.ref('notifications/' + myName + '/' + k + '/claimed').set(true).catch(function(e){});
-                        const landAmount = v.amount || 0;
-                        if (landAmount > 0) addMoney(landAmount);
-                        notifySuccess(`🏗️ +${landAmount} 💰`, `${v.from} použil ${v.service} na ${v.locationName}`);
-                        saveGame(true);
+                        if (processedRewards.has('land_' + k)) return;
+                        processedRewards.add('land_' + k);
+                        // Víc zpráv najednou = jedno upozornění
+                        const li = window._landIncome ||= { sum: 0, n: 0 };
+                        li.sum += Number(v.amount) || 0; li.n++;
+                        clearTimeout(window._landIncomeT);
+                        window._landIncomeT = setTimeout(() => {
+                            window._landIncome = null;
+                            const en = window.PP_LANG === 'en';
+                            notifySuccess(en ? `🏗️ Your land earned ${li.sum} 💰` : `🏗️ Pozemky vydělaly ${li.sum} 💰`, en ? `Services used: ${li.n}. Collect the money on your land.` : `Použité služby: ${li.n}. Peníze si vyber na pozemku.`);
+                        }, 800);
                         firebaseDB.ref('notifications/' + myName + '/' + k).remove().catch(function(e){});
                     }
                     
@@ -132021,7 +132033,9 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             
             const myName = getPlayerName();
             const sanitizedName = sanitizeFirebasePath(myName);
-            firebaseDB.ref('tradeHistory/' + sanitizedName).orderByChild('timestamp').limitToLast(100).on('value', (snap) => {
+            try { window._tradeHistoryQuery?.off('value'); } catch (e) {}
+            window._tradeHistoryQuery = firebaseDB.ref('tradeHistory/' + sanitizedName).orderByChild('timestamp').limitToLast(100);
+            window._tradeHistoryQuery.on('value', (snap) => {
                 tradeHistory = Object.values(snap.val() || {}).sort((a, b) => b.timestamp - a.timestamp);
             });
         }
@@ -133371,16 +133385,16 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                 }).catch(e => console.warn('🔇 Firebase silent fail:', e?.message || e));
             }
             
-            // Po úspěšném připojení inicializuj nové systémy
-            setTimeout(() => {
-                if (multiplayerEnabled) {
-                    initFriendsSystem();
+            // Po úspěšném připojení inicializuj nové systémy (jen jednou a až je jasné, kdo hraje)
+            const _startOnline = () => {
+                if (window._onlineSystemsOn) return;
+                if (!multiplayerEnabled || !window.firebaseReady) { setTimeout(_startOnline, 1000); return; }
+                window._onlineSystemsOn = true;
+                {
                     ppSyncName();
                     safeSetInterval(ppSyncName, 3000);
                     initTombolaListener();
                     initMayorSystem(); // Politický systém
-                    listenToTradeHistory();
-                    checkGifts();
                     restoreTerritoryCapture(); // Obnov rozdělaný capture po refreshi
                     startWorldBossRaidListeners(); // World Boss listener
                     startClanRaidListener(); // [NEW] Klanové nájezdy listener
@@ -133388,7 +133402,7 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                     
                     // [FIX OFFLINE CRISIS] Po inicializaci notifikačního systému (initFriendsSystem výše)
                     // vyzvedni propásnuté krizové odměny — listener už je aktivní, takže se zpracují automaticky
-                    if (typeof processOfflineCrisisRewards === 'function') {
+                    if (!window.REMOVED_FEATURES?.enabled && typeof processOfflineCrisisRewards === 'function') {
                         // Delay 2s ať listener stihne začít poslouchat
                         setTimeout(() => processOfflineCrisisRewards(), 2000);
                     }
@@ -133417,7 +133431,8 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
                         setTimeout(updateEventBanners, 15000);
                     }
                 }
-            }, 1000);
+            };
+            if (firebaseConfig.apiKey !== 'TVUJ_API_KEY') setTimeout(_startOnline, 1000);
             
             return result;
         };
@@ -160671,9 +160686,7 @@ Po dosažení capu boss <strong>uteče</strong> z boje. Hráč si ponechá HP, d
                 try {
                     // Firebase dedup — každá připomínka se pošle jen jednou
                     const dedupRef = firebaseDB.ref('tombola/reminders/' + reminderId);
-                    const dedupSnap = await dedupRef.once('value');
-                    if (dedupSnap.val()) return; // Už odesláno jiným klientem
-                    await dedupRef.set(true);
+                    if (!(await dedupRef.transaction(v => v ? undefined : true)).committed) return; // Už odesláno jiným klientem
                     
                     // Kontrola jestli tombola stále běží
                     const snap = await firebaseDB.ref('tombola/active/status').once('value');
