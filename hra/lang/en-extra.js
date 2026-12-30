@@ -1641,6 +1641,7 @@
       "📜 Moje plánky": "📜 My blueprints",
       "💰 150 Kč": "💰 150 CZK",
       "📝 PŘEZDÍVKA": "📝 NICKNAME",
+      "⚔️ Bojová horečka": "⚔️ Battle fever",
       "Znáš legendární recepty!": "You know the legendary recipes!",
       "Přes tvou snahu umírá. V ruce svírá pár mincí...": "Despite your efforts, he dies. He is clutching a few coins...",
       "\"Čekal jsem víc. Tady máš pár mincí.\"": "\"I expected more. Here, take a few coins.\"",

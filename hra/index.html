@@ -29739,6 +29739,8 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             const nightVision = Math.round(nightVisionDamage(dayPhase) * 100);
             if (nightVision) percentBonuses.push({ name: '👁️ Noční vidění', percent: nightVision });
             
+            if (smugglerBuff('damage') > 0) percentBonuses.push({ name: '⚔️ Bojová horečka', percent: Math.round(smugglerBuff('damage') * 100) });
+            
             // Vojenský trénink
             if (state.trainingBonuses?.combat > 0) {
                 percentBonuses.push({ name: '🎖️ Vojenský trénink', percent: Math.round(state.trainingBonuses.combat * 100) });
@@ -35472,7 +35474,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                         delete state.foodTimestamps[res];
                     }
                 } else {
-                    const item = state.inv.find(i => i.id === res);
+                    const item = state.inv.find(i => i.id === res && (i.count || 1) >= amt); // stoh, který stačí
                     if (item) {
                         if (item.count > amt) item.count -= amt;
                         else {
@@ -55110,6 +55112,7 @@ const fieldArt=(()=>{
         function _fxRollLootEntry(E) {
             const loc = WORLD_LOCATIONS.find(l => l.id === E.locationId) || {};
             const items = generate3DLootBatch(loc, 1);
+            if (Math.random() < Math.min(0.75, lootLuck())) items.push(...generate3DLootBatch(loc, 1)); // štěstí = šance na věc navíc
             return { items };
         }
         function _fxLootText(entries) {
@@ -56238,6 +56241,7 @@ const fieldArt=(()=>{
             // Hráčovy skilly pro snížení přepadení - skill tree je jediný zdroj pravdy
             // (getSkillTreeBonus čte ze state.skillTree.exploration.stealth)
             if (stealthOn) ambushReduction += getSkillTreeBonus('ambushReduction') || 0;
+            ambushReduction += smugglerBuff('ambushReduction'); // 🤫 Stín pustiny
             // Legacy support - pokud hráč má jen starý state.skills.stealth (starý save)
             const legacyStealthLevel = state.skills?.['stealth'] || 0;
             const newStealthLevel = state.skillTree?.exploration?.stealth || 0;
@@ -63790,7 +63794,8 @@ const fieldArt=(()=>{
         }
 
         function portionExtras(item) {
-            return item.secondary || CRAFTING.find(r => r.id === item.id)?.result?.secondary || {};
+            const cooked = RECIPES.find(r => r.id === item.id)?.result; // bonus z ohniště (Rybí polévka)
+            return item.secondary || CRAFTING.find(r => r.id === item.id)?.result?.secondary || (cooked?.bonus ? { [cooked.bonus]: cooked.bonusValue } : {});
         }
 
         function confirmUseItemByIndex(idx) {
@@ -65185,13 +65190,7 @@ const fieldArt=(()=>{
                 
                 // APLIKACE SECONDARY EFEKTŮ (hp, energy, thirst z uvařených jídel)
                 // Fallback: načti secondary z receptu pokud item nemá (starší uložené hry)
-                let secondary = item.secondary;
-                if (!secondary) {
-                    const recipe = typeof CRAFTING !== 'undefined' ? CRAFTING.find(r => r.id === item.id) : null;
-                    if (recipe?.result?.secondary) {
-                        secondary = recipe.result.secondary;
-                    }
-                }
+                const secondary = portionExtras(item);
                 
                 let secondaryText = '';
                 if (secondary) {
@@ -68724,7 +68723,7 @@ function openFullscreenMap() {
             state.dungeon.loot.push({ type: 'xp', amount: floorXP });
             
             // Akumuluj consumables — garantované 2 za patro
-            const consumablePool = ['medkit', 'stimpack', 'bandage', 'ammo_9mm', 'ammo_762', 'ammo_shotgun', 'ammo_cell', 'radaway', 'energy_drink', 'radx']; // [FIX] bylo 'stimpak'
+            const consumablePool = ['medkit', 'stimpack', 'bandage', 'ammo_9mm', 'ammo_762', 'ammo_shell', 'ammo_cell', 'radaway', 'energy', 'radx']; // [FIX] bylo 'stimpak'
             for (let ci = 0; ci < 2; ci++) {
                 const cId = consumablePool[Math.floor(Math.random() * consumablePool.length)];
                 const cItem = ITEMS.find(i => i.id === cId);
@@ -68861,7 +68860,7 @@ function openFullscreenMap() {
             const repairKits = state.inv.filter(i => i.type === 'consumable' && i.effect === 'repair');
             
             let itemsHtml = '';
-            if (healItems.length > 0) {
+            if (healItems.length > 0 || repairKits.length > 0) {
                 itemsHtml = '<div style="max-height: 200px; overflow-y: auto; margin: 0.5rem 0;">';
                 healItems.forEach(item => {
                     const count = item.count || 1;
@@ -68917,9 +68916,9 @@ function openFullscreenMap() {
         function getDungeonRewardItem(id) {
             if (id === 'stimpak') id = 'stimpack';
             const item = ITEMS.find(i => i.id === id);
-            if (item || id !== 'antidote') return item;
+            if (item) return item;
             const recipe = CRAFTING.find(r => r.id === id);
-            if (!recipe?.result) return null;
+            if (!recipe?.result || recipe.result.itemId) return null;
             return { id, name:recipe.name, icon:recipe.icon, ...recipe.result, weight:recipe.result.weight || 1 };
         }
 
@@ -69561,10 +69560,9 @@ function openFullscreenMap() {
         
         function abyssDocraft(itemId, count, requires) {
             // Odeber suroviny
-            for (const [res, amt] of Object.entries(requires)) {
-                if ((state.resources?.[res] || 0) < amt) { notifyWarning('Chybí suroviny', 'Nemáš dost surovin!'); return; }
-                state.resources[res] -= amt;
-            }
+            // Nejdřív zkontrolovat všechno, teprve pak brát
+            if (Object.entries(requires).some(([res, amt]) => (state.resources?.[res] || 0) < amt)) { notifyWarning('Chybí suroviny', 'Nemáš dost surovin!'); return; }
+            for (const [res, amt] of Object.entries(requires)) state.resources[res] -= amt;
             const item = ITEMS.find(i => i.id === itemId);
             if (item) { addItemToInventory({...item, count}, count, true); }
             notifySuccess('🔶 Vyrobeno!', `${count}x ${item?.name || itemId}`);
@@ -69860,7 +69858,7 @@ function openFullscreenMap() {
             if (floorLoot.length > 0) {
                 const lootNames = floorLoot.map(id => {
                     if (id === 'money') return '💰 Peníze';
-                    const item = ITEMS.find(i => i.id === id);
+                    const item = getDungeonRewardItem(id);
                     return item ? `${item.icon || '📦'} ${item.name}` : id;
                 });
                 notifySuccess(`Patro ${floor} loot`, lootNames.join(', '));
@@ -69892,7 +69890,7 @@ function openFullscreenMap() {
                     coins += 50 + floor * 10;
                     continue;
                 }
-                const item = ITEMS.find(i => i.id === id);
+                const item = getDungeonRewardItem(id); // granát je jen v receptech
                 if (!item) continue;
                 const result = addItemToInventory(item, 1, true, autoLoot);
                 if (result === true) items++;
@@ -77262,8 +77260,8 @@ function openFullscreenMap() {
                 // Pokud není přímý item, zkus kategorie
                 if (!rewardItem) {
                     const categoryItems = {
-                        'rare': ITEMS.filter(i => i.rarity === 'rare' || i.rarity === 'epic'),
-                        'rare_item': ITEMS.filter(i => i.rarity === 'rare' || i.rarity === 'epic'),
+                        'rare': ITEMS.filter(i => i.type !== 'quest' && (i.rarity === 'rare' || i.rarity === 'epic')),
+                        'rare_item': ITEMS.filter(i => i.type !== 'quest' && (i.rarity === 'rare' || i.rarity === 'epic')),
                         'rare_weapon': ITEMS.filter(i => i.type === 'weapon' && (i.rarity === 'rare' || i.rarity === 'epic')),
                         'rare_armor': ITEMS.filter(i => i.type === 'armor' && (i.rarity === 'rare' || i.rarity === 'epic')),
                         'legendary': ITEMS.filter(i => i.rarity === 'legendary' && !isExclusiveItem(i)),
@@ -98500,8 +98498,7 @@ body.pa-theme #paOverlay{display:block}
                         noDropChance = Math.max(0.10, noDropChance - 0.15 * oldScavLevel);
                     }
                 }
-                // 🃏 Věštba Rosy: +25 % loot na 24 h
-                if (state.fortuneBonus > Date.now()) noDropChance = Math.max(0.10, noDropChance - 0.25);
+                noDropChance = Math.max(0.10, noDropChance - lootLuck());
                 // Companion lootChance bonus
                 if (lootCompBonuses.lootChance > 0) {
                     noDropChance = Math.max(0.10, noDropChance - lootCompBonuses.lootChance);
@@ -98589,8 +98586,8 @@ body.pa-theme #paOverlay{display:block}
                         'legendary_armor': ITEMS.filter(i => i.type === 'armor' && i.rarity === 'legendary' && !isExclusiveItem(i)),
                         'legendary': ITEMS.filter(i => i.rarity === 'legendary' && !isExclusiveItem(i)),
                         'legendary_item': ITEMS.filter(i => i.rarity === 'legendary' && !isExclusiveItem(i)),
-                        'rare': ITEMS.filter(i => i.rarity === 'rare' || i.rarity === 'epic'),
-                        'rare_item': ITEMS.filter(i => i.rarity === 'rare' || i.rarity === 'epic'),
+                        'rare': ITEMS.filter(i => i.type !== 'quest' && (i.rarity === 'rare' || i.rarity === 'epic')),
+                        'rare_item': ITEMS.filter(i => i.type !== 'quest' && (i.rarity === 'rare' || i.rarity === 'epic')),
                         'ammo': ITEMS.filter(i => i.type === 'ammo'),
                         'medkit': ITEMS.filter(i => i.id === 'medkit' || i.id === 'first_aid'),
                         'food': ITEMS.filter(i => i.type === 'food' || i.effect === 'hunger'),
@@ -99244,6 +99241,19 @@ body.pa-theme #paOverlay{display:block}
             return getPlayerSkillBonus('lucky');
         }
         
+        // Posily z tipů Pašeráka (lootBonus, ambushReduction, damage)
+        function smugglerBuff(type) {
+            const b = state.buffs?.[type + '_smuggler'];
+            return b && b.until > Date.now() ? b.value || 0 : 0;
+        }
+        // Dočasné i trvalé „+X % loot": lektvar štěstí, Šťastná mince, věštba Rosy, tip Pašeráka
+        function lootLuck() {
+            const now = Date.now();
+            return (state.buffs?.luck?.until > now ? (state.buffs.luck.value || 0) / 100 : 0)
+                + (state.exoticBonuses?.luck || 0)
+                + (state.fortuneBonus > now ? 0.25 : 0)
+                + smugglerBuff('lootBonus');
+        }
         function npcDamageBonuses() {
             const b = [];
             if (state.secrets?.includes('novak_military_training')) b.push({ name: '🎖️ Výcvik kapitána Nováka', value: 5 });
@@ -99402,6 +99412,8 @@ body.pa-theme #paOverlay{display:block}
             
             // 👁️ Mutace - Noční vidění (noc +30 %, den -15 %)
             totalBonusPercent += nightVisionDamage(dayPhase);
+            
+            totalBonusPercent += smugglerBuff('damage'); // 🤫 Bojová horečka
             
             // 🎖️ Vojenský trénink (max 15%)
             if (state.trainingBonuses?.combat > 0) {
@@ -179465,7 +179477,7 @@ const SECRET_TIPS_POOL = [
         type: 'location',
         locationId: 'trader_camp',
         text: 'V Trader_camp pod stanem v rohu je pytel se 3 stimpacky. Vlastník je už nevyzvedl.',
-        reward: { item: { id: 'stimpak', count: 3 } },
+        reward: { item: { id: 'stimpack', count: 3 } },
         rewardText: '💉 +3× Stimpak (zapomenutý pytel)',
         expireDays: 5
     },
@@ -179535,6 +179547,7 @@ function applyTipReward(tip) {
                 type: b.type,
                 name: b.name
             };
+            window._cachedDamage = null;
         }
         appliedText = tip.rewardText;
     } catch(e) { 
