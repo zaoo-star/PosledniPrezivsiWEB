@@ -44256,7 +44256,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
             document.getElementById('modalContent').innerHTML = `
                 <h2>✏️ Změnit jméno</h2>
                 <label style="display: block; margin-bottom: 0.5rem;">${'Zadej nové jméno:'}</label>
-                <input type="text" id="nameEditInput" value="${currentName}" placeholder="Tvůj jedinečný nick..." maxlength="20" style="width: 100%; padding: 0.8rem; background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 6px; color: #e0e0e0; font-size: 1rem; margin-bottom: 0.5rem;">
+                <input type="text" id="nameEditInput" value="${escapeHtml(currentName)}" placeholder="Tvůj jedinečný nick..." maxlength="20" style="width: 100%; padding: 0.8rem; background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 6px; color: #e0e0e0; font-size: 1rem; margin-bottom: 0.5rem;">
                 <p style="color: #888; font-size: 0.75rem; margin-bottom: 1rem;">⚠️ Jména jako "Admin" atd. jsou zakázána. "Zaoo" vyžaduje heslo.</p>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
                     <button class="btn" onclick="closeModal()" style="background: #555;">❌ Zrušit</button>
@@ -44304,6 +44304,15 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                     return;
                 }
                 
+                if (window._ppAccountNick && newName !== window._ppAccountNick) {
+                    notifyWarning('Jméno z účtu', 'S účtem hraješ pod jeho přezdívkou. Změníš ji pak ve hře u své postavy.');
+                    return;
+                }
+                if (!PP_NICK_RE.test(newName) && newName !== window._ppAccountNick) {
+                    notifyWarning('Jméno nejde použít', PP_NICK_HELP);
+                    return;
+                }
+                
                 state.char.name = newName;
                 const display = document.getElementById('nameDisplay');
                 if (display) {
@@ -44347,6 +44356,7 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 return;
             }
             
+            if (window._ppAccountNick) state.char.name = window._ppAccountNick; // s účtem se hraje pod jeho jménem
             if (!state.char.name || state.char.name.trim() === '') {
                 alert('Zadej jméno postavy!');
                 window._confirmingCharacter = false;
@@ -44386,6 +44396,19 @@ Lidstvo si najde svou vlastní cestu. Bez bohů, bez spasitelů. Jen MY SAMI.`,
                 window._confirmingCharacter = false;
                 return;
             }
+            
+            const wanted = state.char.name.trim();
+            if (!window._ppAccountNick && !PP_NICK_RE.test(wanted)) {
+                notifyWarning('Jméno nejde použít', PP_NICK_HELP);
+                window._confirmingCharacter = false;
+                return;
+            }
+            if (await ppNameTaken(wanted)) {
+                notifyWarning('Jméno je zabrané', 'Tohle jméno už používá jiný hráč. Zvol si jiné. Jestli je tvoje, přihlas se ke svému účtu.');
+                window._confirmingCharacter = false;
+                return;
+            }
+            state.char.name = wanted;
             
             // Pokračuj v potvrzení postavy
             finalizeCharacterCreation();
@@ -111006,6 +111029,7 @@ body.pa-theme #paOverlay{display:block}
                         currentUser = user;
                         isGuest = user.isAnonymous;
                         console.log('✅ Přihlášen:', user.email || 'Host');
+                        ppAccountReady(user);
                         
                         // [v7.54] E-mail už se u přezdívky neukládá (byl veřejně čitelný) – smaž ho ze svého starého záznamu
                         if (!user.isAnonymous && user.uid && user.displayName) {
@@ -111222,6 +111246,7 @@ body.pa-theme #paOverlay{display:block}
                         renderFull();
                     } else {
                         currentUser = null;
+                        window._ppAccountNick = null;
                         isGuest = true;
                         console.log('ℹ️ Nepřihlášen - režim host');
                         
@@ -111762,7 +111787,7 @@ body.pa-theme #paOverlay{display:block}
             const err = (t) => { if (errorDiv) { errorDiv.textContent = t; errorDiv.style.display = 'block'; errorDiv.style.color = '#f44336'; } };
             if (!user || user.isAnonymous) { err('Nejsi přihlášen, zkus to znovu.'); return; }
             if (!nick || nick.length < 3) { err('Nick musí mít alespoň 3 znaky!'); return; }
-            if (!/^[0-9A-Za-zÀ-žÁ-ž_\- ]+$/.test(nick)) { err('Nick může obsahovat jen písmena, čísla, mezeru, _ a -'); return; }
+            if (!PP_NICK_RE.test(nick)) { err(PP_NICK_HELP); return; }
             const nickLower = nick.toLowerCase();
             if (PROTECTED_NICKNAMES[nick] !== undefined || PROTECTED_NICKNAMES[nickLower] !== undefined) { err('Tento nick je rezervovaný a nelze ho použít!'); return; }
             try {
@@ -111797,6 +111822,10 @@ body.pa-theme #paOverlay{display:block}
                 return;
             }
             
+            if (!PP_NICK_RE.test(nick)) {
+                if (errorDiv) { errorDiv.textContent = PP_NICK_HELP; errorDiv.style.display = 'block'; errorDiv.style.color = '#f44336'; }
+                return;
+            }
             // Kontrola chráněných nicků
             const nickLower = nick.toLowerCase();
             const protectedNickValue = PROTECTED_NICKNAMES[nick] || PROTECTED_NICKNAMES[nickLower];
@@ -117406,7 +117435,7 @@ body.pa-theme #paOverlay{display:block}
             // [v7.17 FIX] Bez jména postavy se hráč zapisoval jako „Neznámý“ (online duch viditelný ostatním,
             // obnovovaný každých 10 s). Počkej, až postava dostane jméno.
             const _hasRealName = !!((typeof currentUser !== 'undefined' && currentUser && currentUser.displayName) || state.char?.name);
-            if (!_hasRealName) {
+            if (!_hasRealName || !state.confirmed) {
                 clearTimeout(window._onlineSetupRetry);
                 window._onlineSetupRetry = setTimeout(setupOnlineStatus, 5000);
                 return;
@@ -117414,10 +117443,19 @@ body.pa-theme #paOverlay{display:block}
             if (window._onlineSetupDone) return;
             window._onlineSetupDone = true;
             
-            const playerName = getPlayerName();
+            let playerName = getPlayerName();
             // Sanitizace jména pro Firebase cestu (/ . # $ [ ] nejsou povoleny)
-            const sanitizedName = playerName.replace(/[\/\.#$\[\]]/g, '_');
-            const playerRef = firebaseDB.ref('online/' + sanitizedName);
+            let playerRef = firebaseDB.ref('online/' + sanitizeFirebasePath(playerName));
+            // Jméno se může změnit (přihlášení k účtu, nová přezdívka): starý záznam zmizí, jede se pod novým
+            const followName = () => {
+                const now = getPlayerName();
+                if (!now || now === 'Neznámý' || now === playerName) return;
+                const old = playerRef;
+                old.onDisconnect().cancel().then(() => old.remove()).catch(() => {});
+                playerName = now;
+                playerRef = firebaseDB.ref('online/' + sanitizeFirebasePath(now));
+                playerRef.onDisconnect().update({ lastSeen: firebase.database.ServerValue.TIMESTAMP });
+            };
             
             // [NEW] Helper — sestaví aktuální online data včetně travel info
             const buildOnlineData = () => {
@@ -117462,7 +117500,8 @@ body.pa-theme #paOverlay{display:block}
             
             // [NEW] Adaptivní update interval — když cestuje, updatuj každých 10s; jinak 30s
             const updateOnlineStatus = () => {
-                if (multiplayerEnabled && !window._ppDeletingAccount && getPlayerName() === playerName) {
+                if (multiplayerEnabled && !window._ppDeletingAccount && state.confirmed) {
+                    followName();
                     playerRef.update(buildOnlineData()).catch(e => {});
                 }
             };
@@ -122013,6 +122052,54 @@ body.pa-theme #paOverlay{display:block}
             }
         }
         
+        // === JMÉNO HRÁČE ===
+        // Na jméně visí peníze z tržiště, dárky, pozemky i zprávy, takže ho smí používat jen jeden hráč.
+        const PP_NICK_RE = /^[\p{L}\p{M}\p{N}_\- ]{3,20}$/u;
+        const PP_NICK_HELP = 'Jméno musí mít 3 až 20 znaků: písmena, čísla, mezera, _ a -';
+        const ppMyNames = () => { try { return JSON.parse(localStorage.getItem('ppMojeJmena') || '[]'); } catch (e) { return []; } };
+        async function ppNameTaken(name) {
+            if (!multiplayerEnabled || !firebaseDB) return false;
+            const low = name.toLowerCase(), uid = currentUser && !currentUser.isAnonymous ? currentUser.uid : null;
+            const ask = async () => {
+                const reg = (await firebaseDB.ref('registeredNicks/' + sanitizeFirebasePath(low)).once('value')).val();
+                if (reg) return (reg.odid || reg.uid) !== uid;
+                if (uid && window._ppAccountNick?.toLowerCase() === low || ppMyNames().includes(low)) return false;
+                const on = (await firebaseDB.ref('online/' + sanitizeFirebasePath(name)).once('value')).val();
+                if (on && on.lastSeen > Date.now() - 30 * 86400000) return true;
+                const lead = (await firebaseDB.ref('leaderboard').orderByChild('name').equalTo(name).once('value')).val() || {};
+                return Object.keys(lead).some(k => k.startsWith('user_') && k !== 'user_' + uid);
+            };
+            // Bez spojení se nečeká donekonečna
+            try { return await Promise.race([ask(), new Promise(res => setTimeout(() => res(false), 6000))]); }
+            catch (e) { console.warn('Kontrola jména:', e); return false; }
+        }
+        // Účet zná svoje jméno a má ho zapsané v registru. Starším účtům zápis chyběl, tak se doplní.
+        async function ppAccountReady(user) {
+            window._ppAccountNick = null;
+            if (!user || user.isAnonymous) return;
+            const nick = await _ppGetAccountNick(user) || ((user.providerData || []).some(p => p?.providerId === 'password') ? user.displayName : null);
+            if (!nick || currentUser?.uid !== user.uid) return;
+            window._ppAccountNick = nick;
+            try {
+                const ref = firebaseDB.ref('registeredNicks/' + sanitizeFirebasePath(nick.toLowerCase()));
+                if (!(await ref.once('value')).exists()) await ref.set({ odid: user.uid, nick, registeredAt: firebase.database.ServerValue.TIMESTAMP });
+            } catch (e) { console.warn('Registr jmen:', e); }
+            if (!state.confirmed && state.char && state.char.name !== nick) { state.char.name = nick; const d = document.getElementById('nameDisplay'); if (d) d.textContent = nick; }
+        }
+        // Po vytvoření postavy, přihlášení nebo změně jména přepojí vše, co na jméně visí
+        function ppSyncName() {
+            if (!multiplayerEnabled || !firebaseDB || !state.confirmed || window._ppDeletingAccount) return;
+            const name = getPlayerName();
+            if (!name || name === 'Neznámý') return;
+            const mine = ppMyNames(), low = name.toLowerCase();
+            if (!mine.includes(low)) try { localStorage.setItem('ppMojeJmena', JSON.stringify([...mine, low].slice(-20))); } catch (e) {}
+            if (window._ppBoundName === name) return;
+            window._ppBoundName = name;
+            initFriendsSystem();
+            listenToPrivateMessages();
+            checkGifts();
+        }
+
         // === PŘEDMĚTY MEZI HRÁČI ===
         // Jediné místo, kde se předmět balí do nabídky a zase rozbaluje. Vylepšení, očarování
         // i opotřebení zůstávají a každý kus se vydá právě jednou.
@@ -123606,7 +123693,7 @@ body.pa-theme #paOverlay{display:block}
             
             let html = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                    <span style="color: #8bc34a; font-weight: bold;">Na trh: ${selectedCount} / ${items.length} položek</span>
+                    <span style="color: #8bc34a; font-weight: bold;">${window.PP_LANG === 'en' ? `To market: ${selectedCount} of ${items.length} items` : `Na trh: ${selectedCount} / ${items.length} položek`}</span>
                     <div style="display: flex; gap: 0.3rem;">
                         <button class="btn" onclick="bulkSelectAll(true)" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; background: #2a4a2a;">✓ Vše</button>
                         <button class="btn" onclick="bulkSelectAll(false)" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; background: #333;">✗ Nic</button>
@@ -123637,7 +123724,7 @@ body.pa-theme #paOverlay{display:block}
                             <span style="font-size: 1.2rem;">${item.icon}</span>
                             <div style="flex: 1; min-width: 0;">
                                 <div style="color: ${active ? '#ddd' : '#555'}; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.name}</div>
-                                <div style="color: #666; font-size: 0.65rem;">${item._isResource ? 'Surovina' : item.type} · máš: ${max}</div>
+                                <div style="color: #666; font-size: 0.65rem;">${window.PP_LANG === 'en' ? (item._isResource ? 'Resource · ' : '') + 'you have: ' + max : (item._isResource ? 'Surovina · ' : '') + 'máš: ' + max}</div>
                             </div>
                             <div style="display: flex; align-items: center; gap: 0.2rem; flex-shrink: 0;">
                                 <input type="number" value="${entry.customPrice ?? suggestedPrice}" min="1"
@@ -123855,7 +123942,7 @@ body.pa-theme #paOverlay{display:block}
             showModal(`💰 Prodat ${resDef.name}`, `
                 <div style="text-align: center;">
                     <div style="font-size: 3rem; margin-bottom: 1rem;">${resDef.icon}</div>
-                    <div style="color: #4caf50; font-size: 0.85rem; margin-bottom: 0.5rem;">📦 Surovina (máš: ${available})</div>
+                    <div style="color: #4caf50; font-size: 0.85rem; margin-bottom: 0.5rem;">${window.PP_LANG === 'en' ? `📦 Resource (you have: ${available})` : `📦 Surovina (máš: ${available})`}</div>
                     
                     <div style="margin-bottom: 1rem;">
                         <label style="color: #888; font-size: 0.85rem;">Počet kusů (max ${available}):</label>
@@ -128360,6 +128447,11 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             if (!multiplayerEnabled || !firebaseDB) return;
             
             const myName = getPlayerName();
+            // Bez postavy by se poslouchalo na jméno „Neznámý“. Připojí se, až jméno bude (ppSyncName).
+            if (!state.confirmed || !myName || myName === 'Neznámý' || window._friendsName === myName) return;
+            (window._friendsOff || []).forEach(off => { try { off(); } catch (e) {} });
+            window._friendsOff = [() => firebaseDB.ref('friends/' + myName).off('value')];
+            window._friendsName = window._ppBoundName = myName;
             
             // Načti přátele z localStorage jako fallback
             try {
@@ -129118,7 +129210,9 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             };
             // Subscribe na obě cesty (raw i sanitized)
             _notifPaths.forEach(path => {
-                firebaseDB.ref('notifications/' + path).orderByChild('timestamp').limitToLast(100).on('value', _notifHandler);
+                const _nq = firebaseDB.ref('notifications/' + path).orderByChild('timestamp').limitToLast(100);
+                _nq.on('value', _notifHandler);
+                window._friendsOff.push(() => _nq.off('value', _notifHandler));
             });
             
             // Poslouchej soukromé zprávy
@@ -133281,6 +133375,8 @@ ${window.REMOVED_FEATURES?.enabled ? '' : `                        <div onclick=
             setTimeout(() => {
                 if (multiplayerEnabled) {
                     initFriendsSystem();
+                    ppSyncName();
+                    safeSetInterval(ppSyncName, 3000);
                     initTombolaListener();
                     initMayorSystem(); // Politický systém
                     listenToTradeHistory();
