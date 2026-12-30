@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=9"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=10"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -101868,6 +101868,7 @@ body.pa-theme #paOverlay{display:block}
         window.restoreCombatFromState = restoreCombatFromState;
         
         function saveGame(silent = false) {
+            if (window._ppDeletingAccount) return; // účet se právě maže, nic nezapisovat zpátky
             // [v3.9.63] ZABLOKUJ save pokud probíhá server reset (jinak by se data obnovila)
             if (window._serverResetInProgress) {
                 console.warn('🔄 Server reset probíhá - save zablokován');
@@ -102726,7 +102727,7 @@ body.pa-theme #paOverlay{display:block}
         function saveTreatment() {
             treatmentRevision++;
             saveGame(true);
-            if (!state.confirmed || !currentUser || currentUser.isAnonymous || !firebaseDB || window._serverResetInProgress) return;
+            if (!state.confirmed || !currentUser || currentUser.isAnonymous || !firebaseDB || window._serverResetInProgress || window._ppDeletingAccount) return;
             lastAutoCloudSave = Date.now();
             const pending = { uid: currentUser.uid };
             pendingTreatmentSave = pending;
@@ -111931,7 +111932,8 @@ body.pa-theme #paOverlay{display:block}
             showPostApoModal('🗑️ Smazat účet a data', `
                 <div style="font-size:0.85rem;color:#ccc;line-height:1.5;">
                     <p style="color:#ff7043;font-weight:bold;">Tohle nejde vrátit zpět.</p>
-                    <p>Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznam v žebříčku, online stav, přátelé, avatar, tvoje zprávy v chatu a soukromá schránka.</p>
+                    <p>Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznamy v žebříčcích, přátelé, avatar, zprávy v chatu, soukromá schránka, nabídky na tržišti, pozemky, členství v klanu, recenze a příspěvky na fóru.</p>
+                    <p>Klan, který vedeš, převezme jiný člen. Když jsi v něm sám, zanikne. Zprávy, které jsi někomu poslal soukromě, mu ve schránce zůstanou.</p>
                     <p>Pro potvrzení napiš své jméno: <strong style="color:#ffd700;">${escapeHtml(nick)}</strong></p>
                     <input id="delAccConfirm" type="text" autocomplete="off" style="width:100%;padding:0.5rem;background:#111;border:1px solid #555;color:#fff;border-radius:4px;">
                     ${pwUser
@@ -111978,6 +111980,67 @@ body.pa-theme #paOverlay{display:block}
             }
         }
 
+        // Ostatní stopy po hráči: klan, pozemky, statistiky, hodnocení, fórum…
+        async function _ppDeletePlayerRecords(nick, safeName, uid, rm, rmWhere, failed) {
+            for (const [path, label] of [
+                ['notifications/', 'oznámení'], ['gifts/', 'dárky'], ['factionMembers/', 'členství ve frakci'],
+                ['pvpStats/', 'statistiky duelů'], ['pokerStats/', 'statistiky pokeru'], ['ratings/', 'hodnocení'],
+                ['abyssLeaderboard/', 'žebříček Propasti'], ['politics/lastTax/', 'daně'], ['politics/donors/', 'dárci'],
+                ['warZone/cooldowns/', 'válečná zóna'], ['shared/chatPoll/votes/', 'hlas v anketě'], ['shared/chatTyping/', 'chat']
+            ]) await rm(path + safeName, label);
+            await rm('vipColors/' + encodeURIComponent(nick).replace(/\./g, '%2E'), 'barva jména');
+            await rm('reports/' + _acKey(nick), 'záznam chyb');
+            await rmWhere('graveyard', 'name', 'náhrobky');
+            await rmWhere('landOwnership', 'owner', 'pozemky');
+            await rmWhere('forum/posts', 'authorId', 'příspěvky na fóru', uid);
+            // Záznamy uložené uvnitř dat ostatních: vrátí cesty, které se mají smazat
+            const inside = async (path, find, label) => {
+                try {
+                    const all = (await firebaseDB.ref(path).once('value')).val() || {}, upd = {};
+                    for (const [k, v] of Object.entries(all)) if (v && typeof v === 'object') for (const p of find(v)) upd[k + '/' + p] = null;
+                    if (Object.keys(upd).length) await firebaseDB.ref(path).update(upd);
+                } catch (e) { console.warn('delete inside', path, e); failed.push(label); }
+            };
+            const own = o => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, safeName);
+            await inside('friends', v => own(v) ? [safeName] : [], 'přátelé u ostatních');
+            await inside('ratings', v => own(v) ? [safeName] : [], 'hodnocení u ostatních');
+            await inside('gameIdeas', v => own(v.votedBy) ? ['votedBy/' + safeName] : [], 'hlasy u nápadů');
+            await inside('territories', v => ['contributors', 'activeCaptures'].filter(k => own(v[k])).map(k => k + '/' + safeName), 'území');
+            await inside('chat/reactions', v => Object.keys(v).filter(k => own(v[k])).map(k => k + '/' + safeName), 'reakce v chatu');
+            await inside('pokerTables', v => own(v.players) ? ['players/' + safeName] : [], 'pokerové stoly');
+            // Klan: sám ve klanu → klan zanikne, jinak ho převezme nejdéle sloužící člen
+            try {
+                const clans = (await firebaseDB.ref('clans').once('value')).val() || {};
+                for (const [id, clan] of Object.entries(clans)) {
+                    if (!clan || typeof clan !== 'object') continue;
+                    const members = clan.members || {};
+                    if (clan.leader === nick) {
+                        const rest = Object.keys(members).filter(m => m !== safeName)
+                            .sort((a, b) => (members[a]?.joinedAt || 0) - (members[b]?.joinedAt || 0));
+                        if (!rest.length) { await rm('clans/' + id, 'klan'); await rm('clanChat/' + id, 'klanový chat'); continue; }
+                        await firebaseDB.ref('clans/' + id).update({ leader: members[rest[0]]?.name || rest[0], leadershipTransferredAt: Date.now() });
+                    }
+                    if (own(members)) await rm('clans/' + id + '/members/' + safeName, 'členství v klanu');
+                    if (own(clan.officers)) await rm('clans/' + id + '/officers/' + safeName, 'členství v klanu');
+                }
+            } catch (e) { console.warn('clans', e); failed.push('klan'); }
+            // Téma na fóru s odpověďmi ostatních zůstane bez jména, prázdné se smaže
+            try {
+                const topics = (await firebaseDB.ref('forum/topics').once('value')).val() || {};
+                const posts = Object.values((await firebaseDB.ref('forum/posts').once('value')).val() || {});
+                for (const [id, topic] of Object.entries(topics)) {
+                    if (!topic || topic.authorId !== uid) continue;
+                    if (posts.some(p => p && p.topicId === id && p.authorId !== uid)) await firebaseDB.ref('forum/topics/' + id).update({ authorId: null, authorName: 'Smazaný hráč' });
+                    else await rm('forum/topics/' + id, 'témata na fóru');
+                }
+            } catch (e) { console.warn('forum', e); failed.push('témata na fóru'); }
+            // Sem smí jen admin, tak se mu to napíše do hlášení
+            try {
+                const hall = Object.values((await firebaseDB.ref('hallOfFame').once('value')).val() || {});
+                if (hall.some(h => h && h.name === nick)) failed.push('Síň slávy');
+            } catch (e) { console.warn('hallOfFame', e); }
+        }
+
         async function _doDeleteAccount(nick, password) {
             const uid = currentUser && currentUser.uid; const email = currentUser && currentUser.email;
             if (!uid) return;
@@ -111991,7 +112054,8 @@ body.pa-theme #paOverlay{display:block}
             const failed = [];
             const rm = async (path, label) => { try { await firebaseDB.ref(path).remove(); } catch (e) { console.warn('delete', path, e); failed.push(label || path); } };
             await rm('cloudSaves/' + uid, 'uložená hra'); await rm('cloudSaves/' + uid + '_history', 'historie uložení');
-            await rm('leaderboard/' + uid, 'žebříček'); await rm('online/' + uid, 'online stav');
+            await rm('leaderboard/user_' + uid, 'žebříček');
+            await rm('reviews/' + uid, 'recenze');
             await rm('users/' + uid, 'profil');
             if (safeName) {
                 await rm('players/' + safeName, 'hráč'); await rm('friends/' + safeName, 'přátelé'); await rm('playerAvatars/' + safeName, 'avatar');
@@ -112002,9 +112066,9 @@ body.pa-theme #paOverlay{display:block}
                     if (rn && (rn.odid === uid || rn.uid === uid)) await rm('registeredNicks/' + nl, 'rezervace jména');
                 } catch (e) { console.warn('registeredNicks', e); }
                 // záznamy podle jména: chat, tržiště, hlášení chyb
-                const rmWhere = async (path, field, label) => {
+                const rmWhere = async (path, field, label, value = nick) => {
                     try {
-                        const snap = await firebaseDB.ref(path).orderByChild(field).equalTo(nick).once('value');
+                        const snap = await firebaseDB.ref(path).orderByChild(field).equalTo(value).once('value');
                         const upd = {}; let n = 0;
                         snap.forEach(ch => { upd[ch.key] = null; n++; });
                         if (n) await firebaseDB.ref(path).update(upd);
@@ -112018,7 +112082,14 @@ body.pa-theme #paOverlay{display:block}
                 await rm('marketplace/returns/' + safeName, 'vratky z tržiště');
                 await rm('marketplace/notifications/' + safeName, 'oznámení z tržiště');
                 await rm('tradeHistory/' + safeName, 'historie obchodů');
+                await _ppDeletePlayerRecords(nick, safeName, uid, rm, rmWhere, failed);
+                // Hra o sobě při odpojení zapíše čas. To zrušíme a online stav smažeme až nakonec.
+                try { await firebaseDB.ref('online/' + safeName).onDisconnect().cancel(); } catch (e) { console.warn('onDisconnect', e); }
+                await rm('online/' + safeName, 'online stav');
+                await rm('presence/' + safeName, 'online stav');
             }
+            // Ukládání rozběhnuté ještě před mazáním mohlo mezitím něco zapsat
+            await rm('cloudSaves/' + uid, 'uložená hra'); await rm('leaderboard/user_' + uid, 'žebříček');
             let authDeleted = false;
             try { await currentUser.delete(); authDeleted = true; } catch (e) { console.warn('auth delete', e); failed.push('přihlašovací účet'); }
             // záznam pro admina: vyřešený, nebo „nový" se seznamem toho, co zbývá
@@ -112544,6 +112615,7 @@ body.pa-theme #paOverlay{display:block}
         
         // === CLOUD SAVE ===
         async function saveCloudSave() {
+            if (window._ppDeletingAccount) return;
             // [v3.9.63] ZABLOKUJ cloud save pokud probíhá server reset
             if (window._serverResetInProgress) {
                 console.warn('🔄 Server reset probíhá - cloud save zablokován');
@@ -112564,7 +112636,7 @@ body.pa-theme #paOverlay{display:block}
                 const uid = user.uid;
                 const savingState = state;
                 const remoteSnap = await firebaseDB.ref('cloudSaves/' + uid).once('value');
-                if (currentUser !== user || state !== savingState || window._serverResetInProgress) return;
+                if (currentUser !== user || state !== savingState || window._serverResetInProgress || window._ppDeletingAccount) return;
                 const currentLocalSeq = state._cloudSaveSeq || 0;
                 const remoteData = remoteSnap.val();
                 
@@ -112646,7 +112718,7 @@ body.pa-theme #paOverlay{display:block}
                 delete saveData.state.adminPassword;
                 
                 await firebaseDB.ref('cloudSaves/' + uid).set(saveData);
-                if (currentUser !== user || state !== savingState || window._serverResetInProgress) return;
+                if (currentUser !== user || state !== savingState || window._serverResetInProgress || window._ppDeletingAccount) return;
                 if (treatment?.uid === uid && pendingTreatmentSave === treatment) pendingTreatmentSave = null;
                 console.log('☁️ Cloud save uložen úspěšně, seq=' + state._cloudSaveSeq);
                 
@@ -113793,6 +113865,7 @@ body.pa-theme #paOverlay{display:block}
         // === HELPER: Aktualizace aktivity člena frakce ===
         
         async function updateFactionActivity() {
+            if (window._ppDeletingAccount) return;
             const faction = getPlayerFaction();
             if (!faction || !multiplayerEnabled || !firebaseDB) return;
             
@@ -117368,7 +117441,7 @@ body.pa-theme #paOverlay{display:block}
             
             // [NEW] Adaptivní update interval — když cestuje, updatuj každých 10s; jinak 30s
             const updateOnlineStatus = () => {
-                if (multiplayerEnabled) {
+                if (multiplayerEnabled && !window._ppDeletingAccount) {
                     playerRef.update(buildOnlineData()).catch(e => {});
                 }
             };
@@ -117758,6 +117831,7 @@ body.pa-theme #paOverlay{display:block}
         
         // === LEADERBOARD ===
         async function submitScore() {
+            if (window._ppDeletingAccount) return;
             if (!multiplayerEnabled || !firebaseDB) {
                 notifyWarning('Multiplayer vypnut', 'Firebase není nakonfigurován');
                 return;

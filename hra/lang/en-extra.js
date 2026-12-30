@@ -1640,6 +1640,8 @@
       "Ivan ti pomáhá s plánky: suroviny na Pre-War zbraně máš o 25 % levnější.": "Ivan helps you with blueprints: Pre-War weapons need 25% fewer materials.",
       "📜 Moje plánky": "📜 My blueprints",
       "💰 150 Kč": "💰 150 CZK",
+      "Smaže se tvůj účet (přihlášení), uložená hra v cloudu i v tomto zařízení, záznamy v žebříčcích, přátelé, avatar, zprávy v chatu, soukromá schránka, nabídky na tržišti, pozemky, členství v klanu, recenze a příspěvky na fóru.": "This deletes your account (sign-in), your saved game in the cloud and on this device, leaderboard entries, friends, avatar, chat messages, private inbox, marketplace offers, land, clan membership, reviews and forum posts.",
+      "Klan, který vedeš, převezme jiný člen. Když jsi v něm sám, zanikne. Zprávy, které jsi někomu poslal soukromě, mu ve schránce zůstanou.": "If you lead a clan, another member takes over. If you are its only member, the clan is removed. Messages you sent to someone privately stay in their inbox.",
       "Mutace - 10 typů": "Mutations - 10 types",
       "🧬 10 MUTACÍ (vše má + a -)": "🧬 10 MUTATIONS (each has + and -)",
       "• +3 vnímavost, v noci +30% riziko přepadení": "• +3 perception, +30% ambush risk at night",
