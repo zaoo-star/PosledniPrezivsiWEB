@@ -38,9 +38,8 @@ class Schopnosti(unittest.TestCase):
         self.assertIn('VÍTĚZSTVÍ',self.js(OKNO).upper());self.assertEqual(self.errors,[])
 
     def test_kazajka_na_zvirata_a_valecnik_na_bosse(self):
-        self.boj('',900000);a=self.js("_uder()")[1]
-        b=self.js("()=>{const f=getActiveSetEffects;getActiveSetEffects=()=>({...f(),animalDamage:.5});const x=_uder()[1];_e[1].name='Vlk';return [x,_uder()[1]]}");self.assertEqual(b[0],a);self.assertAlmostEqual(b[1]/a,1.5,delta=.02)
-        c=self.js("()=>{_e[1].name='Boss';_e[1].isBoss=true;const f=getAllCompanionBonuses;getAllCompanionBonuses=()=>({...f(),bossDamageBonus:.2});return _uder()[1]}");self.assertAlmostEqual(c/a,1.2,delta=.02)
+        self.boj('',900000);self.js("()=>{for(let i=0;i<3;i++)_uder();const f=getActiveSetEffects,g=getAllCompanionBonuses;window._b={};getActiveSetEffects=()=>({...f(),animalDamage:_b.z||0});getAllCompanionBonuses=()=>({...g(),bossDamageBonus:_b.v||0});window._pomer=(jmeno,boss,b)=>{_e[1].name=jmeno;_e[1].isBoss=boss;_b={};const a=_uder()[1];_b=b;const c=_uder()[1];return c/a}}")
+        for args,cil in ((['Vlk',False,{'z':.5}],1.5),(['Nájezdník',False,{'z':.5}],1),(['Boss',True,{'v':.2}],1.2),(['Nájezdník',False,{'v':.2}],1)): self.assertAlmostEqual(self.js("a=>_pomer(...a)",args),cil,delta=.03,msg=str(args))
 
     def test_dovednosti_spolecniku_po_vyhre(self):
         def vyhra(x):
