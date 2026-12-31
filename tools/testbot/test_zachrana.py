@@ -38,10 +38,11 @@ class Zachrana(unittest.TestCase):
         p=self.p=c.new_page();self.err=[];p.on('pageerror',lambda e:self.err.append(str(e)));p.route('https://**',lambda r:r.abort());p.route('http://**',lambda r:r.abort())
         N=int(time.time()*1000);db={'serverReset':{'timestamp':N-240*86400000},'users':{'u1':{'nick':'Shale'}},'registeredNicks':{'shale':{'odid':'u1','nick':'Shale'}},**(db or {})}
         ulozit={'__db':json.dumps(db),**({'__prihlasen':'1'} if prihlasen else {}),**(ls or {})}
-        p.add_init_script("if(!localStorage.getItem('__db'))for(const[k,v]of Object.entries(%s))localStorage.setItem(k,v);"%json.dumps(ulozit));p.add_init_script(SHIM);self.otevri()
+        p.add_init_script("if(!localStorage.getItem('__db'))for(const[k,v]of Object.entries(JSON.parse(sessionStorage.getItem('__kopie')||'null')||%s))localStorage.setItem(k,v);"%json.dumps(ulozit));p.add_init_script(SHIM);self.otevri()
     def otevri(self,ms=4500):
-        # Podruhé obnovit, ne přejít: nový proces prohlížeče občas zapomene celé místní úložiště.
-        if self.p.url.startswith('file:'): self.p.reload(timeout=90000)
+        # Zkušební prohlížeč při obnovení file:// občas zapomene CELÉ místní úložiště (i cizí klíče) – tehdy se vrátí kopie.
+        # Co smaže hra sama, se nevrací: její mazání nechává náhradní databázi __db na místě.
+        if self.p.url.startswith('file:'): self.js("()=>sessionStorage.setItem('__kopie',JSON.stringify({...localStorage}))");self.p.reload(timeout=90000)
         else: self.p.goto((Path(__file__).resolve().parents[2]/'hra/index.html').as_uri(),timeout=90000)
         self.p.wait_for_timeout(ms)
     def js(self,k,*a): return self.p.evaluate(k,*a)

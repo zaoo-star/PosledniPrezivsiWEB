@@ -189,7 +189,7 @@ class Zivot(unittest.TestCase):
     def test_ticho_bez_leceni(self):
         self.psi()
         data=self.js("""()=>{
-            state.resources.raw_meat=0;
+            state.char.hp=15;state.resources.raw_meat=0;
             const supplies=()=>JSON.stringify([state.char.hp,state.status.energy,state.inv,PPKraj.get().rest]);
             const before=supplies();
             btn('Tvůj úkryt').click();btn('Tiše počkat').click();

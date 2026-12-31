@@ -11,7 +11,7 @@ class Schopnosti(unittest.TestCase):
     start=zaklad.Krajina.start
     js=trh.Trziste.js
     def boj(self,priprava='',hp=9000):
-        self.start('cs');self.js("()=>{Date.prototype.getHours=()=>12;state.time.hours=12;Object.assign(state.char,{name:'Karel',level:40,createdAt:1});state.confirmed=true;state.char.attrs={str:30,end:20,agi:20,per:30,int:20,lck:5,cha:5};state.char.hp=300;diceRoll=async()=>({success:true,total:20});Math.random=()=>.5;closeModal();"+priprava+"}")
+        self.start('cs');self.js("()=>{Date.prototype.getHours=()=>12;state.time.hours=12;Object.assign(state.char,{name:'Karel',level:40,totalXP:getTotalXPForLevel(40),createdAt:1});state.confirmed=true;state.char.attrs={str:30,end:20,agi:20,per:30,int:20,lck:5,cha:5};state.char.hp=300;diceRoll=async()=>({success:true,total:20});Math.random=()=>.5;closeModal();"+priprava+"}")
         self.js("hp=>{const w=ENEMIES.find(e=>e.id==='raider');startCombatWithGroup([1,2,3].map(()=>({...w,hp,maxHp:hp,defense:0})),'normal',true)}",hp)
         for _ in range(10):
             if self.js("!!window.combatState?.units?.length"): break
@@ -20,6 +20,16 @@ class Schopnosti(unittest.TestCase):
             self.page.wait_for_timeout(500)
         self.js("hp=>{triggerEnemyTurn=()=>{};const c=combatState;window._p=c.units.find(u=>u.isPlayer);window._e=c.units.filter(u=>u.team==='enemy');_e.forEach((u,k)=>{u.hp=u.maxHp=hp;u.defense=0;u.dodge=0;u.x=_p.x+1;u.y=_p.y+k-1});window._uder=()=>{window._cachedDamage=null;state.equipped.weapon={...ITEMS.find(i=>i.id==='axe'),damage:300};c.selectedUnit=_p;_p.actionsLeft=2;c._lastPlayerAttackAt=0;c._actionInProgress=false;const b=_e.map(u=>u.hp);playerAttackTarget(_e[1]);return _e.map((u,i)=>b[i]-u.hp)}}",hp)
     def schopnost(self,trida): self.boj("state.char.classId='"+trida+"';state.char.abilityLastUsed=0;state.combatBonuses={};useClassAbilityCore();closeModal();")
+
+    def test_dungeon_boss_je_nejsilnejsi_a_nikdo_neni_zesileny_dvakrat(self):
+        self.boj('');z=self.js("""async()=>{const chyby=[];let silnych=0;for(const [d,F] of Object.entries(DUNGEON_FLOORS))for(const f of F.floors){
+            const l=F.level||10;Object.assign(state.char,{level:l,hp:1e6});state.time.days=25;state.dungeon={active:d,floor:f.floor};let g=null;const o=startCombatWithGroup;
+            try{startCombatWithGroup=u=>{g=u};exploreDungeonFloor()}finally{startCombatWithGroup=o}
+            const pred=g.map(e=>e.maxHp);window.combatState=null;startCombatWithGroup(g,'dungeon',true);for(let i=0;i<80&&!combatState;i++)await new Promise(r=>setTimeout(r,15));
+            const E=combatState.units.filter(u=>u.team==='enemy');E.forEach((u,i)=>{if(u.isBoss){silnych++;if(u.maxHp!==pred[i])chyby.push(d+f.floor+' '+u.name+' '+pred[i]+'→'+u.maxHp)}});
+            const h=E.find(u=>u.dungeonGuardian);if(f.boss&&!h)chyby.push(d+' bez bosse');if(h)for(const u of E)if(u!==h&&u.isPreScaled&&(u.maxHp>=h.maxHp||u.damage>h.damage))chyby.push(d+f.floor+' '+u.name+' silnější než boss')}
+            return {chyby,silnych}}""")
+        self.assertGreater(z['silnych'],40);self.assertEqual(z['chyby'],[]);self.assertEqual(self.errors,[])
 
     def test_povlaky_zbrane(self):
         # Jed, zápalná pasta i zesílený povlak: jeden boj z počítadla, účinek po celý boj – i v tom posledním.
