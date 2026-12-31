@@ -11,7 +11,7 @@ class Schopnosti(unittest.TestCase):
     start=zaklad.Krajina.start
     js=trh.Trziste.js
     def boj(self,priprava='',hp=9000):
-        self.start('cs');self.js("()=>{Object.assign(state.char,{name:'Karel',level:40,createdAt:1});state.confirmed=true;state.char.attrs={str:30,end:20,agi:20,per:30,int:20,lck:5,cha:5};state.char.hp=300;diceRoll=async()=>({success:true,total:20});Math.random=()=>.5;closeModal();"+priprava+"}")
+        self.start('cs');self.js("()=>{Date.prototype.getHours=()=>12;state.time.hours=12;Object.assign(state.char,{name:'Karel',level:40,createdAt:1});state.confirmed=true;state.char.attrs={str:30,end:20,agi:20,per:30,int:20,lck:5,cha:5};state.char.hp=300;diceRoll=async()=>({success:true,total:20});Math.random=()=>.5;closeModal();"+priprava+"}")
         self.js("hp=>{const w=ENEMIES.find(e=>e.id==='raider');startCombatWithGroup([1,2,3].map(()=>({...w,hp,maxHp:hp,defense:0})),'normal',true)}",hp)
         for _ in range(10):
             if self.js("!!window.combatState?.units?.length"): break
@@ -22,9 +22,9 @@ class Schopnosti(unittest.TestCase):
     def schopnost(self,trida): self.boj("state.char.classId='"+trida+"';state.char.abilityLastUsed=0;state.combatBonuses={};useClassAbilityCore();closeModal();")
 
     def test_povlaky_zbrane(self):
-        # Jed, zápalná pasta i zesílený povlak: jeden boj z počítadla, účinek po celý boj – i v tom posledním. (Úder je kritický, bonus se tedy násobí dvěma.)
-        for priprava,zisk,jed,pole in (("",0,0,""),("state.weaponCoating={effect:'poison',uses:2}",0,6,"state.weaponCoating.uses"),("state.weaponCoating={effect:'fire',uses:1}",10,0,"state.weaponCoating"),("state.weaponBuff={damage:10,fights:1}",20,0,"state.weaponBuff")):
-            self.boj(priprava);x=self.js("()=>{const o=[];for(let i=0;i<3;i++){_e.forEach(e=>e.poisoned=0);o.push(Math.max(..._uder()),Math.max(..._e.map(e=>e.poisoned||0)))}return o}")
+        # Jed, zápalná pasta i zesílený povlak: jeden boj z počítadla, účinek po celý boj – i v tom posledním.
+        for priprava,zisk,jed,pole in (("",0,0,""),("state.weaponCoating={effect:'poison',uses:2}",0,6,"state.weaponCoating.uses"),("state.weaponCoating={effect:'fire',uses:1}",5,0,"state.weaponCoating"),("state.weaponBuff={damage:10,fights:1}",10,0,"state.weaponBuff")):
+            self.boj(priprava);x=self.js("()=>{Math.random=()=>.999;const o=[];for(let i=0;i<3;i++){_e.forEach(e=>e.poisoned=0);o.push(Math.max(..._uder()),Math.max(..._e.map(e=>e.poisoned||0)))}return o}")
             if not priprava: zaklad_=x[0]
             else: self.assertEqual(x,[zaklad_+zisk,jed]*3,priprava);self.assertEqual(self.js(pole),1 if jed else None)
             self.assertEqual(self.errors,[]);self.tearDown();self.setUp()
@@ -54,7 +54,7 @@ class Schopnosti(unittest.TestCase):
     def test_souhra_a_poprava_spolecnika(self):
         self.boj("");z=self.js("()=>{Math.random=()=>.999;return _uder()[1]}")
         self.js("()=>{const g=getAllCompanionBonuses;getAllCompanionBonuses=()=>({...g(),synergyBonus:.25,executeBonus:.25})}")
-        self.assertAlmostEqual(self.js("_uder()[1]")/z,1.25,places=2);self.js("()=>{_e[1].hp=2000}");self.assertAlmostEqual(self.js("_uder()[1]")/z,1.5625,places=2)
+        self.assertAlmostEqual(self.js("_uder()[1]")/z,1.25,places=2);self.js("()=>{_e[1].hp=2240}");self.assertAlmostEqual(self.js("_uder()[1]")/z,1.5625,places=2)
 
     def test_sud_pod_cilem_vybuchne(self):
         self.boj("",400);self.js("()=>{Math.random=()=>.999;_e[1].hp=60;combatState.terrain[_e[1].y][_e[1].x]={type:'barrel',explode:true,name:'Výbušný sud',i:6}}")

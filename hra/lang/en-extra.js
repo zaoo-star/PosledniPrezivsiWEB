@@ -4468,6 +4468,7 @@
       "Úkoly najdeš u lidí v pustině i v osadě. Mrkni na seznam aktivních úkolů na mapě.": "Talk to people in the wasteland and your settlement to find quests. Check the map for your active quests."
     };
     Object.assign(dict.exact, dict.extra);
+    dict.frag = (dict.frag || []).concat([["👋 Do hry se přidal nový přeživší: ", "👋 A new survivor has joined the game: "], [". Vítej v pustině!", ". Welcome to the wasteland!"]]);
     Object.assign(dict.tpl, {
       "• Recept: #× byliny → -# radiace (stejně jako RadAway)": "• Recipe: #× herbs → -# radiation (same as RadAway)",
       "🧪 Jedový povlak: # bojů": "🧪 Poison coating: # fights",

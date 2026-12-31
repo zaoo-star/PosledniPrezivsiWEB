@@ -31,6 +31,22 @@ class PrvniCesta(unittest.TestCase):
             self.p.wait_for_timeout(550)
             self.p.screenshot(path=str(Path(os.environ['PP_CAPTURE'])/(self.lang+name+'.jpg')),quality=88)
 
+    def test_novy_hrac_se_hned_ohlasi_v_chatu(self):
+        self.start('en');js=self.js
+        js("""()=>{window._psano=[];localStorage.removeItem('pp_ohlasen');
+            window._db={ref:p=>({push:async v=>{_psano.push([p,v])},once:async()=>({val:()=>null,exists:()=>false}),set:async()=>{},update:async()=>{},transaction:async()=>({committed:false}),on(){},off(){}})};
+            window.firebase={...(window.firebase||{}),database:{ServerValue:{TIMESTAMP:1}}};
+            multiplayerEnabled=false;finalizeCharacterCreation()}""")
+        self.p.wait_for_timeout(2500);self.assertEqual(js("_psano.length"),0,'bez spojení se čeká')
+        js("()=>{firebaseDB=_db;multiplayerEnabled=true}")
+        self.p.wait_for_function("_psano.some(x=>x[0]==='chat/messages')",timeout=9000)
+        z=js("_psano.filter(x=>x[0]==='chat/messages').map(x=>x[1])")
+        self.assertEqual(len(z),1);self.assertIn('TestLitava15',z[0]['text']);self.assertTrue(z[0]['system'])
+        js("t=>{const d=document.createElement('div');d.id='zk';d.textContent=t;document.body.appendChild(d)}",z[0]['text']);self.p.wait_for_timeout(300)
+        self.assertEqual(js("document.getElementById('zk').textContent"),'👋 A new survivor has joined the game: TestLitava15. Welcome to the wasteland!')
+        js("()=>{state._characterFinalized=false;finalizeCharacterCreation()}");self.p.wait_for_timeout(2500)
+        self.assertEqual(js("_psano.filter(x=>x[0]==='chat/messages').length"),1,'stejné jméno se nehlásí podruhé')
+
     def test_zacatek(self):
         self.start('cs')
         p, js = self.p, self.js
