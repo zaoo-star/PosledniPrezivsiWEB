@@ -70,7 +70,7 @@
             });
             if (L === 'en') {
                 document.documentElement.lang = 'en';
-                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=18"><\/script><script src="lang/i18n.js?v=778"><\/script>');
+                document.write('<script src="lang/en.js?v=777"><\/script><script src="lang/en-extra.js?v=19"><\/script><script src="lang/i18n.js?v=778"><\/script>');
             }
         })();
     </script>
@@ -107512,6 +107512,7 @@ body.pa-theme #paOverlay{display:block}
                     console.log('✓ Cloud save smazán');
                 }
                 
+                try { localStorage.setItem('pp_nova_hra', String(Date.now())); } catch (e) {}
                 // Nastav flag že vytváříme novou postavu
                 localStorage.setItem('creatingNewCharacter', 'true');
                 sessionStorage.setItem('creatingNewCharacter', 'true');
@@ -107741,7 +107742,7 @@ body.pa-theme #paOverlay{display:block}
             // Smaž cloud save pokud je zaškrtnuto
             const deleteCloud = document.getElementById('deleteCloudSave2')?.checked;
             if (deleteCloud && currentUser && !currentUser.isAnonymous && firebaseDB) {
-                try { firebaseDB.ref('cloudSaves/' + currentUser.uid).remove(); } catch(e) { console.error(e); }
+                try { firebaseDB.ref('cloudSaves/' + currentUser.uid).remove(); localStorage.setItem('pp_nova_hra', String(Date.now())); } catch(e) { console.error(e); }
             }
             localStorage.removeItem('survival_hero_save');
             localStorage.removeItem('survival_hero_save_v2');
@@ -109427,6 +109428,18 @@ body.pa-theme #paOverlay{display:block}
         
         // === START ===
         
+        // Reset serveru platí jen pro postavu uloženou PŘED ním. Čisté úložiště (nový telefon, appka z Google Play,
+        // smazaná data prohlížeče) ani novější postava se ho netýkají – jen si zapamatují, že o něm ví.
+        function _ppResetPlati(ts) {
+            try {
+                if (!(ts > (parseInt(localStorage.getItem('lastResetAcknowledged')) || 0))) return false;
+                const ulozeno = Math.max(parseInt(localStorage.getItem('lastSaveTime')) || 0, parseInt(localStorage.getItem('lastSaveAt')) || 0);
+                if (ulozeno && ulozeno < ts) return true;
+                localStorage.setItem('lastResetAcknowledged', String(ts));
+            } catch (e) {}
+            return false;
+        }
+
         // === OKAMŽITÁ KONTROLA SERVER RESETU ===
         // Toto se provede PŘED načítáním jakýchkoliv dat
         // Zabrání obejití resetu refreshem stránky
@@ -109449,11 +109462,8 @@ body.pa-theme #paOverlay{display:block}
                     const resetData = resetSnap.val();
                     
                     if (resetData && resetData.timestamp) {
-                        const lastResetAck = localStorage.getItem('lastResetAcknowledged');
-                        const ackTime = lastResetAck ? parseInt(lastResetAck) : 0;
-                        
                         // Pokud jsme tento reset ještě nepotvrdili
-                        if (resetData.timestamp > ackTime) {
+                        if (_ppResetPlati(resetData.timestamp)) {
                             console.log('🔄 STARTUP: Server reset detekován - čistím data...');
                             
                             // Nastav flag pro novou postavu - zabrání načtení cloud save!
@@ -109472,7 +109482,8 @@ body.pa-theme #paOverlay{display:block}
                                 if (typeof firebaseAuth !== 'undefined' && firebaseAuth.currentUser) {
                                     const user = firebaseAuth.currentUser;
                                     if (!user.isAnonymous) {
-                                        await firebaseDB.ref('cloudSaves/' + user.uid).remove();
+                                        const _cs = (await firebaseDB.ref('cloudSaves/' + user.uid + '/savedAt').once('value')).val();
+                                        if (_cs && _cs < resetData.timestamp) await firebaseDB.ref('cloudSaves/' + user.uid).remove();
                                         console.log('🔄 STARTUP: Cloud save smazán kvůli server resetu');
                                     }
                                 }
@@ -109503,8 +109514,7 @@ body.pa-theme #paOverlay{display:block}
         let _shouldBlockLoad = false;
         try {
             const cachedTs = parseInt(sessionStorage.getItem('cachedServerResetTs') || '0');
-            const lastAck = parseInt(localStorage.getItem('lastResetAcknowledged') || '0');
-            if (cachedTs > 0 && cachedTs > lastAck) {
+            if (cachedTs > 0 && _ppResetPlati(cachedTs)) {
                 console.warn('🔄 STARTUP: Server reset detected - clearing local save once');
                 _shouldBlockLoad = true;
                 localStorage.removeItem('survival_hero_save_v2');
@@ -111018,6 +111028,8 @@ body.pa-theme #paOverlay{display:block}
                             }
                         }
                         
+                        if (!isGuest) setTimeout(ppNabidniZachranu, 6000);
+                        
                         // Spusť real-time cloud sync pro registrované uživatele
                         if (!isGuest && typeof setupCloudSyncListener === 'function') {
                             setTimeout(setupCloudSyncListener, 2000);
@@ -112474,6 +112486,32 @@ body.pa-theme #paOverlay{display:block}
         }
         
         // === CLOUD SAVE ===
+        function _ppSlotSila(x) { return (Number(x?.playerLevel) || 0) * 100000 + (Number(x?.playerDay) || 0); }
+
+        // Hráč začíná od nuly, ale v historii má silnější postavu → nabídni ji zpátky (odmítnutí platí natrvalo).
+        async function ppNabidniZachranu() {
+            try {
+                const uid = currentUser && !currentUser.isAnonymous ? currentUser.uid : null;
+                if (!uid || !firebaseDB || window.creatingNewCharacter || (state.confirmed && (state.char?.level || 1) > 3)) return;
+                if (state._characterFinalized) return; // novou postavu si hráč vytvořil sám
+                const od = Number(localStorage.getItem('pp_nova_hra')) || 0; // co bylo před vlastní Novou hrou, se nenabízí
+                const hist = (await firebaseDB.ref('cloudSaves/' + uid + '_history').once('value')).val() || {};
+                const klic = Object.keys(hist).filter(k => hist[k]?.state && hist[k]._historyAt > od).sort((a, b) => _ppSlotSila(hist[b]) - _ppSlotSila(hist[a]))[0];
+                const z = klic && hist[klic];
+                if (!z || (z.playerLevel || 1) < (state.confirmed ? state.char?.level || 1 : 1) + 3) return;
+                if (localStorage.getItem('pp_zachrana_ne') === klic || currentUser?.uid !== uid) return;
+                if (window.combatState || document.querySelector('#modal.show')) { setTimeout(ppNabidniZachranu, 15000); return; }
+                showModal('☁️ Našli jsme tvoji postavu', `
+                    <div style="text-align:center;">
+                        <p style="color:#ccc;">V záloze máš silnější postavu, než se kterou teď hraješ:</p>
+                        <p style="color:#ffd700;font-size:1.1rem;"><b>${escapeHtml(String(z.playerName || state.char?.name || '?'))}</b><br>Level ${Number(z.playerLevel) || 1} · Den ${Number(z.playerDay) || 1}</p>
+                    </div>
+                    <button class="btn" onclick="closeModal();_doLoadFromHistory('${jsArg(klic)}')" style="width:100%;background:#2e7d32;margin-bottom:0.5rem;">📥 Vrátit postavu</button>
+                    <button class="btn" onclick="localStorage.setItem('pp_zachrana_ne','${jsArg(klic)}');closeModal()" style="width:100%;background:#444;">Nechat novou</button>`);
+            } catch (e) { console.warn('Nabídka zálohy:', e); }
+        }
+        window.ppNabidniZachranu = ppNabidniZachranu;
+
         async function saveCloudSave() {
             if (window._ppDeletingAccount) return;
             // [v3.9.63] ZABLOKUJ cloud save pokud probíhá server reset
@@ -112488,6 +112526,8 @@ body.pa-theme #paOverlay{display:block}
                 console.log('☁️ saveCloudSave skipped - not logged in or anonymous');
                 return;
             }
+            // Nevytvořená postava nesmí přepsat uloženou hru
+            if (!state.confirmed) return;
             
             try {
                 // [FIX BUG] Detekce konfliktu — pokud jiné zařízení uložilo novější verzi, varuj místo přepsání
@@ -112540,6 +112580,13 @@ body.pa-theme #paOverlay{display:block}
                             return;
                         }
                     }
+                }
+                
+                // Přepisuje se výrazně silnější postava → nejdřív ji odlož do historie
+                if (remoteData?.state && (remoteData.playerLevel || 1) >= (state.char?.level || 1) + 2) {
+                    const _kdy = Date.now();
+                    await firebaseDB.ref('cloudSaves/' + uid + '_history/slot_' + _kdy + '_zaloha').set({ ...remoteData, _historyAt: _kdy });
+                    if (currentUser !== user || state !== savingState || window._serverResetInProgress || window._ppDeletingAccount) return;
                 }
                 
                 // Inkrementuj sequence number — každé úspěšné save dostane nový
@@ -112602,8 +112649,10 @@ body.pa-theme #paOverlay{display:block}
                             (allSlots[b]._historyAt || 0) - (allSlots[a]._historyAt || 0)
                         );
                         if (sortedKeys.length > 5) {
+                            // Nejsilnější postava zůstává v historii vždy
+                            const _nej = sortedKeys.reduce((a, b) => _ppSlotSila(allSlots[b]) > _ppSlotSila(allSlots[a]) ? b : a);
                             for (let i = 5; i < sortedKeys.length; i++) {
-                                await historyRef.child(sortedKeys[i]).remove();
+                                if (sortedKeys[i] !== _nej) await historyRef.child(sortedKeys[i]).remove();
                             }
                             console.log(`☁️ History trimmed: smazáno ${sortedKeys.length - 5} starých slotů`);
                         }
@@ -112805,6 +112854,12 @@ body.pa-theme #paOverlay{display:block}
                 return;
             }
             
+            // Hráč si načtení sám vyžádal → rozdělané vytváření nové postavy tím končí
+            if (showNotification) {
+                window.creatingNewCharacter = false; window._blockCloudSyncUntil = 0;
+                try { sessionStorage.removeItem('creatingNewCharacter'); localStorage.removeItem('creatingNewCharacter'); } catch (e) {}
+            }
+
             // OCHRANA: Nenačítej cloud save když se vytváří nová postava!
             if (window.creatingNewCharacter || 
                 sessionStorage.getItem('creatingNewCharacter') === 'true' ||
@@ -112885,7 +112940,8 @@ body.pa-theme #paOverlay{display:block}
                     
                     // CRITICAL: Zajisti confirmed = true pokud má hráč platnou postavu
                     // Object.assign mohl přepsat confirmed z cloudového save (mohl být false)
-                    if (state.char?.name && state.char?.level >= 1) {
+                    // (jméno samo nestačí – má ho i nevytvořená postava)
+                    if (state.char?.name && (loadedState.confirmed || state.char.classId || state.char.level > 1)) {
                         state.confirmed = true;
                     }
                     
