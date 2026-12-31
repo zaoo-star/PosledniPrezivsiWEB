@@ -31,6 +31,19 @@ class PrvniCesta(unittest.TestCase):
             self.p.wait_for_timeout(550)
             self.p.screenshot(path=str(Path(os.environ['PP_CAPTURE'])/(self.lang+name+'.jpg')),quality=88)
 
+    def test_prehled_appka_web(self):
+        self.start('cs');js=self.js
+        js("""()=>{window._lb={};const snap=v=>({val:()=>v,exists:()=>v!=null});
+            window.firebase={...(window.firebase||{}),database:{ServerValue:{TIMESTAMP:Date.now()}}};
+            firebaseDB={ref:p=>({once:async()=>snap(p==='leaderboard'?_lb:null),set:async v=>{_lb[p.split('/')[1]]=v},remove:async()=>{},update:async()=>{},push:async()=>{},transaction:async()=>({}),on(){},off(){},orderByChild(){return this},equalTo(){return this},limitToLast(){return this}})};multiplayerEnabled=true}""")
+        for twa,cekam in ((True,'app'),(False,'web')):
+            js("async t=>{window.PP_TWA=t;await submitScore()}",twa);z=js("Object.values(_lb).at(-1)");self.assertEqual(z['zdroj'],cekam)
+            self.assertTrue(z['zalozeno'] is None or z['zalozeno']>1e12)
+        js("async()=>{const t=Date.now();_lb={a:{name:'<b>Apka',level:2,zdroj:'app',zalozeno:t-1e6,timestamp:t},b:{name:'Webák',level:9,zdroj:'web',zalozeno:t-9e9,timestamp:t-5},c:{name:'Starý',level:5,timestamp:t-9},d:{name:'Dávný',level:5,timestamp:t-2e9}};window._ia=isAdmin;isAdmin=()=>false;await adminNoviHraci()}")
+        self.assertNotIn('Hráli za 14 dní',js("document.getElementById('modalContent')?.innerText||''"))
+        self.p.set_viewport_size({'width':390,'height':844});js("async()=>{isAdmin=()=>true;closeModal();await adminNoviHraci()}");self.p.wait_for_timeout(400);self.p.screenshot(path='/tmp/prehled.png')
+        t=' '.join(js("document.getElementById('modalContent').innerText").split());self.assertIn('Hráli za 14 dní: 3',t);self.assertIn('appka 1 • 🌐 web 1 • ❔ zatím nevím 1',t);self.assertIn('7 dní: 1',t);self.assertIn('📱 <b>Apka',t);self.assertNotIn('Dávný',t)
+
     def test_novy_hrac_se_hned_ohlasi_v_chatu(self):
         self.start('en');js=self.js
         js("""()=>{window._psano=[];localStorage.removeItem('pp_ohlasen');
